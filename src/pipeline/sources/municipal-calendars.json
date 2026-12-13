@@ -1,0 +1,465 @@
+[
+  {
+    "municipality": "Eningen unter Achalm",
+    "family": "contao_microdata",
+    "url": "https://www.eningen.de/aktuelles/veranstaltungskalender.html",
+    "driveMinutes": 5,
+    "censusCount": 134
+  },
+  {
+    "municipality": "Lichtenstein",
+    "family": "hw_typo3",
+    "url": "https://www.gemeinde-lichtenstein.de/buerger/leben-gesellschaft/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 7,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Grafenberg",
+    "family": "hw_typo3",
+    "url": "https://www.grafenberg.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 15,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Großbettlingen",
+    "family": "hw_typo3",
+    "url": "https://www.grossbettlingen.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 18,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Neckartailfingen",
+    "family": "hw_typo3",
+    "url": "https://www.neckartailfingen.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 20,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Aichtal",
+    "family": "hw_typo3",
+    "url": "https://www.aichtal.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 21,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Walddorfhäslach",
+    "family": "contao_epoch",
+    "url": "https://www.walddorfhaeslach.com/unsere-gemeinde/kulturkalender-terminplan.html",
+    "driveMinutes": 22,
+    "censusCount": 187
+  },
+  {
+    "municipality": "Neckartenzlingen",
+    "family": "hw_typo3",
+    "url": "https://www.neckartenzlingen.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 25,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Tübingen",
+    "family": "tec_ics",
+    "url": "https://www.kulturnetz-tuebingen.de/events/liste/?ical=1",
+    "driveMinutes": 25,
+    "censusCount": 23,
+    "publisher": "Kulturnetz Tübingen e.V."
+  },
+  {
+    "municipality": "Wolfschlugen",
+    "family": "hw_typo3",
+    "url": "https://www.wolfschlugen.de/freizeit-erlebnis/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 25,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Burladingen",
+    "family": "hw_typo3",
+    "url": "https://www.burladingen.de/freizeit-erlebnis/veranstaltungen-maerkte/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 27,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Gomadingen",
+    "family": "jsonld",
+    "url": "https://gomadingen.de/freizeit-tourismus/natur-kultur-aktivitaeten/veranstaltungen/",
+    "driveMinutes": 27,
+    "censusCount": 7
+  },
+  {
+    "municipality": "Beuren",
+    "family": "hw_typo3",
+    "url": "https://www.beuren.de/freizeit-kultur/veranstaltungen/veranstaltungskalender-beuren/seite-1/suche-none",
+    "driveMinutes": 28,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Unterensingen",
+    "family": "hw_typo3",
+    "url": "https://www.unterensingen.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 29,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Grabenstetten",
+    "family": "hw_typo3",
+    "url": "https://www.grabenstetten.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 30,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Ammerbuch",
+    "family": "hw_typo3",
+    "url": "https://www.ammerbuch.de/kultur-freizeit/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 32,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Oberboihingen",
+    "family": "hw_typo3",
+    "url": "https://www.oberboihingen.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 32,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Denkendorf",
+    "family": "hw_typo3",
+    "url": "https://www.denkendorf.de/leben-wohnen/aelterwerden/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 33,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Köngen",
+    "family": "hw_typo3",
+    "url": "https://www.koengen.de/freizeit-kultur/veranstaltungskalender/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 33,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Lenningen",
+    "family": "hw_typo3",
+    "url": "https://www.lenningen.de/freizeit-gaeste/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 35,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Ehningen",
+    "family": "hw_typo3",
+    "url": "https://www.ehningen.de/de/leben-kultur/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 37,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Schönaich",
+    "family": "hw_typo3",
+    "url": "https://www.schoenaich.de/freizeit-erlebnis/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 38,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Sindelfingen",
+    "family": "hw_typo3",
+    "url": "https://www.sindelfingen.de/kultur-freizeit/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 38,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Westerheim",
+    "family": "hw_typo3",
+    "url": "https://www.westerheim.de/freizeit-tourismus/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 38,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Esslingen am Neckar",
+    "family": "kommone_ics",
+    "url": "https://www.esslingen.de/site/Esslingen_Layout_2022/zmservice/20307012/ical/ical.ics",
+    "driveMinutes": 39,
+    "censusCount": 536
+  },
+  {
+    "municipality": "Jungingen",
+    "family": "hw_typo3",
+    "url": "https://www.gemeinde-jungingen.de/freizeit-tourismus/lokale-veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 39,
+    "censusCount": 7
+  },
+  {
+    "municipality": "Hettingen",
+    "family": "hw_typo3",
+    "url": "https://www.hettingen.de/freizeit-erleben/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 41,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Langenenslingen",
+    "family": "hw_typo3",
+    "url": "https://www.langenenslingen.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 41,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Owen",
+    "family": "hw_typo3",
+    "url": "https://www.owen.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 41,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Gärtringen",
+    "family": "hw_typo3",
+    "url": "https://www.gaertringen.de/kultur-freizeit/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 43,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Wiesensteig",
+    "family": "hw_typo3",
+    "url": "https://www.wiesensteig.de/freizeit-tourismus/residenzschloss/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 43,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Zwiefalten",
+    "family": "hw_typo3",
+    "url": "https://www.zwiefalten.de/freizeit-gaeste/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 43,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Heimsheim",
+    "family": "hw_typo3",
+    "url": "https://www.heimsheim.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 44,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Rangendingen",
+    "family": "hw_typo3",
+    "url": "https://www.rangendingen.de/freizeit-erlebnis/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 44,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Veringenstadt",
+    "family": "hw_typo3",
+    "url": "https://www.veringenstadt.de/freizeit-erlebnis/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 44,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Steinenbronn",
+    "family": "hw_typo3",
+    "url": "https://www.steinenbronn.de/freizeit-erlebnis/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 45,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Neufra",
+    "family": "hw_typo3",
+    "url": "https://www.neufra.de/freizeit-und-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 46,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Mötzingen",
+    "family": "hw_typo3",
+    "url": "https://www.moetzingen.de/ehrenamt-freizeit/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 47,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Aidlingen",
+    "family": "hw_typo3",
+    "url": "https://www.aidlingen.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 48,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Schelklingen",
+    "family": "hw_typo3",
+    "url": "https://www.schelklingen.de/freizeit-tourismus/veranstaltungen-maerkte/veranstaltungen-termine/seite-1/suche-none",
+    "driveMinutes": 48,
+    "censusCount": 2
+  },
+  {
+    "municipality": "Gäufelden",
+    "family": "hw_typo3",
+    "url": "https://www.gaeufelden.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 49,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Deckenpfronn",
+    "family": "hw_typo3",
+    "url": "https://www.deckenpfronn.de/freizeit-erlebnis/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 50,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Winterlingen",
+    "family": "hw_typo3",
+    "url": "https://www.winterlingen.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 50,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Drackenstein",
+    "family": "hw_typo3",
+    "url": "https://www.drackenstein.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 51,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Haiterbach",
+    "family": "hw_typo3",
+    "url": "https://www.haiterbach.de/freizeit-kultur/termine-und-veranstaltungen/termine-und-veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 51,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Eschenbach",
+    "family": "hw_typo3",
+    "url": "https://www.gemeinde-eschenbach.de/freizeit-spass/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 52,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Schwieberdingen",
+    "family": "kommone_ics",
+    "url": "https://www.schwieberdingen.de/site/Schwieberdingen-2025/zmservice/24110689/ical/vevent.ics?zm.sid=zmb4lk86mha3",
+    "driveMinutes": 52,
+    "censusCount": 93
+  },
+  {
+    "municipality": "Tiefenbronn",
+    "family": "hw_typo3",
+    "url": "https://www.tiefenbronn.de/freizeit-kultur/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 52,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Weissach",
+    "family": "hw_typo3",
+    "url": "https://www.weissach.de/weissach-buerger/rathaus-service/service/termine/seite-1/suche-none",
+    "driveMinutes": 52,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Berghülen",
+    "family": "hw_typo3",
+    "url": "https://www.berghuelen.de/freizeit-wohlfuehlen/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 53,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Hemmingen",
+    "family": "hw_typo3",
+    "url": "https://www.hemmingen.de/kultur-freizeit/veranstaltungen/kalender/seite-1/suche-none",
+    "driveMinutes": 53,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Winterbach",
+    "family": "hw_typo3",
+    "url": "https://www.winterbach.de/freizeit-kultur/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 53,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Ludwigsburg",
+    "family": "kommone_ics",
+    "url": "https://www.ludwigsburg.de/site/Ludwigsburg-Internet-2020/zmservice/16990087/ical/ical.ics",
+    "driveMinutes": 54,
+    "censusCount": 693
+  },
+  {
+    "municipality": "Sulz am Neckar",
+    "family": "hw_typo3",
+    "url": "https://www.sulz.de/stadt-wirtschaft/aktuelles/veranstaltungen/seite-1/suche-none",
+    "driveMinutes": 54,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Unlingen",
+    "family": "hw_typo3",
+    "url": "https://www.unlingen.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 54,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Untermarchtal",
+    "family": "jsonld",
+    "url": "https://untermarchtal.de/veranstaltungen/",
+    "driveMinutes": 54,
+    "censusCount": 9
+  },
+  {
+    "municipality": "Markgröningen",
+    "family": "hw_typo3",
+    "url": "https://www.markgroeningen.de/kultur-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 55,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Wiernsheim",
+    "family": "hw_typo3",
+    "url": "https://www.wiernsheim.de/freizeit-tourismus/veranstaltungen/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 55,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Allmendingen",
+    "family": "jsonld",
+    "url": "https://allmendingen.de/events/",
+    "driveMinutes": 56,
+    "censusCount": 8
+  },
+  {
+    "municipality": "Gingen an der Fils",
+    "family": "hw_typo3",
+    "url": "https://www.gingen.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 57,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Dornstadt",
+    "family": "hw_typo3",
+    "url": "https://www.dornstadt.de/freizeit-erlebnis/veranstaltungskalender",
+    "driveMinutes": 59,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Neckarwestheim",
+    "family": "hw_typo3",
+    "url": "https://www.neckarwestheim.de/freizeit-tourismus/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 59,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Öpfingen",
+    "family": "hw_typo3",
+    "url": "https://www.oepfingen.de/freizeit-kultur/veranstaltungskalender/seite-1/suche-none",
+    "driveMinutes": 59,
+    "censusCount": 10
+  },
+  {
+    "municipality": "Winnenden",
+    "family": "kommone_ics",
+    "url": "https://www.winnenden.de/site/Winnenden-2025/zmservice/23913897/ical/ical.ics",
+    "driveMinutes": 60,
+    "censusCount": 14
+  },
+  {
+    "municipality": "Pfullingen",
+    "family": "hitcom_api",
+    "url": "https://www.pfullingen.de/veranstaltungen",
+    "driveMinutes": 10,
+    "censusCount": 45
+  },
+  {
+    "municipality": "Metzingen",
+    "family": "hitcom_api",
+    "url": "https://www.metzingen.de/veranstaltungen",
+    "driveMinutes": 15,
+    "censusCount": 126
+  }
+]

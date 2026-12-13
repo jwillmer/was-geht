@@ -1,0 +1,8 @@
+# The working database, the pictures and any seed archive stay out of the image: the database and
+# the pictures live on the volume, and an archive is mounted at run time.
+data/
+
+node_modules/
+.git/
+*.log
+docs/

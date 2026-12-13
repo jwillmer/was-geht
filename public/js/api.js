@@ -1,0 +1,710 @@
+/**
+ * The API client.
+ *
+ * Two things it does beyond `fetch`.
+ *
+ * 1. **Shape tolerance.** The server is being written alongside this front end, so reads
+ *    accept either the documented envelope (`{total, items}`) or the older one
+ *    (`{outings}`), and writes that do not exist yet (facts, undiscard) report themselves
+ *    as unsupported instead of throwing. Nothing here guesses at data — only at wrapping.
+ *
+ * 2. **An outbox.** The app is most wanted where there is no signal. A write that cannot
+ *    reach the server is parked in localStorage and replayed on the next successful read
+ *    or `online` event, so a rating typed in a car park is never lost.
+ *
+ * 3. **Guests.** A visitor who has not signed in keeps their personal state in this browser
+ *    (guest.js). In a guest session every personal call is answered by that store instead of
+ *    the server, in the server's own shapes, and the corpus reads get the guest's visits,
+ *    snoozes and answers laid over them. Nothing a guest does ever reaches the outbox.
+ */
+import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
+import { todayKey } from "./format.js";
+import { excludedIds, guestOverlay, guestRoute, metaFamily } from "./guest.js";
+
+const OUTBOX_KEY = "wg.outbox.v1";
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, offline = false, unsupported = false, gone = false, reason = null } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    /** The server's named reason (`{error, reason}`), for callers that word it themselves. */
+    this.reason = reason;
+    this.offline = offline;
+    this.unsupported = unsupported;
+    /** This paired device was removed or ran out: the way on is /koppeln, not a sign-in. */
+    this.gone = gone;
+    /** The device refusal (device.js): this session may not do that at all. Not a failure to retry. */
+    this.refused = status === 403 && message === DEVICE_REFUSED;
+  }
+}
+
+/**
+ * The toast line for a write that did not work.
+ *
+ * A refusal is said as it is, without "Ging nicht:" in front: on a wall tablet it is the
+ * expected answer to a control that slipped through, not a fault.
+ */
+export const failText = (err, prefix = "Ging nicht") =>
+  (err?.refused ? DEVICE_REFUSED : `${prefix}: ${err?.message || err}`);
+
+/** Whether this session is a paired device; state.js hands in `isDevice` (it imports this file). */
+let deviceSession = () => false;
+export const setDeviceSession = (isDevice) => {
+  deviceSession = isDevice;
+};
+
+/**
+ * Whether `/auth/me` said this server is public and nobody is signed in; state.js hands it in
+ * when it reads `/auth/me`. A paired device is never a guest, whatever the server says: it
+ * browses as its account, and its personal calls must reach that account.
+ */
+let publicAnonymous = false;
+export const setGuestSession = (on) => {
+  publicAnonymous = on === true;
+};
+export const guestSession = () => publicAnonymous && !deviceSession();
+
+/** The guest store's `{status, body}` read the way `request()` reads a response. */
+function guestAnswer({ status, body }) {
+  if (status < 200 || status > 299) {
+    throw new ApiError(body?.error || `Server antwortete ${status}.`, {
+      status,
+      unsupported: status === 404 || status === 405,
+      reason: typeof body?.reason === "string" ? body.reason : null,
+    });
+  }
+  return body ?? null;
+}
+
+/**
+ * The cards behind a guest answer's `refs`, in order, from /api/auswahl (which a guest may
+ * read). `missing` slots are dropped, as the server drops a card that has gone. The selection
+ * route takes at most 20 refs, so a longer list goes in batches; `enough` stops early once
+ * that many cards are in hand.
+ */
+async function lookUp(refs, enough = Infinity) {
+  const cards = [];
+  for (let i = 0; i < refs.length && cards.length < enough; i += 20) {
+    const body = await request("GET", `/api/auswahl?ids=${refs.slice(i, i + 20).join(",")}`);
+    for (const item of body?.items ?? []) if (item && !item.missing) cards.push(item);
+  }
+  return cards;
+}
+
+/** How many cards "Zuletzt angesehen" shows; src/api/server.ts RECENT_LIMIT. */
+const RECENT_LIMIT = 20;
+
+/**
+ * A guest answer with `refs` turned into the body the server would send, cards and all.
+ * Outing cards get the guest's own fields laid over them, as every other corpus read does.
+ */
+async function hydrate(path, answer) {
+  const body = guestAnswer(answer);
+  if (!answer.refs?.length) return body;
+  const [p] = path.split("?");
+  if (p === "/api/interactions/recent") {
+    const at = new Map((answer.recent ?? []).map((r) => [r.ref, r.at]));
+    const cards = await lookUp(answer.refs, RECENT_LIMIT);
+    return {
+      ...body,
+      items: cards.slice(0, RECENT_LIMIT).map((item) => ({
+        ...item,
+        card: item.kind === "outing" ? guestOverlay(item.card) : item.card,
+        at: at.get(item.ref) ?? null,
+        deviceName: null,
+        recordedBy: null,
+      })),
+    };
+  }
+  const cards = await lookUp(answer.refs);
+  if (p === "/api/bookmarks") {
+    // `listBookmarks`, src/core/bookmarks.ts:89: the event cards, soonest first.
+    const items = cards.filter((c) => c.kind === "event")
+      .map((c) => ({ ...c.card, recordedBy: null, via: null, viaName: null }))
+      .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
+    return { ...body, items };
+  }
+  if (p === "/api/discarded") {
+    const byId = new Map(cards.filter((c) => c.kind === "outing").map((c) => [c.card.id, c.card]));
+    return {
+      ...body,
+      items: (body?.items ?? []).map((d) => {
+        const card = byId.get(d.id);
+        return card ? { ...d, slug: card.slug ?? null, name: card.name ?? null, municipality: card.municipality ?? null } : d;
+      }),
+    };
+  }
+  // A list's members: outing cards, in the list's order.
+  return { ...body, items: guestOverlay(cards.filter((c) => c.kind === "outing").map((c) => c.card)) };
+}
+
+async function request(method, path, body) {
+  if (guestSession()) {
+    const answer = guestRoute(method, path, body);
+    if (answer) return hydrate(path, answer);
+  }
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("Keine Verbindung zum Server.", { offline: true });
+  }
+
+  const text = await res.text();
+  let payload = null;
+  try { payload = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+
+  if (res.status === 401 && deviceSession()) {
+    // "Bitte anmelden." is no use to a wall tablet: nobody signs in on it.
+    throw new ApiError(DEVICE_GONE, { status: 401, gone: true });
+  }
+  if (!res.ok) {
+    // A 404 on a documented-but-unbuilt endpoint is a capability gap, not a failure of
+    // this request: callers degrade rather than show an error.
+    throw new ApiError(payload?.error || `Server antwortete ${res.status}.`, {
+      status: res.status,
+      unsupported: res.status === 404 || res.status === 405,
+      reason: typeof payload?.reason === "string" ? payload.reason : null,
+    });
+  }
+  return payload;
+}
+
+// ── outbox ────────────────────────────────────────────────────────────────────────
+
+const readOutbox = () => {
+  try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"); } catch { return []; }
+};
+const writeOutbox = (items) => {
+  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.slice(-100))); } catch { /* full or blocked */ }
+};
+
+export const pendingWrites = () => readOutbox().length;
+
+/**
+ * Throws every parked write away and returns how many there were. For a household change: what
+ * was written for the old household must not be replayed into the new one.
+ */
+export function dropOutbox() {
+  const count = readOutbox().length;
+  try { localStorage.removeItem(OUTBOX_KEY); } catch { /* blocked storage: nothing was parked */ }
+  return count;
+}
+
+/**
+ * A write that must survive no signal. Returns `{queued:true}` when it was parked.
+ *
+ * Only the writes the family authors themselves are queued — a visit, a snooze, an answered
+ * question. Collection edits and discards need a server id back, so they surface the error.
+ */
+async function durableWrite(method, path, body, label) {
+  // A guest's write lands in this browser and cannot be cut off by a lost signal; there is
+  // nothing to park, and a guest's write must never be replayed to the server later.
+  if (guestSession()) return request(method, path, body);
+  try {
+    return await request(method, path, body);
+  } catch (err) {
+    if (!(err instanceof ApiError) || !err.offline) throw err;
+    writeOutbox([...readOutbox(), { method, path, body, label, at: Date.now() }]);
+    return { queued: true };
+  }
+}
+
+let flushing = null;
+
+/**
+ * Replays parked writes oldest-first, stopping at the first connection failure.
+ *
+ * A write the server refuses outright (a 4xx) is dropped rather than retried forever — but
+ * it is counted and reported, because silently losing something the family typed is exactly
+ * the failure the outbox exists to prevent.
+ *
+ * Only one replay runs at a time. Boot and the `online` event can fire together, and two
+ * loops over the same snapshot would send every parked write twice.
+ */
+export function flushOutbox() {
+  if (!flushing) flushing = flushNow().finally(() => { flushing = null; });
+  return flushing;
+}
+
+async function flushNow() {
+  const items = readOutbox();
+  if (!items.length) return { sent: 0, left: 0, dropped: [] };
+  let sent = 0;
+  const dropped = [];
+  while (items.length) {
+    try {
+      await request(items[0].method, items[0].path, items[0].body);
+      items.shift();
+      sent += 1;
+    } catch (err) {
+      if (err instanceof ApiError && !err.offline) {
+        dropped.push(items.shift().label || "Eintrag");
+        continue;
+      }
+      break;
+    }
+  }
+  writeOutbox(items);
+  return { sent, left: items.length, dropped };
+}
+
+// ── reads ─────────────────────────────────────────────────────────────────────────
+
+/** In a guest session the roster block is the guest's own; the server's is nobody's. */
+export async function getMeta() {
+  const body = await request("GET", "/api/meta");
+  return guestSession() && body ? { ...body, family: metaFamily() } : body;
+}
+
+/** Who this session is: `{mode, viewer}`, where `viewer.kind` is "user" or "device". */
+export const getMe = () => request("GET", "/auth/me");
+
+const qs = (params) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "" || v === false) continue;
+    p.set(k, Array.isArray(v) ? v.join(",") : String(v));
+  }
+  return p.toString();
+};
+
+/**
+ * Both spellings of every filter go on the wire.
+ *
+ * The documented contract and the server as it stands disagree on the parameter names
+ * (`maxDriveMinutes` vs `maxDrive`, and so on). Sending both is free — each side ignores
+ * the names it does not know — and it means this file does not have to be edited the
+ * moment the other one is.
+ */
+export async function listOutings(filter = {}) {
+  // The server ANDs its payoff clauses: one `EXISTS` per tag, so asking for three tags asks
+  // for a place carrying all three, which nothing does. A wish like "Auspowern" means *any*
+  // of klettern/rutschen/buddeln, so each tag is fetched on its own and the results unioned.
+  if (Array.isArray(filter.payoff) && filter.payoff.length > 1) {
+    const pages = await Promise.all(
+      filter.payoff.map((tag) => listOutings({ ...filter, payoff: [tag], limit: 1000, offset: 0 })),
+    );
+    const seen = new Map();
+    for (const page of pages) for (const o of page.items) if (!seen.has(o.id)) seen.set(o.id, o);
+    // Re-apply the server's ordering across the union: nearest first, unknown drive last.
+    const items = [...seen.values()].sort((a, b) => {
+      const da = a.drive_minutes ?? Infinity;
+      const db = b.drive_minutes ?? Infinity;
+      return da - db;
+    });
+    const start = filter.offset || 0;
+    const end = filter.limit ? start + filter.limit : undefined;
+    return { items: items.slice(start, end), total: items.length, hasTotal: true };
+  }
+
+  const guest = guestSession();
+  const f = {
+    maxDriveMinutes: filter.maxDriveMinutes,
+    maxDrive: filter.maxDriveMinutes,
+    ring: filter.ring,
+    payoff: filter.payoff,
+    unvisitedOnly: filter.unvisitedOnly ? 1 : undefined,
+    unvisited: filter.unvisitedOnly ? 1 : undefined,
+    includeLookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
+    lookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
+    includeSnoozed: filter.includeSnoozed ? 1 : undefined,
+    snoozed: filter.includeSnoozed ? 1 : undefined,
+    cool: filter.cool ? 1 : undefined,
+    q: filter.q,
+    limit: filter.limit,
+    offset: filter.offset,
+    // A guest's snoozes and discards live in this browser, so the server is told which ids to
+    // leave out: what it would leave out for a member (snoozes only without `includeSnoozed`).
+    exclude: guest
+      ? excludedIds({ includeSnoozed: Boolean(filter.includeSnoozed), unvisitedOnly: Boolean(filter.unvisitedOnly) })
+      : undefined,
+  };
+  if (Array.isArray(f.exclude) && !f.exclude.length) f.exclude = undefined;
+  const body = await request("GET", `/api/outings?${qs(f)}`);
+  const raw = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
+  const items = guest ? guestOverlay(raw) : raw;
+  const hasTotal = typeof body?.total === "number";
+  // `search` says which mechanism answered: "semantic" when the local model was reachable,
+  // "name" when it was not. Passed through so the interface can say which, rather than
+  // quietly getting worse when Ollama is off.
+  return { items, total: hasTotal ? body.total : items.length, hasTotal, mode: body?.search ?? null };
+}
+
+export async function getOuting(idOrSlug) {
+  const body = await request("GET", `/api/outings/${encodeURIComponent(idOrSlug)}`);
+  return guestSession() && body ? guestOverlay(body) : body;
+}
+
+/**
+ * What is on, soonest first.
+ *
+ * Fails SOFT by default and on purpose: a server that predates this endpoint 404s, and the
+ * honest response to that is a deck with no events in front of it rather than no deck at
+ * all. The calendar passes `soft: false`, because a tab that exists to list events must say
+ * "the server did not answer" rather than draw an empty month.
+ */
+export async function listEvents(filter = {}, { soft = true } = {}) {
+  try {
+    const body = await request("GET", `/api/events?${qs({
+      maxDrive: filter.maxDriveMinutes,
+      days: filter.withinDays,
+      limit: filter.limit,
+      // Absent by default, so a caller that has not thought about it cannot put a sold-out
+      // workshop on the deck. The calendar asks for them and badges the row.
+      includeFull: filter.includeFull ? 1 : undefined,
+      // One Veranstalter's Termine. The narrowing happens in SQL, so a `limit` still comes
+      // back full rather than being eaten by other organisers' rows.
+      host: filter.hostId || undefined,
+    })}`);
+    return Array.isArray(body) ? body : (body?.items ?? []);
+  } catch (err) {
+    if (!soft) throw err;
+    return [];
+  }
+}
+
+/**
+ * Who puts Termine on, with a count each.
+ *
+ * Same window parameters as `listEvents`, because the number printed beside a name has to be
+ * the number of rows the family gets when they tap it — the server asks both questions
+ * through one window so the two cannot drift.
+ *
+ * Soft by default like the deck's event call: a server that predates this endpoint should
+ * cost the family the organiser list, not the calendar it sits above.
+ */
+export async function listHosts(filter = {}, { soft = true } = {}) {
+  try {
+    const body = await request("GET", `/api/hosts?${qs({
+      maxDrive: filter.maxDriveMinutes,
+      days: filter.withinDays,
+      includeFull: filter.includeFull ? 1 : undefined,
+    })}`);
+    return {
+      kinds: body?.kinds ?? [],
+      items: body?.items ?? [],
+      total: body?.total ?? 0,
+      withEvents: body?.withEvents ?? 0,
+      events: body?.events ?? 0,
+    };
+  } catch (err) {
+    if (!soft) throw err;
+    return { kinds: [], items: [], total: 0, withEvents: 0, events: 0 };
+  }
+}
+
+/**
+ * What the sky is doing, from DWD via Bright Sky.
+ *
+ * Soft, and deliberately so: the daylight panel it feeds is built around the sunset, which is
+ * local arithmetic and always there. A weather service that is down costs the family the
+ * weather line and nothing else — so this resolves to null rather than throwing, and the
+ * panel goes back to saying it does not know.
+ *
+ * Every field the source did not state comes back null, and the caller must render the gap
+ * rather than filling it. See ADR 0002.
+ */
+export async function weather() {
+  try {
+    return await request("GET", "/api/weather");
+  } catch {
+    return null;
+  }
+}
+
+/** One event, by id. An event whose day has passed 404s — see src/api/server.ts. */
+export const getEvent = (id) => request("GET", `/api/events/${encodeURIComponent(id)}`);
+
+/** The places and events one selection link names, in its order (`#/auswahl/o12,e5`). */
+export const getSelection = (refs) => request("GET", `/api/auswahl?ids=${refs.join(",")}`);
+
+/**
+ * What was opened or shown, for "Zuletzt angesehen" (`src/core/interactions.ts`).
+ *
+ * Fire and forget: `keepalive` so a detail page left at once still reports, and every failure
+ * swallowed — a lost entry in a browsing log is nothing, a page that waits for it is something.
+ * Never queued in the outbox for the same reason.
+ */
+export function recordInteraction(kind, items) {
+  if (!items.length) return;
+  if (guestSession()) {
+    // The guest's own history, in this browser; `fetch` would only earn a 401.
+    try { guestRoute("POST", "/api/interactions", { kind, items: items.slice(0, 20) }); } catch { /* no storage, no log */ }
+    return;
+  }
+  try {
+    fetch("/api/interactions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind, items: items.slice(0, 20) }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch { /* no fetch, no log */ }
+}
+
+/**
+ * What this household discarded, newest first (`src/core/outings.ts`); `{items}` with `slug`,
+ * `name`, `reason`, `permanent`.
+ */
+export async function listDiscarded() {
+  const body = await request("GET", "/api/discarded");
+  return body?.items ?? [];
+}
+
+/** The last opened places and events, as cards with `at` and `deviceName`. */
+export async function recentlyViewed() {
+  const body = await request("GET", "/api/interactions/recent");
+  return body?.items ?? [];
+}
+
+/**
+ * Vorgemerkte Termine — the bell.
+ *
+ * Household-wide and on the server (ADR 0003), not per phone: the point of marking a Termin
+ * is that the other parent finds out about it, and the evening-before reminder is generated
+ * server-side from exactly this table.
+ *
+ * `durableWrite` rather than `request`, for the same reason as a visit: the bell gets tapped
+ * in a car park with one bar, and a mark that quietly evaporated would be worse than one that
+ * lands late. The server treats a repeated mark as the same mark, so a replay is safe.
+ */
+export async function listBookmarks() {
+  const body = await request("GET", "/api/bookmarks");
+  return { ids: (body?.ids ?? []).map(Number), items: body?.items ?? [] };
+}
+
+export const addBookmark = (id) =>
+  durableWrite("POST", `/api/events/${encodeURIComponent(id)}/bookmark`, {}, "Vorgemerkt");
+
+export const removeBookmark = (id) =>
+  // No body on the DELETE, matching the other delete endpoints; the id is the whole request.
+  durableWrite("DELETE", `/api/events/${encodeURIComponent(id)}/bookmark`, undefined, "Vormerkung entfernt");
+
+/**
+ * The household roster.
+ *
+ * A 404 here means this server predates the endpoint rather than that the family has no
+ * people, so the caller falls back to its mirror rather than learning an empty roster.
+ */
+export async function listPeople() {
+  const body = await request("GET", "/api/people");
+  return Array.isArray(body) ? body : (body?.people ?? []);
+}
+
+export async function listCollections() {
+  const body = await request("GET", "/api/collections");
+  return Array.isArray(body) ? body : (body?.collections ?? []);
+}
+
+/**
+ * A collection's members. Not in the documented contract yet — until it is, the caller
+ * gets `null` and says so on screen rather than inventing a list.
+ */
+export async function collectionItems(id) {
+  try {
+    const body = await request("GET", `/api/collections/${id}/items`);
+    const items = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
+    return items;
+  } catch (err) {
+    if (err instanceof ApiError && err.unsupported) return null;
+    throw err;
+  }
+}
+
+// ── writes ────────────────────────────────────────────────────────────────────────
+
+const newClientRef = () => (crypto.randomUUID
+  // `crypto.randomUUID` only exists in a secure context, and the family reaches this app over
+  // plain http on the home wifi. The fallback is not cryptographic, and does not need to be:
+  // it only has to be unique among the handful of visits one phone can queue.
+  ? crypto.randomUUID()
+  : `wg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
+/**
+ * Records a visit.
+ *
+ * `clientRef` and `visitedOn` are minted here rather than on the server, because this write
+ * can be parked in the outbox: a replay must land as the same visit, on the day it actually
+ * happened, not the day the phone found a signal again.
+ */
+export const addVisit = (visit) => durableWrite("POST", "/api/visits", {
+  clientRef: newClientRef(),
+  // The LOCAL day. The comment above promises "the day it actually happened", and the
+  // UTC day is not that day between midnight and 02:00 Berlin -- a visit logged on the
+  // way home from a late Saturday would be filed as Friday, permanently.
+  visitedOn: todayKey(),
+  ...visit,
+}, "Besuch");
+
+export const snooze = (id, days, reason) =>
+  durableWrite("POST", `/api/outings/${id}/snooze`, { days, reason }, "Nicht heute");
+
+export const unsnooze = (id) =>
+  durableWrite("POST", `/api/outings/${id}/unsnooze`, {}, "Zurückgeholt");
+
+/**
+ * Empty the whole "Nicht heute" pile in one request, and answer with how many that was.
+ *
+ * `request`, not `durableWrite`: queueing this offline would replay it against whatever the
+ * pile looks like whenever the phone next finds a signal, which could be a week and several
+ * swipes later. Every other durable write names one outing and means the same thing however
+ * late it arrives; this one does not, so it is only allowed to happen while we can see the
+ * answer.
+ */
+export const unsnoozeAll = () => request("POST", "/api/outings/unsnooze-all", {});
+
+export const discard = (id, reason, note) =>
+  request("POST", `/api/outings/${id}/discard`, { reason, ...(note ? { note } : {}) });
+
+export const undiscard = (id) => request("POST", `/api/outings/${id}/undiscard`, {});
+
+export const createCollection = (name, kind = "list") =>
+  request("POST", "/api/collections", { name, kind });
+
+/** The account's favourites list, made on first use; `{ id }`. A paired device may call it too. */
+export const ensureFavourites = () => request("POST", "/api/favourites", {});
+
+export const addToCollection = (collectionId, outingId) =>
+  request("POST", `/api/collections/${collectionId}/items`, { outingId });
+
+export const removeFromCollection = (collectionId, outingId) =>
+  request("DELETE", `/api/collections/${collectionId}/items/${outingId}`);
+
+/**
+ * Roster edits go straight to the server and are never parked in the outbox.
+ *
+ * Two reasons, both about ids. A create has to come back with the server's id before the
+ * day's selection can name the new person, and a parked create would leave `setup.present`
+ * pointing at somebody who does not exist yet. And a patch replayed an hour later would
+ * quietly overwrite whatever the other phone typed in between — for a roster of five people
+ * that is worse than being told it did not work. The roster is edited on the sofa on wifi;
+ * a rating is the write that has to survive a car park, and it still does.
+ */
+export const createPerson = (person) => request("POST", "/api/people", person);
+
+export const updatePerson = (id, patch) => request("PATCH", `/api/people/${id}`, patch);
+
+export const deletePerson = (id) => request("DELETE", `/api/people/${id}`);
+
+/**
+ * Devices ("Geräte"): tablets that browse as this account. Online only, never queued — a
+ * pairing code is worth something for fifteen minutes, and a removal must happen now or visibly
+ * not at all. `addDevice` and `repairDevice` answer the code once; nothing can fetch it again.
+ */
+export const listDevices = () => request("GET", "/api/devices");
+
+export const addDevice = (name) => request("POST", "/api/devices", { name });
+
+export const repairDevice = (id) => request("POST", `/api/devices/${id}/pairing`);
+
+export const removeDevice = (id) => request("DELETE", `/api/devices/${id}`);
+
+/**
+ * Writes a fact the family established on the ground, with authority `human`.
+ *
+ * `null` is a legitimate value here and is how an answer is taken back: the field returns
+ * to unknown, which is the correct state for something nobody has checked (ADR 0002).
+ */
+export const patchFacts = (id, fields) =>
+  durableWrite("PATCH", `/api/outings/${id}/facts`, fields, "Antwort");
+
+// ── the shared household (`src/api/household.ts`) ──────────────────────────────────
+// A signed-in person only: a device session is refused all of these.
+
+export const getHousehold = () => request("GET", "/api/household");
+
+export const createInvite = () => request("POST", "/api/household/invites", {});
+
+export const withdrawInvite = (id) => request("DELETE", `/api/household/invites/${id}`);
+
+/** The code travels in the body only, never in the path or the query. */
+export const previewInvite = (code) => request("POST", "/api/household/invite/preview", { code });
+
+export const joinHousehold = (code) => request("POST", "/api/household/join", { code, confirm: true });
+
+export const leaveHousehold = () => request("POST", "/api/household/leave", {});
+
+export const removeMember = (userId) => request("DELETE", `/api/household/members/${userId}`);
+
+export const createAssistKey = (name) => request("POST", "/api/household/assist-keys", { name });
+
+export const revokeAssistKey = (id) => request("DELETE", `/api/household/assist-keys/${id}`);
+
+// ── photo uploads (`src/core/submissions.ts`) ─────────────────────────────────────
+// A Google-signed-in person only: a guest is answered `401 {reason:"guest"}` and a paired
+// device 403. Online only, never queued — a photograph is megabytes, and the consent ticked
+// with it belongs to that moment, not to a replay an hour later.
+
+/**
+ * Sends one picture: `blob` as the raw body, the rest in the query. Answers `{id, status}`.
+ *
+ * `onProgress(fraction)` gets 0…1 while the bytes go out. Only XMLHttpRequest can report an
+ * upload's progress, so it is used when there is a listener and the browser has one; otherwise
+ * plain fetch. A refusal comes back as an ApiError carrying the server's `reason`. `signal`
+ * cancels the upload (the sheet closed); that rejects with `aborted` set.
+ */
+export async function uploadPhoto(outingId, blob, { licence, author, own, people }, onProgress, signal) {
+  if (guestSession()) {
+    throw new ApiError("Fotos beitragen geht nur mit Google-Anmeldung.", { status: 401, reason: "guest" });
+  }
+  const path = `/api/outings/${outingId}/photos?${qs({
+    licence, author, own: own === true ? "1" : null, people: people === true ? "1" : null,
+  })}`;
+  const type = blob?.type || "image/jpeg";
+  const { status, text } = onProgress && typeof XMLHttpRequest !== "undefined"
+    ? await sendWithProgress(path, blob, type, onProgress, signal)
+    : await fetch(path, { method: "POST", headers: { "content-type": type }, body: blob, signal })
+      .then(async (res) => ({ status: res.status, text: await res.text() }), () => {
+        throw signal?.aborted ? aborted() : new ApiError("Keine Verbindung zum Server.", { offline: true });
+      });
+  let payload = null;
+  try { payload = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+  if (status < 200 || status > 299) {
+    throw new ApiError(payload?.error || `Server antwortete ${status}.`, {
+      status,
+      unsupported: status === 404 && !payload?.reason,
+      reason: typeof payload?.reason === "string" ? payload.reason : null,
+    });
+  }
+  return payload;
+}
+
+const aborted = () => Object.assign(new ApiError("Abgebrochen."), { aborted: true });
+
+function sendWithProgress(path, blob, type, onProgress, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(aborted()); return; }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.setRequestHeader("content-type", type);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => reject(new ApiError("Keine Verbindung zum Server.", { offline: true }));
+    xhr.ontimeout = xhr.onerror;
+    xhr.onabort = () => reject(aborted());
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(blob);
+  });
+}
+
+/** This account's own uploads, any status: `[{id, outing_id, outing_name, status, created_at, reject_reason}]`. */
+export const myPhotos = () => request("GET", "/api/photos/mine");
+
+/** Takes back one of this account's uploads while it still waits for review. */
+export const withdrawPhoto = (id) => request("DELETE", `/api/photos/${id}`);
+
+/** Owner only: the uploads waiting for review, oldest first. */
+export const pendingPhotos = () => request("GET", "/api/photos/pending");
+
+/** Owner only: publishes the upload as a `community` picture; `{image_id}`. */
+export const approvePhoto = (id) => request("POST", `/api/photos/${id}/approve`, {});
+
+/** Owner only: refuses the upload and deletes its file; the reason is shown to the uploader. */
+export const rejectPhoto = (id, reason) =>
+  request("POST", `/api/photos/${id}/reject`, reason ? { reason } : {});

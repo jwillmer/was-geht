@@ -1,0 +1,84 @@
+{
+ "buckets": {
+  "organizer": [
+   {
+    "id": "4535",
+    "value": "Volkshochschule",
+    "count": 15
+   },
+   {
+    "id": "2876",
+    "value": "Initiative Kulturhaus",
+    "count": 12
+   },
+   {
+    "id": "214",
+    "value": "Stadt Pfullingen",
+    "count": 3
+   },
+   {
+    "id": "6976",
+    "value": "Stadtbücherei Pfullingen",
+    "count": 2
+   },
+   {
+    "id": "2899",
+    "value": "Neske-Bibliothek",
+    "count": 1
+   },
+   {
+    "id": "7598",
+    "value": "Büro des Bürgermeisters",
+    "count": 1
+   }
+  ],
+  "district": [],
+  "eventTypes": [
+   {
+    "id": "212",
+    "value": "Vortrag",
+    "count": 9
+   },
+   {
+    "id": "205",
+    "value": "Markt",
+    "count": 3
+   },
+   {
+    "id": "209",
+    "value": "Führung",
+    "count": 3
+   },
+   {
+    "id": "210",
+    "value": "Fest",
+    "count": 3
+   },
+   {
+    "id": "203",
+    "value": "Theater",
+    "count": 1
+   },
+   {
+    "id": "206",
+    "value": "Messe / Ausstellung",
+    "count": 1
+   },
+   {
+    "id": "208",
+    "value": "Seminar / Workshop",
+    "count": 1
+   },
+   {
+    "id": "4524",
+    "value": "Bürgersprechstunde",
+    "count": 1
+   }
+  ]
+ },
+ "results": "<div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"\"><span class=\"card-date__weekday\">Heute</span><span class=\"card-date__from h4\">26. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Horizonte-event-appointment7177\"\n        ><span>            Horizonte \n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-01-19 19:30:00\"><span class=\"card-date__weekday\">Dienstag</span><span class=\"card-date__from h4\">19. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Islam-Islamismus-event-appointment7498\"\n        ><span>            Islam = Islamismus\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-01-22 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">22. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment8046\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-01-26 18:00:00\"><span class=\"card-date__weekday\">Dienstag</span><span class=\"card-date__from h4\">26. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Immobilien-richtig-weitergeben-event-appointment7502\"\n        ><span>            Immobilien (richtig) weitergeben\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-01-27 19:00:00\"><span class=\"card-date__weekday\">Mittwoch</span><span class=\"card-date__from h4\">27. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Totentanz-und-Todesfuge-event-appointment7546\"\n        ><span>            \"Totentanz\" und \"Todesfuge\" \n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-01-29 17:00:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">29. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Don-Quijote-Der-Traeumer-von-La-Mancha-Ballett-im-Opernhaus-Stuttgart-event-appointment7548\"\n        ><span>            Don Quijote: Der Träumer von La Mancha - Ballett im Opernhaus Stuttgart\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-state button--soldout\">\n                        Ausgebucht\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-02-01 18:00:00\"><span class=\"card-date__weekday\">Montag</span><span class=\"card-date__from h4\">01. Februar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Aus-der-Freude-heraus-leben-event-appointment7504\"\n        ><span>            Aus der Freude heraus leben\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2027-02-03 14:00:00\"><span class=\"card-date__weekday\">Mittwoch</span><span class=\"card-date__from h4\">03. Februar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Zukunftsenergie-vor-Ort-entdecken-Besichtigung-des-entstehenden-Windparks-in-Boettingen-event-appointment7531\"\n        ><span>            Zukunftsenergie vor Ort entdecken - Besichtigung des entstehenden Windparks in Böttingen\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    ",
+ "results_length": 8,
+ "meta": {
+  "total": 45
+ }
+}

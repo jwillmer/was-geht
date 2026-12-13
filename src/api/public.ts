@@ -1,0 +1,699 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { closeSync, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import type { Db } from "../db/index.ts";
+import {
+  MAX_PUBLIC_LIMIT,
+  PublicInputError,
+  publicEvent,
+  publicEvents,
+  publicHosts,
+  publicPlace,
+  publicPlaces,
+  publicTags,
+  toGeoJson,
+  type EventQuery,
+  type Page,
+  type PlaceQuery,
+} from "../core/public.ts";
+import { LICENCE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
+
+/**
+ * The open HTTP API, `/api/public/v1/*`: the corpus as a stranger may read it.
+ *
+ * It sits ABOVE the sign-in gate, like `/healthz`, and is open on purpose: no session, no
+ * token, no rate limit. Three things follow from that and are held here rather than left to the
+ * caller:
+ *
+ *   - NOTHING HERE KNOWS WHO IS ASKING. Cookies and `Authorization` are never read, so a signed-in
+ *     phone and curl get the same bytes; there is no household to leak because there is no viewer.
+ *   - READ ONLY. GET and HEAD, nothing else (405), and the server hands in a read-only connection,
+ *     so even a bug in a builder cannot write.
+ *   - ONE SOURCE. Every body comes from `core/public.ts`, which owns the allow-list of what leaves
+ *     the house. This file parses queries and writes responses; it never queries a table.
+ *
+ * Every response carries the licence twice: in headers (`Link`, `X-License`, `X-Attribution`) for
+ * a client that only stores the payload, and in the JSON envelope `{licence, data}`. GeoJSON is
+ * the exception to the envelope — a FeatureCollection must stay one for map tools to read it — so
+ * the licence travels there as foreign members.
+ */
+
+export const PUBLIC_API_PREFIX = "/api/public/";
+const BASE = "/api/public/v1";
+
+export type PublicApiContext = {
+  /** A read-only connection: `openReadOnlyDb`. */
+  db: Db;
+  /** The app's public origin, `https://was-geht.example`; links and the licence page hang off it. */
+  origin: string;
+  /** Where `writeDumps` leaves the gzipped GeoJSON and its `manifest.json`. */
+  dumpsDir: string;
+  now?: Date;
+};
+
+/**
+ * The database, opened so that nothing through this handle can write.
+ *
+ * The two read PRAGMAs `openDb` sets, for the same reasons (`db/index.ts`): with the rollback
+ * journal a reader that meets a writer's lock fails at once without a busy timeout, and the
+ * default 2 MiB page cache re-reads `outing` through the bind mount on every request.
+ */
+export function openReadOnlyDb(path: string): Db {
+  const db = new DatabaseSync(path, { readOnly: true });
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA cache_size = -65536");
+  return db;
+}
+
+const ALLOW = "GET, HEAD, OPTIONS";
+
+function baseHeaders(origin: string): Record<string, string> {
+  return {
+    "access-control-allow-origin": "*",
+    "access-control-expose-headers": "Link, X-License, X-Attribution, ETag, Content-Disposition",
+    "cache-control": "public, max-age=300",
+    link: `<${origin}/daten>; rel="license"`,
+    "x-license": LICENCE.id,
+    // Header values go out as Latin-1; "©" (U+00A9) is inside it, so the text survives as is.
+    // Header values must be plain ASCII; the full text with © is in the body's `licence`.
+    "x-attribution": LICENCE.attribution.replace("©", "(c)"),
+  };
+}
+
+function send(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origin: string,
+  status: number,
+  body: unknown,
+  contentType = "application/json; charset=utf-8",
+  extra: Record<string, string> = {},
+): void {
+  // A Buffer, not a string: Node writes the head and a first STRING chunk out together in the
+  // chunk's encoding, which would send the "©" in X-Attribution as UTF-8 here and as Latin-1 on
+  // every bodiless response. As a Buffer the head always goes out Latin-1.
+  const bytes = Buffer.from(JSON.stringify(body), "utf8");
+  res.writeHead(status, {
+    ...baseHeaders(origin),
+    // A failure on our side is transient; a shared cache must not keep it for five minutes.
+    ...(status >= 500 ? { "cache-control": "no-store" } : {}),
+    "content-type": contentType,
+    "content-length": String(bytes.length),
+    ...extra,
+  });
+  res.end(req.method === "HEAD" ? undefined : bytes);
+}
+
+const envelope = (data: unknown) => ({ licence: LICENCE, data });
+const problem = (message: string) => ({ licence: LICENCE, error: message });
+
+/**
+ * A whole number or nothing; text is the caller's mistake, not a silent default. A number out of
+ * range is clamped by the builders (`limit` to 1..MAX_PUBLIC_LIMIT), as the OpenAPI text says.
+ * More than nine digits is refused: SQLite cannot bind 1e20 as an OFFSET.
+ */
+function integer(q: URLSearchParams, name: string): number | undefined {
+  const raw = q.get(name);
+  if (raw === null || raw === "") return undefined;
+  if (!/^\d{1,9}$/.test(raw)) throw new PublicInputError(`${name} must be a whole number below 1000000000`);
+  return Number(raw);
+}
+
+function text(q: URLSearchParams, name: string): string | undefined {
+  const raw = q.get(name)?.trim();
+  return raw ? raw : undefined;
+}
+
+function bbox(q: URLSearchParams): PlaceQuery["bbox"] {
+  const raw = q.get("bbox");
+  if (raw === null || raw === "") return undefined;
+  const parts = raw.split(",").map((s) => (s.trim() === "" ? NaN : Number(s)));
+  if (parts.length !== 4 || !parts.every(Number.isFinite)) {
+    throw new PublicInputError("bbox must be four numbers: west,south,east,north");
+  }
+  return parts as [number, number, number, number];
+}
+
+function geojsonWanted(q: URLSearchParams): boolean {
+  const format = q.get("format");
+  if (format === null || format === "" || format === "json") return false;
+  if (format === "geojson") return true;
+  throw new PublicInputError("format must be json or geojson");
+}
+
+function pageOf(q: URLSearchParams): { limit?: number; offset?: number } {
+  const limit = integer(q, "limit");
+  const offset = integer(q, "offset");
+  return { ...(limit !== undefined ? { limit } : {}), ...(offset !== undefined ? { offset } : {}) };
+}
+
+/** A FeatureCollection with the licence and the page as foreign members, as RFC 7946 §6.1 allows. */
+function sendGeoJson(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origin: string,
+  page: Page<unknown>,
+  collection: { type: "FeatureCollection"; features: unknown[] },
+): void {
+  send(
+    req,
+    res,
+    origin,
+    200,
+    {
+      type: collection.type,
+      license: LICENCE.id,
+      license_url: LICENCE.url,
+      attribution: LICENCE.attribution,
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+      features: collection.features,
+    },
+    "application/geo+json; charset=utf-8",
+  );
+}
+
+// ── Dumps ────────────────────────────────────────────────────────────────────────────────────
+
+const DUMP_NAME = /^(places|events)-\d{4}-\d{2}-\d{2}\.geojson\.gz$/;
+
+type DumpFile = { name: string; kind: string; date: string; bytes: number; sha256: string; features: number };
+type Manifest = {
+  generated_at: string;
+  licence: unknown;
+  files: DumpFile[];
+  latest: { places?: string; events?: string };
+};
+
+/** The manifest `writeDumps` leaves, or null when there is none yet or it cannot be read. */
+function readManifest(dir: string): Manifest | null {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as Manifest;
+    return m && Array.isArray(m.files) && m.latest && typeof m.latest === "object" ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Does an `If-None-Match` header name this ETag (or `*`)? Weak validators compare equal here. */
+function matches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  return header.split(",").some((t) => {
+    const v = t.trim().replace(/^W\//, "");
+    return v === "*" || v === etag;
+  });
+}
+
+function serveDump(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext, kind: "places" | "events"): void {
+  const manifest = readManifest(ctx.dumpsDir);
+  const name = manifest?.latest[kind];
+  // The name is read from a file and joined to a path: anything but the one shape writeDumps
+  // produces is refused, so a manifest cannot point outside the directory.
+  const entry =
+    typeof name === "string" && DUMP_NAME.test(name) && name.startsWith(`${kind}-`)
+      ? manifest!.files.find((f) => f !== null && typeof f === "object" && f.name === name && f.kind === kind)
+      : undefined;
+  if (!entry || typeof entry.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(entry.sha256)) {
+    send(req, res, ctx.origin, 404, problem(`no ${kind} dump has been written yet`));
+    return;
+  }
+  const path = join(ctx.dumpsDir, entry.name);
+  // One descriptor for the length and the bytes, so a file replaced in between cannot pair the
+  // old length with the new content.
+  let fd: number;
+  let size: number;
+  try {
+    fd = openSync(path, "r");
+    size = fstatSync(fd).size;
+  } catch {
+    send(req, res, ctx.origin, 404, problem(`the ${kind} dump named in the manifest is missing`));
+    return;
+  }
+
+  const etag = `"${entry.sha256}"`;
+  const headers = {
+    ...baseHeaders(ctx.origin),
+    etag,
+    "content-type": "application/gzip",
+    "content-disposition": `attachment; filename="${entry.name}"`,
+  };
+  if (matches(req.headers["if-none-match"], etag)) {
+    closeSync(fd);
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(200, { ...headers, "content-length": String(size) });
+  if (req.method === "HEAD") {
+    closeSync(fd);
+    res.end();
+    return;
+  }
+  pipeline(createReadStream(path, { fd }), res).catch((err: unknown) => {
+    // The headers are gone; all that is left is to stop. A client that hung up is not an error.
+    if ((err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") {
+      console.error(`public api: streaming ${path} failed: ${String(err)}`);
+    }
+    res.destroy();
+  });
+}
+
+// ── Index and OpenAPI ───────────────────────────────────────────────────────────────────────
+
+const ROUTES: Array<{ path: string; summary: string }> = [
+  { path: "/api/public/v1", summary: "This index." },
+  { path: "/api/public/v1/openapi.json", summary: "OpenAPI 3.1 description of every route." },
+  { path: "/api/public/v1/licence", summary: "The licence everything here is published under." },
+  { path: "/api/public/v1/places", summary: "Places: bbox, town, tag, q, limit, offset, format=geojson." },
+  { path: "/api/public/v1/places/{idOrSlug}", summary: "One place by id or slug." },
+  { path: "/api/public/v1/events", summary: "Termine: from, to, town, host, q, limit, offset, format=geojson." },
+  { path: "/api/public/v1/events/{id}", summary: "One Termin by id." },
+  { path: "/api/public/v1/hosts", summary: "Organisers, with their Termine in the default window." },
+  { path: "/api/public/v1/tags", summary: "Tags, with how many places carry them." },
+  { path: "/api/public/v1/dumps", summary: "The manifest of the daily GeoJSON dumps." },
+  { path: "/api/public/v1/dumps/places-latest.geojson.gz", summary: "The newest places dump, gzipped GeoJSON." },
+  { path: "/api/public/v1/dumps/events-latest.geojson.gz", summary: "The newest Termine dump, gzipped GeoJSON." },
+];
+
+const str = { type: "string" } as const;
+const nullable = (t: string) => ({ type: [t, "null"] });
+const photo = {
+  type: "object",
+  required: ["url", "author", "licence", "attribution", "source_url"],
+  properties: {
+    url: str,
+    author: nullable("string"),
+    licence: nullable("string"),
+    attribution: nullable("string"),
+    source_url: nullable("string"),
+  },
+};
+
+/**
+ * The schemas, one property per published key. `public-api.test.ts` holds the property names
+ * equal to `PUBLIC_KEYS_PLACE` / `PUBLIC_KEYS_EVENT`, so the description cannot drift from what
+ * the builders hand out.
+ */
+const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
+  id: { type: "integer" },
+  slug: str,
+  name: str,
+  summary: nullable("string"),
+  lat: { type: "number" },
+  lon: { type: "number" },
+  municipality: nullable("string"),
+  district: nullable("string"),
+  parking: {
+    type: "object",
+    description: "Navigation targets the car park, not the spot. All null when none is recorded.",
+    properties: {
+      lat: nullable("number"),
+      lon: nullable("number"),
+      distance_m: nullable("number"),
+      note: nullable("string"),
+    },
+  },
+  walk_km: nullable("number"),
+  ascent_m: nullable("number"),
+  look_at_only: { type: "boolean" },
+  seasonal: { type: "boolean" },
+  tags: { type: "array", items: str, description: "Tag keys; /tags maps them to labels." },
+  endorsement: { type: "integer" },
+  drive_minutes_from_eningen: nullable("integer"),
+  cost: {
+    type: "object",
+    description: "Admission as recorded. All null is usually free; note covers the rest.",
+    properties: { adult_cents: nullable("integer"), child_cents: nullable("integer"), note: nullable("string") },
+  },
+  facts: {
+    type: "object",
+    description: "The corpus's facts. null means nobody knows. 0/1 flags as stored.",
+    properties: {
+      age_min: nullable("integer"),
+      age_max: nullable("integer"),
+      duration_minutes: nullable("integer"),
+      stroller_ok: nullable("integer"),
+      carrier_needed: nullable("integer"),
+      toilets: nullable("integer"),
+      changing_table: nullable("integer"),
+      food_onsite: nullable("integer"),
+      picnic_ok: nullable("integer"),
+      bbq_ok: nullable("integer"),
+      shade: nullable("integer"),
+      indoor: nullable("integer"),
+      opening_hours: { ...nullable("string"), description: "OSM opening_hours syntax." },
+      season_mask: { ...nullable("integer"), description: "12-bit month mask, January the lowest bit." },
+      weather: { type: ["array", "null"], items: str },
+    },
+  },
+  sources: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        kind: str,
+        url: nullable("string"),
+        title: nullable("string"),
+        licence: nullable("string"),
+        attribution: nullable("string"),
+      },
+    },
+  },
+  osm: { type: "array", items: str, description: "OSM element ids: node/240094529, way/28619867." },
+  photos: { type: "array", items: { $ref: "#/components/schemas/PublicPhoto" } },
+  updated_at: { type: "string", format: "date-time" },
+  app_url: { type: "string", format: "uri" },
+};
+
+const EVENT_PROPS: Record<(typeof PUBLIC_KEYS_EVENT)[number], unknown> = {
+  id: { type: "integer" },
+  title: str,
+  summary: nullable("string"),
+  starts_at: str,
+  ends_at: nullable("string"),
+  all_day: { type: "boolean" },
+  municipality: str,
+  venue_text: { ...nullable("string"), description: "The source's own words for the venue. Never geocoded." },
+  organizer: nullable("string"),
+  host: {
+    type: ["object", "null"],
+    properties: { id: str, name: str },
+  },
+  url: nullable("string"),
+  lat: { ...nullable("number"), description: "The municipality's coordinate unless coord_precision is venue." },
+  lon: nullable("number"),
+  coord_precision: nullable("string"),
+  price: nullable("string"),
+  signup: nullable("string"),
+  family: { type: "string", enum: ["accepted", "open"] },
+  outing_id: { ...nullable("integer"), description: "The published place it happens at." },
+  photos: { type: "array", items: { $ref: "#/components/schemas/PublicPhoto" } },
+};
+
+const qp = (name: string, description: string, schema: unknown = str) => ({ name, in: "query", description, schema });
+const pageParams = [
+  qp("limit", `Page size, 1 to ${MAX_PUBLIC_LIMIT}; larger values are clamped.`, { type: "integer", minimum: 1, maximum: MAX_PUBLIC_LIMIT }),
+  qp("offset", "Items to skip.", { type: "integer", minimum: 0 }),
+  qp("format", "geojson for a GeoJSON FeatureCollection instead of the JSON envelope.", {
+    type: "string",
+    enum: ["json", "geojson"],
+  }),
+];
+const enveloped = (data: unknown) => ({
+  description: "OK",
+  content: {
+    "application/json": {
+      schema: {
+        type: "object",
+        properties: { licence: { $ref: "#/components/schemas/Licence" }, data },
+      },
+    },
+  },
+});
+const pageOfRef = (ref: string) => ({
+  type: "object",
+  properties: {
+    total: { type: "integer" },
+    limit: { type: "integer" },
+    offset: { type: "integer" },
+    items: { type: "array", items: { $ref: ref } },
+  },
+});
+const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+});
+const listResponses = (ref: string) => ({
+  "200": {
+    ...enveloped(pageOfRef(ref)),
+    content: {
+      ...enveloped(pageOfRef(ref)).content,
+      "application/geo+json": { schema: { type: "object", description: "GeoJSON FeatureCollection (format=geojson)." } },
+    },
+  },
+  "400": errorResponse("A query parameter is malformed."),
+});
+
+export function openApi(origin: string): unknown {
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "was-geht open data",
+      version: "1",
+      description:
+        "Unpromoted outdoor places for families around Eningen unter Achalm, and family Termine nearby. " +
+        "Read-only, no key. Every response carries the licence.",
+      license: { name: LICENCE.id, url: LICENCE.url },
+    },
+    servers: [{ url: `${origin}${BASE}` }],
+    externalDocs: { url: `${origin}/daten` },
+    paths: {
+      "/": { get: { summary: "Index of the routes.", responses: { "200": enveloped({ type: "object" }) } } },
+      "/openapi.json": { get: { summary: "This document.", responses: { "200": { description: "OK" } } } },
+      "/licence": {
+        get: { summary: "The licence.", responses: { "200": enveloped({ $ref: "#/components/schemas/Licence" }) } },
+      },
+      "/places": {
+        get: {
+          summary: "Places, search rank first when q is given, then drive time.",
+          parameters: [
+            qp("bbox", "west,south,east,north in degrees."),
+            qp("town", "Municipality or district."),
+            qp("tag", "A tag key from /tags."),
+            qp("q", "Free-text search."),
+            ...pageParams,
+          ],
+          responses: listResponses("#/components/schemas/PublicPlace"),
+        },
+      },
+      "/places/{idOrSlug}": {
+        get: {
+          summary: "One place.",
+          parameters: [{ name: "idOrSlug", in: "path", required: true, schema: str }],
+          responses: {
+            "200": enveloped({ $ref: "#/components/schemas/PublicPlace" }),
+            "404": errorResponse("No such public place."),
+          },
+        },
+      },
+      "/events": {
+        get: {
+          summary: "Termine in date order. Without from/to: the coming weeks.",
+          parameters: [
+            qp("from", "YYYY-MM-DD; give with to.", { type: "string", format: "date" }),
+            qp("to", "YYYY-MM-DD; give with from.", { type: "string", format: "date" }),
+            qp("town", "Municipality."),
+            qp("host", "An organiser id from /hosts."),
+            qp("q", "Free-text search."),
+            ...pageParams,
+          ],
+          responses: listResponses("#/components/schemas/PublicEvent"),
+        },
+      },
+      "/events/{id}": {
+        get: {
+          summary: "One Termin.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+          responses: {
+            "200": enveloped({ $ref: "#/components/schemas/PublicEvent" }),
+            "404": errorResponse("No such public Termin."),
+          },
+        },
+      },
+      "/hosts": {
+        get: {
+          summary: "Organisers.",
+          responses: { "200": enveloped({ type: "array", items: { $ref: "#/components/schemas/PublicHost" } }) },
+        },
+      },
+      "/tags": {
+        get: {
+          summary: "Tags.",
+          responses: { "200": enveloped({ type: "array", items: { $ref: "#/components/schemas/PublicTag" } }) },
+        },
+      },
+      "/dumps": {
+        get: {
+          summary: "Manifest of the daily dumps: files with date, bytes, sha256 and feature count.",
+          responses: { "200": enveloped({ type: "object" }), "404": errorResponse("No dump written yet.") },
+        },
+      },
+      "/dumps/places-latest.geojson.gz": {
+        get: {
+          summary: "Newest places dump. ETag is the file's sha256.",
+          responses: {
+            "200": { description: "gzipped GeoJSON", content: { "application/gzip": {} } },
+            "304": { description: "Not modified." },
+            "404": errorResponse("No dump written yet."),
+          },
+        },
+      },
+      "/dumps/events-latest.geojson.gz": {
+        get: {
+          summary: "Newest Termine dump. ETag is the file's sha256.",
+          responses: {
+            "200": { description: "gzipped GeoJSON", content: { "application/gzip": {} } },
+            "304": { description: "Not modified." },
+            "404": errorResponse("No dump written yet."),
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Licence: {
+          type: "object",
+          properties: { id: str, url: { type: "string", format: "uri" }, attribution: str },
+        },
+        Error: { type: "object", properties: { licence: { $ref: "#/components/schemas/Licence" }, error: str } },
+        PublicPhoto: photo,
+        PublicPlace: { type: "object", required: [...PUBLIC_KEYS_PLACE], properties: PLACE_PROPS },
+        PublicEvent: { type: "object", required: [...PUBLIC_KEYS_EVENT], properties: EVENT_PROPS },
+        PublicHost: {
+          type: "object",
+          properties: { id: str, name: str, kind: str, events: { type: "integer" } },
+        },
+        PublicTag: {
+          type: "object",
+          properties: { key: str, label: str, kind: str, places: { type: "integer" } },
+        },
+      },
+    },
+  };
+}
+
+// ── The handler ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Answers every request under `/api/public/`; returns false for anything else so the caller
+ * goes on routing. Synchronous apart from a dump download, which streams after this returns.
+ */
+export function handlePublic(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext): boolean {
+  const url = new URL(req.url ?? "/", "http://public.invalid");
+  const path = url.pathname.replace(/\/+$/, "");
+  if (path !== "/api/public" && !path.startsWith(PUBLIC_API_PREFIX)) return false;
+
+  const origin = ctx.origin.replace(/\/+$/, "");
+  const method = (req.method ?? "GET").toUpperCase();
+  if (method === "OPTIONS") {
+    res.writeHead(204, {
+      ...baseHeaders(origin),
+      allow: ALLOW,
+      "access-control-allow-methods": ALLOW,
+      "access-control-allow-headers": "If-None-Match",
+      "access-control-max-age": "86400",
+    });
+    res.end();
+    return true;
+  }
+  if (method !== "GET" && method !== "HEAD") {
+    send(req, res, origin, 405, problem("read only: GET or HEAD"), undefined, { allow: ALLOW });
+    return true;
+  }
+
+  try {
+    route(req, res, { ...ctx, origin }, path, url.searchParams);
+  } catch (err) {
+    if (err instanceof PublicInputError) {
+      send(req, res, origin, 400, problem(err.message));
+    } else {
+      console.error(`public api: ${path} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+      send(req, res, origin, 500, problem("internal error"));
+    }
+  }
+  return true;
+}
+
+function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext, path: string, q: URLSearchParams): void {
+  const { db, origin } = ctx;
+  const builder = { origin, ...(ctx.now ? { now: ctx.now } : {}) };
+  const ok = (data: unknown) => send(req, res, origin, 200, envelope(data));
+  const notFound = (what = "not found") => send(req, res, origin, 404, problem(what));
+
+  if (!path.startsWith(BASE) || (path.length > BASE.length && path[BASE.length] !== "/")) return notFound();
+  const sub = path.slice(BASE.length);
+
+  if (sub === "") {
+    return ok({
+      name: "was-geht open data",
+      version: "v1",
+      docs: `${origin}/daten`,
+      openapi: `${origin}${BASE}/openapi.json`,
+      licence: LICENCE,
+      routes: ROUTES.map((r) => ({ ...r, url: `${origin}${r.path}` })),
+    });
+  }
+  if (sub === "/openapi.json") return send(req, res, origin, 200, openApi(origin));
+  if (sub === "/licence") return ok({ ...LICENCE, terms: `${origin}/daten` });
+
+  if (sub === "/places") {
+    const box = bbox(q);
+    const town = text(q, "town");
+    const tag = text(q, "tag");
+    const search = text(q, "q");
+    const query: PlaceQuery = {
+      ...(box ? { bbox: box } : {}),
+      ...(town ? { town } : {}),
+      ...(tag ? { tag } : {}),
+      ...(search ? { q: search } : {}),
+      ...pageOf(q),
+    };
+    const geo = geojsonWanted(q);
+    const page = publicPlaces(db, query, builder);
+    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items)) : ok(page);
+  }
+  if (sub.startsWith("/places/")) {
+    const key = segment(sub.slice("/places/".length));
+    const place = key === null ? null : publicPlace(db, key, builder);
+    return place ? ok(place) : notFound("no such place");
+  }
+
+  if (sub === "/events") {
+    const from = text(q, "from");
+    const to = text(q, "to");
+    const town = text(q, "town");
+    const host = text(q, "host");
+    const search = text(q, "q");
+    const query: EventQuery = {
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(town ? { town } : {}),
+      ...(host ? { host } : {}),
+      ...(search ? { q: search } : {}),
+      ...pageOf(q),
+    };
+    const geo = geojsonWanted(q);
+    const page = publicEvents(db, query, builder);
+    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items)) : ok(page);
+  }
+  if (sub.startsWith("/events/")) {
+    const key = segment(sub.slice("/events/".length));
+    const event = key !== null && /^\d{1,15}$/.test(key) ? publicEvent(db, Number(key), builder) : null;
+    return event ? ok(event) : notFound("no such Termin");
+  }
+
+  if (sub === "/hosts") return ok(publicHosts(db, builder));
+  if (sub === "/tags") return ok(publicTags(db));
+
+  if (sub === "/dumps") {
+    const manifest = readManifest(ctx.dumpsDir);
+    return manifest ? ok(manifest) : notFound("no dump has been written yet");
+  }
+  if (sub === "/dumps/places-latest.geojson.gz") return serveDump(req, res, ctx, "places");
+  if (sub === "/dumps/events-latest.geojson.gz") return serveDump(req, res, ctx, "events");
+
+  return notFound();
+}
+
+/** One path segment, decoded; null when it is empty, malformed or holds a slash. */
+function segment(raw: string): string | null {
+  if (raw === "" || raw.includes("/")) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}

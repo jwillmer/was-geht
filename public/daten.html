@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>Offene Daten · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- Same rule as login.html: only the app's own stylesheet and self-hosted fonts, no scripts,
+     nothing from another site. The developer version of this page is docs/open-data.md;
+     keep the two in step. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* A standalone text page outside the app shell, like the login screen; tokens come from app.css. */
+  .lp-page {
+    width: min(100%, 640px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 32px 22px 48px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lp-intro { display: flex; flex-direction: column; gap: 8px }
+  .lp-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .lp-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .lp-sub { color: var(--ink2); text-wrap: pretty }
+  .lp-page h2 { font-size: 18px; font-weight: 700; margin-top: 8px }
+  .lp-page p, .lp-page li { text-wrap: pretty }
+  .lp-page ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px }
+  .lp-page a { color: var(--accent) }
+  .lp-page code {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--card);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 1px 5px;
+    overflow-wrap: anywhere;
+  }
+  .lp-quote {
+    border: 1px solid var(--line2);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-weight: 600;
+  }
+  .lp-note {
+    border: 1px solid var(--accent);
+    background: #FDF0EA;
+    border-radius: 14px;
+    padding: 10px 13px;
+    font-size: var(--fs-note);
+    color: var(--ink2);
+  }
+  .lp-foot {
+    border-top: 1px solid var(--line2);
+    padding-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: var(--fs-note);
+  }
+</style>
+</head>
+<body>
+
+<main class="lp-page">
+  <div class="lp-intro">
+    <span class="lp-kicker">Wohin heute · Daten</span>
+    <h1 class="lp-title">Offene Daten.</h1>
+    <p class="lp-sub">Die Ausflugsorte und Termine dieser App stehen allen zur Verfügung: zum Nachschlagen, für eigene Karten und Apps, für Forschung. Kostenlos und ohne Anmeldung.</p>
+  </div>
+
+
+  <section>
+    <h2>Was angeboten wird</h2>
+    <ul>
+      <li><strong>Orte:</strong> Name, kurze Beschreibung, Lage, Gemeinde, Parken, Weglänge und Höhenmeter, Kategorien, Kosten, Fahrzeit ab Eningen und die Quellen, aus denen jede Angabe stammt.</li>
+      <li><strong>Termine:</strong> Titel, Beschreibung, Datum und Uhrzeit, Ort, Veranstalter, Preis, Anmeldung und ob der Termin für Familien geeignet ist.</li>
+      <li><strong>Veranstalter und Kategorien</strong>, damit sich Filter bauen lassen.</li>
+      <li><strong>Fotos</strong>, aber nur solche, deren Nutzungsrechte geprüft sind.</li>
+    </ul>
+    <p>Fehlende Angaben bleiben leer. Wir schreiben nur auf, wofür es einen Beleg gibt, und raten nicht.</p>
+  </section>
+
+  <section>
+    <h2>Was nicht enthalten ist</h2>
+    <ul>
+      <li>Nichts über die Menschen, die die App nutzen: keine Besuche, Bewertungen, Notizen, Listen, Merkzettel, Familienmitglieder oder Konten.</li>
+      <li>Keine ausgeschlossenen Orte. Ein Ort, der aussortiert wurde (zum Beispiel weil er nicht öffentlich zugänglich ist), erscheint auch in den Daten nicht.</li>
+      <li>Keine Fotos mit ungeklärten Rechten.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>So kommen Sie an die Daten</h2>
+    <ul>
+      <li><strong>Schnittstelle (JSON):</strong> <code>/api/public/v1</code>, mit Suche nach Gebiet, Ort, Kategorie und Text. Die Beschreibung steht unter <code>/api/public/v1/openapi.json</code>.</li>
+      <li><strong>Gesamtabzug (GeoJSON, gepackt):</strong> <code>/api/public/v1/dumps/places-latest.geojson.gz</code> für Orte und <code>/api/public/v1/dumps/events-latest.geojson.gz</code> für Termine. Er wird <strong>einmal täglich</strong> neu erzeugt; die letzten sieben Tage bleiben abrufbar, mit Prüfsumme unter <code>/api/public/v1/dumps</code>.</li>
+      <li><strong>MCP-Server</strong> für KI-Assistenten: <code>/mcp</code>, nur lesend, mit Werkzeugen zum Suchen von Orten und Terminen.</li>
+    </ul>
+    <p>Alle Adressen gelten relativ zu dieser Website. Für große Abfragen bitte den Gesamtabzug nehmen statt der Schnittstelle.</p>
+  </section>
+
+  <section>
+    <h2>Lizenz</h2>
+    <p>Die Daten stehen unter der <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="license noopener">Open Database License 1.0 (ODbL)</a>. Sie bauen auf OpenStreetMap auf, das unter derselben Lizenz steht. Sie dürfen die Daten kopieren, verändern und weitergeben, auch kommerziell, wenn Sie</p>
+    <ul>
+      <li>die Quelle nennen (siehe unten),</li>
+      <li>eine daraus abgeleitete Datenbank wieder unter der ODbL weitergeben,</li>
+      <li>andere nicht technisch an der Nutzung hindern.</li>
+    </ul>
+    <p>Verbindlich ist der Lizenztext, nicht diese Zusammenfassung.</p>
+  </section>
+
+  <section>
+    <h2>Fotos haben eigene Lizenzen</h2>
+    <p>Fotos fallen nicht unter die ODbL. Jedes Foto bringt seinen Urheber, seine Lizenz und einen Link zur Quelle mit. Wer ein Foto zeigt, nennt diese Angaben und hält sich an dessen Lizenz.</p>
+  </section>
+
+  <section>
+    <h2>So nennen Sie die Quelle</h2>
+    <p>In einer Karte, App oder Website, die die Daten zeigt:</p>
+    <p class="lp-quote">Daten: © OpenStreetMap-Mitwirkende, was-geht (ODbL)</p>
+    <p>In einem Bericht oder einer Arbeit zusätzlich das Datum des Datenstands und die Adresse, unter der Sie die Daten abgerufen haben. Die Daten ändern sich täglich.</p>
+  </section>
+
+  <nav class="lp-foot" aria-label="Rechtliches">
+    <a href="/">Zur App</a>
+    <a href="/impressum">Impressum</a>
+    <a href="/datenschutz">Datenschutz</a>
+  </nav>
+</main>
+
+</body>
+</html>

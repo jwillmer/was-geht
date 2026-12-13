@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<title>Anmelden · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- The design mock loads Bricolage Grotesque and IBM Plex from fonts.googleapis.com. This page
+     does not: the app already ships both, self-hosted, and app.css already declares every colour
+     token the mock names. Pulling them from Google here would add two third-party connections to
+     the one page in the app that is shown before anyone has consented to anything. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* The login screen is the only view that exists outside the app shell, so its layout lives here
+     rather than in app.css — nothing else ever needs it. Tokens all come from app.css. */
+  .lg-page {
+    width: min(100%, 402px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.42;
+    display: flex;
+    flex-direction: column;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lg-legal {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 16px;
+    padding: 0 22px 22px;
+    font-size: var(--fs-note);
+  }
+  .lg-legal a { color: var(--ink3) }
+  .lg-guest { align-self: center; padding: 10px; color: var(--ink2); font-size: 15px }
+  .lg-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 26px;
+    padding: 32px 22px;
+  }
+  @keyframes lg-up { from { transform: translateY(14px); opacity: 0 } to { transform: none; opacity: 1 } }
+  @media (prefers-reduced-motion: reduce) { .lg-intro, .lg-actions { animation: none } }
+
+  .lg-intro { display: flex; flex-direction: column; gap: 8px; animation: lg-up 380ms ease-out both }
+  .lg-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .lg-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .lg-sub { color: var(--ink2); line-height: 1.45; text-wrap: pretty; max-width: 30ch }
+
+  .lg-actions { display: flex; flex-direction: column; gap: 12px; animation: lg-up 460ms ease-out both }
+
+  .lg-google {
+    border: 1px solid var(--ink);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 14px;
+    min-height: 56px;
+    padding: 14px 16px;
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+  }
+  .lg-google:hover { background: var(--sunk) }
+  .lg-google:active { transform: translateY(1px) }
+  .lg-google[disabled] { cursor: default; opacity: .72 }
+  .lg-google svg { flex: 0 0 auto }
+
+  .lg-note {
+    border-radius: 14px;
+    padding: 12px 13px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .lg-note svg { flex: 0 0 auto; margin-top: 1px }
+  .lg-note-text { display: flex; flex-direction: column; gap: 3px }
+  .lg-error { border: 1px solid var(--accent); background: #FDF0EA }
+  .lg-error-title { font-weight: 600; font-size: 14px; color: var(--accent) }
+  .lg-error-body { font-size: var(--fs-note); line-height: 1.4; color: var(--ink2); text-wrap: pretty }
+  .lg-ok { border: 1px solid var(--moss); background: #EEF4F0; align-items: center }
+  .lg-ok span { font-size: 14px; color: var(--ink) }
+
+  /* The refused state. Same tokens as everything above; only the accent changes role, from
+     "this is the brand" to "this is why you are not in". */
+  .lg-denied { gap: 24px }
+  .lg-denied .lg-intro { gap: 14px }
+  .lg-lock {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    border: 1px solid var(--accent);
+    background: #FDF0EA;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lg-kicker-warn { color: var(--accent) }
+  /* 34px rather than 38: this headline is a sentence, not a greeting, and it wraps. */
+  .lg-title-sm { font-size: 34px; line-height: 1.04 }
+
+  .lg-account {
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 14px;
+    padding: 13px 14px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    animation: lg-up 440ms ease-out both;
+  }
+  .lg-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--sunk);
+    border: 1px solid var(--line2);
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink3);
+  }
+  .lg-account-text { display: flex; flex-direction: column; gap: 1px; min-width: 0 }
+  .lg-account-label { font-size: 13.5px; font-weight: 600 }
+  /* An address is the one string here that must not be broken across lines to fit. */
+  .lg-account-mail {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lg-account svg { flex: 0 0 auto; margin-left: auto }
+  @media (prefers-reduced-motion: reduce) { .lg-account { animation: none } }
+</style>
+</head>
+<body>
+
+<main class="lg-page">
+  <!-- Refused: a whole screen, not the error card below the button.
+
+       The mock draws these as two separate states and it is right to. Every other failure here
+       is "try again" — the button still means something, so the message sits under it. A refused
+       address is not retryable: tapping "Mit Google anmelden" again returns to the same place,
+       and offering it is an invitation to a loop. So this replaces the sign-in entirely, and the
+       only control is the one that can actually change the outcome: come back with another
+       account. -->
+  <div id="lg-denied" class="lg-body lg-denied" hidden>
+
+    <div class="lg-intro">
+      <div class="lg-lock" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#BE3A13" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"></rect><path d="M8.2 10.5V8.2a3.8 3.8 0 0 1 6.4-2.8"></path><path d="M12 14.6v2"></path></svg>
+      </div>
+      <span class="lg-kicker lg-kicker-warn">Zugang verweigert</span>
+      <h1 class="lg-title lg-title-sm">Dieses Konto ist nicht freigegeben.</h1>
+      <!-- The second sentence is the one that stops this being a loop. Without it, somebody
+           whose only Google account is not on the list taps "Anderes Konto verwenden", picks
+           the same account in Google's chooser, and lands back here with nothing to try. -->
+      <p class="lg-sub">Die Anmeldung bei Google hat geklappt — aber diese Adresse steht nicht auf der Liste für Wohin heute. Wenn du hier reingehörst, muss dich die Person eintragen, die die App eingerichtet hat.</p>
+    </div>
+
+    <!-- Hidden until there is an address to put in it. The address arrives in a two-minute
+         cookie the server set on the redirect; a browser that dropped it leaves this card out
+         rather than showing an empty circle and a blank line. -->
+    <div id="lg-account" class="lg-account" hidden>
+      <div class="lg-avatar" id="lg-initial" aria-hidden="true">?</div>
+      <div class="lg-account-text">
+        <span class="lg-account-label">Angemeldet als</span>
+        <span class="lg-account-mail" id="lg-account-mail"></span>
+      </div>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#39705A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.4 4.4L19 7.3"></path></svg>
+    </div>
+
+    <div class="lg-actions">
+      <!-- The same route as the sign-in button, and that is enough: `beginFlow` already sends
+           `prompt=select_account`, so Google shows the chooser rather than silently reusing the
+           session it still holds. Without that this button would land on the same refusal and
+           read as the app being broken instead of as the wrong account. -->
+      <a id="lg-switch" class="lg-google" href="/auth/google/start" role="button">
+        <span>Anderes Konto verwenden</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="lg-body" id="lg-signin-body">
+
+    <div class="lg-intro">
+      <span class="lg-kicker">Wohin heute</span>
+      <h1 class="lg-title">Willkommen zurück.</h1>
+      <p class="lg-sub">Melde dich mit deinem Google-Konto an.</p>
+    </div>
+
+    <div class="lg-actions">
+      <!-- A link styled as a button, not a form: the sign-in is a GET navigation to a route that
+           redirects to Google, so it still works with no JavaScript at all. login.js only adds
+           the "Wird angemeldet …" state on top of a page that already functions without it. -->
+      <a id="lg-signin" class="lg-google" href="/auth/google/start" role="button">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.6 30.2.5 24 .5 14.6.5 6.5 5.8 2.6 13.6l7.8 6.1C12.3 13.7 17.7 9.5 24 9.5Z"></path>
+          <path fill="#4285F4" d="M46.5 24.5c0-1.6-.15-3.1-.42-4.5H24v9h12.7c-.55 2.9-2.2 5.4-4.7 7.1l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.5Z"></path>
+          <path fill="#FBBC05" d="M10.4 28.5A14.5 14.5 0 0 1 9.6 24c0-1.6.28-3.1.8-4.5l-7.8-6.1A23.5 23.5 0 0 0 .5 24c0 3.8.9 7.4 2.1 10.6l7.8-6.1Z"></path>
+          <path fill="#34A853" d="M24 47.5c6.2 0 11.5-2 15.3-5.6l-7.6-5.9c-2.1 1.4-4.8 2.3-7.7 2.3-6.3 0-11.7-4.2-13.6-10.2l-7.8 6.1C6.5 42.2 14.6 47.5 24 47.5Z"></path>
+        </svg>
+        <span id="lg-label">Mit Google anmelden</span>
+      </a>
+
+      <div id="lg-error" class="lg-note lg-error" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#BE3A13" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7.6v5.2"></path><path d="M12 16.3v.1"></path></svg>
+        <div class="lg-note-text">
+          <span class="lg-error-title" id="lg-error-title">Anmeldung fehlgeschlagen</span>
+          <span class="lg-error-body" id="lg-error-body">Da ist etwas dazwischengekommen. Versuch es nochmal.</span>
+        </div>
+      </div>
+
+      <div id="lg-ok" class="lg-note lg-ok" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#39705A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.4 4.4L19 7.3"></path></svg>
+        <span>Angemeldet. Einen Moment …</span>
+      </div>
+
+      <!-- Public mode only: there the app opens without an account, so this page is no longer
+           the only door. Hidden until /auth/me says `public: true`; with public mode off the
+           start page would only send the visitor straight back here. -->
+      <a id="lg-guest" class="lg-guest" href="/" hidden>Ohne Anmeldung weiter</a>
+      <script type="module">
+        fetch("/auth/me").then((r) => (r.ok ? r.json() : null)).then((me) => {
+          if (me?.public === true) document.getElementById("lg-guest").hidden = false;
+          // `expired` is said once; kept for the app (state.js) so this probe does not swallow it.
+          if (me?.expired === true) try { localStorage.setItem("wg.session.expired.v1", "true"); } catch {}
+        }).catch(() => {});
+      </script>
+    </div>
+
+  </div>
+
+  <nav class="lg-legal" aria-label="Rechtliches">
+    <a href="/impressum">Impressum</a>
+    <a href="/datenschutz">Datenschutz</a>
+    <a href="/daten">Offene Daten</a>
+  </nav>
+</main>
+
+<script type="module" src="/js/login.js"></script>
+</body>
+</html>

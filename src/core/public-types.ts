@@ -1,0 +1,155 @@
+/**
+ * The shapes the open data leaves the house in: the public API, the GeoJSON dumps and the
+ * public MCP all hand out exactly these, and nothing else.
+ *
+ * AN ALLOW-LIST, NOT A VIEW. Every field below was chosen; nothing reaches a stranger because a
+ * column happened to exist on the row. `core/public.ts` builds each object field by field, and
+ * `public.test.ts` holds the key sets equal to `PUBLIC_KEYS_*`, so adding a column to `outing`
+ * cannot widen what is published. What is deliberately absent — household tables, unverified
+ * pictures and their credits, `local_path`, `field_layers`, `discovery`, `status`, the raw
+ * `family_verdict`, caches — is listed in the design's "Never" list and stays absent.
+ */
+
+/** Everything published is ODbL: the OSM-derived corpus forces it, and one licence is simpler. */
+export type PublicLicence = {
+  id: string;
+  url: string;
+  attribution: string;
+};
+
+export const LICENCE: PublicLicence = {
+  id: "ODbL-1.0",
+  url: "https://opendatacommons.org/licenses/odbl/1-0/",
+  attribution: "© OpenStreetMap-Mitwirkende, was-geht",
+};
+
+/**
+ * One freely licensed picture, with the credit that must travel with it. Only `rights = 'free'`
+ * rows ever become one; an unverified picture leaves no url, author or source behind.
+ */
+export type PublicPhoto = {
+  /** Our own rendition under `/media/` when it is stored, else the source's URL. */
+  url: string;
+  author: string | null;
+  licence: string | null;
+  attribution: string | null;
+  /** The file's own page, where its licence can be checked. */
+  source_url: string | null;
+};
+
+/** Where something we say about a place came from. */
+export type PublicSource = {
+  kind: string;
+  url: string | null;
+  title: string | null;
+  licence: string | null;
+  attribution: string | null;
+};
+
+export type PublicPlace = {
+  id: number;
+  slug: string;
+  name: string;
+  summary: string | null;
+  lat: number;
+  lon: number;
+  municipality: string | null;
+  district: string | null;
+  /** Navigation targets the car park, not the spot. All null when none is recorded. */
+  parking: { lat: number | null; lon: number | null; distance_m: number | null; note: string | null };
+  walk_km: number | null;
+  ascent_m: number | null;
+  look_at_only: boolean;
+  seasonal: boolean;
+  /** Tag keys; `/tags` maps them to labels. */
+  tags: string[];
+  endorsement: number;
+  drive_minutes_from_eningen: number | null;
+  /**
+   * Admission as the corpus records it. All null on a place is usually "free"; `note` is the
+   * case that is neither ("kostenpflichtig, Betrag unbekannt").
+   */
+  cost: { adult_cents: number | null; child_cents: number | null; note: string | null };
+  /** The corpus's facts only, never a household's own answers. NULL is "nobody knows". */
+  facts: PublicFacts;
+  sources: PublicSource[];
+  /** OSM element ids behind the place: `node/240094529`, `way/28619867`. */
+  osm: string[];
+  photos: PublicPhoto[];
+  updated_at: string;
+  /** The place in the app. */
+  app_url: string;
+};
+
+/** `outing_facts` minus the cost columns (those are `cost`), values as stored. */
+export type PublicFacts = {
+  age_min: number | null;
+  age_max: number | null;
+  duration_minutes: number | null;
+  stroller_ok: number | null;
+  carrier_needed: number | null;
+  toilets: number | null;
+  changing_table: number | null;
+  food_onsite: number | null;
+  picnic_ok: number | null;
+  bbq_ok: number | null;
+  shade: number | null;
+  indoor: number | null;
+  /** OSM `opening_hours` syntax. */
+  opening_hours: string | null;
+  /** 12-bit month mask, January the lowest bit. */
+  season_mask: number | null;
+  /** `["sun","rain_ok","hot_ok"]`. */
+  weather: string[] | null;
+};
+
+export type PublicEvent = {
+  id: number;
+  title: string;
+  summary: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  all_day: boolean;
+  municipality: string;
+  /** The source's own words for the venue. Never geocoded. */
+  venue_text: string | null;
+  organizer: string | null;
+  host: { id: string; name: string } | null;
+  url: string | null;
+  /** The MUNICIPALITY's coordinate unless `coord_precision` says `venue`. */
+  lat: number | null;
+  lon: number | null;
+  coord_precision: string | null;
+  price: string | null;
+  signup: string | null;
+  /** `accepted`: the source names children or a fitting age. `open`: for everyone by its kind. */
+  family: "accepted" | "open";
+  /** The published place it happens at, or null. */
+  outing_id: number | null;
+  photos: PublicPhoto[];
+};
+
+export type PublicHost = { id: string; name: string; kind: string; events: number };
+
+export type PublicTag = { key: string; label: string; kind: string; places: number };
+
+export const PUBLIC_KEYS_PLACE = [
+  "id", "slug", "name", "summary", "lat", "lon", "municipality", "district", "parking",
+  "walk_km", "ascent_m", "look_at_only", "seasonal", "tags", "endorsement",
+  "drive_minutes_from_eningen", "cost", "facts", "sources", "osm", "photos", "updated_at",
+  "app_url",
+] as const satisfies ReadonlyArray<keyof PublicPlace>;
+
+export const PUBLIC_KEYS_EVENT = [
+  "id", "title", "summary", "starts_at", "ends_at", "all_day", "municipality", "venue_text",
+  "organizer", "host", "url", "lat", "lon", "coord_precision", "price", "signup", "family",
+  "outing_id", "photos",
+] as const satisfies ReadonlyArray<keyof PublicEvent>;
+
+// The arrays above must name EVERY field of their type, not merely valid ones: a field added to
+// the type without its key fails to compile here.
+type Missing<T, K extends ReadonlyArray<keyof T>> = Exclude<keyof T, K[number]>;
+const allPlaceKeys: [Missing<PublicPlace, typeof PUBLIC_KEYS_PLACE>] extends [never] ? true : never = true;
+const allEventKeys: [Missing<PublicEvent, typeof PUBLIC_KEYS_EVENT>] extends [never] ? true : never = true;
+void allPlaceKeys;
+void allEventKeys;

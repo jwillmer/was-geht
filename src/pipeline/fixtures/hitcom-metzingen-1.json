@@ -1,0 +1,215 @@
+{
+ "buckets": {
+  "organizer": [
+   {
+    "id": "1455",
+    "value": "MMT Metzingen Marketing und Tourismus GmbH",
+    "count": 26
+   },
+   {
+    "id": "7415",
+    "value": "ACK Metzingen (Arbeitsgemeinschaft Christlicher Kirchen)",
+    "count": 21
+   },
+   {
+    "id": "6865",
+    "value": "Kulturforum Metzingen e.V.",
+    "count": 14
+   },
+   {
+    "id": "4029",
+    "value": "Stadtkapelle Metzingen",
+    "count": 13
+   },
+   {
+    "id": "3777",
+    "value": "Stadtbücherei Kalebskelter",
+    "count": 6
+   },
+   {
+    "id": "7687",
+    "value": "Stadt Metzingen",
+    "count": 6
+   },
+   {
+    "id": "6816",
+    "value": "City Initiative Metzingen zur Förderung der Innenstadt e.V.",
+    "count": 5
+   },
+   {
+    "id": "7263",
+    "value": "OUTLETCITY AG",
+    "count": 4
+   },
+   {
+    "id": "1426",
+    "value": "Verwaltungsstelle Glems",
+    "count": 3
+   },
+   {
+    "id": "7677",
+    "value": "Musikverein Neuhausen Erms, die Hofbühlmusikanten",
+    "count": 3
+   },
+   {
+    "id": "6877",
+    "value": "NABU-Gruppe Metzingen",
+    "count": 2
+   },
+   {
+    "id": "1425",
+    "value": "Verwaltungsstelle Neuhausen",
+    "count": 1
+   },
+   {
+    "id": "2547",
+    "value": "MMT Metzingen Marketing und Tourismus GmbH",
+    "count": 1
+   },
+   {
+    "id": "6806",
+    "value": "Weingärtnergenossenschaft Metzingen-Neuhausen eG",
+    "count": 1
+   },
+   {
+    "id": "6826",
+    "value": "Förderkreis Metzinger Keltern e.V.",
+    "count": 1
+   },
+   {
+    "id": "6840",
+    "value": "Kelternverein Neuhausen/Erms e.V.",
+    "count": 1
+   },
+   {
+    "id": "6870",
+    "value": "Liederkranz Neuhausen/Erms 1873 e.V.",
+    "count": 1
+   },
+   {
+    "id": "6872",
+    "value": "Luna Filmtheater",
+    "count": 1
+   },
+   {
+    "id": "6913",
+    "value": "Veranstaltungsring Metzingen e.V.",
+    "count": 1
+   }
+  ],
+  "district": [
+   {
+    "id": "3113",
+    "value": "Metzingen",
+    "count": 40
+   },
+   {
+    "id": "3114",
+    "value": "Neuhausen",
+    "count": 12
+   },
+   {
+    "id": "3118",
+    "value": "Glems",
+    "count": 4
+   }
+  ],
+  "eventTypes": [
+   {
+    "id": "205",
+    "value": "Markt",
+    "count": 24
+   },
+   {
+    "id": "7420",
+    "value": "Gottesdienst",
+    "count": 24
+   },
+   {
+    "id": "210",
+    "value": "Fest",
+    "count": 20
+   },
+   {
+    "id": "202",
+    "value": "Musik und Konzert",
+    "count": 11
+   },
+   {
+    "id": "7310",
+    "value": "Kommunalpolitik",
+    "count": 10
+   },
+   {
+    "id": "7319",
+    "value": "Vereine",
+    "count": 9
+   },
+   {
+    "id": "7213",
+    "value": "Weinevents",
+    "count": 7
+   },
+   {
+    "id": "206",
+    "value": "Messe / Ausstellung",
+    "count": 4
+   },
+   {
+    "id": "207",
+    "value": "Party",
+    "count": 3
+   },
+   {
+    "id": "7787",
+    "value": "Vorlesen",
+    "count": 3
+   },
+   {
+    "id": "203",
+    "value": "Theater",
+    "count": 2
+   },
+   {
+    "id": "7212",
+    "value": "VOS",
+    "count": 2
+   },
+   {
+    "id": "7314",
+    "value": "Musical",
+    "count": 2
+   },
+   {
+    "id": "208",
+    "value": "Seminar / Workshop",
+    "count": 1
+   },
+   {
+    "id": "212",
+    "value": "Vortrag",
+    "count": 1
+   },
+   {
+    "id": "7312",
+    "value": "Kabarett und Comedy",
+    "count": 1
+   },
+   {
+    "id": "7313",
+    "value": "Outdoor und Natur",
+    "count": 1
+   },
+   {
+    "id": "7670",
+    "value": "Lesung",
+    "count": 1
+   }
+  ]
+ },
+ "results": "<div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-07-31 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">31. Juli</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7416\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-07 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">07. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7638\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-14 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">14. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7639\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-15 19:30:00\"><span class=\"card-date__weekday\">Samstag</span><span class=\"card-date__from h4\">15. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FTANGO-ARGENTINO-event-appointment7460\"\n        ><span>            TANGO ARGENTINO\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-20 19:00:00\"><span class=\"card-date__weekday\">Donnerstag</span><span class=\"card-date__from h4\">20. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FSpieleabend-event-appointment7464\"\n        ><span>            Spieleabend\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-21 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">21. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7640\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-08-28 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">28. August</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7641\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-09-04 15:00:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">04. September</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FStadtbuecherei-Kalebskelter-Metzingen-liest-vor-event-appointment7867\"\n        ><span>            Stadtbücherei Kalebskelter / Metzingen liest vor\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        3 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-09-04 18:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">04. September</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FOekumenisches-Friedensgebet-event-appointment7642\"\n        ><span>            Ökumenisches Friedensgebet\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-09-08 08:00:00\"><span class=\"card-date__weekday\">Dienstag</span><span class=\"card-date__from h4\">08. September</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.metzingen.de/%2FKraemermarkt-in-Metzingen-event-appointment7355\"\n        ><span>            Krämermarkt in Metzingen\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        3 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    ",
+ "results_length": 10,
+ "meta": {
+  "total": 126
+ }
+}

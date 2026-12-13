@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Haushalt beitreten · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- Same rule as login.html: only the app's own stylesheet and self-hosted fonts. This page is
+     opened with an invite code in the address, and nothing here may reach another site. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* Like the pairing page, this lives outside the app shell; tokens come from app.css. */
+  .hh-page {
+    width: min(100%, 402px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.42;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 26px;
+    padding: 32px 22px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hh-intro { display: flex; flex-direction: column; gap: 8px }
+  .hh-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .hh-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .hh-sub { color: var(--ink2); line-height: 1.45; text-wrap: pretty; max-width: 32ch }
+</style>
+</head>
+<body>
+
+<main class="hh-page">
+  <div class="hh-intro">
+    <span class="hh-kicker">Wohin heute · Haushalt</span>
+    <h1 class="hh-title">Einladung.</h1>
+    <p class="hh-sub">Einen Moment — gleich zeigen die Einstellungen, wem du beitrittst und was du mitbringst. Beigetreten wird erst, wenn du dort „Beitreten“ drückst.</p>
+  </div>
+
+  <p id="hh-note" class="hh-sub" role="status" hidden></p>
+</main>
+
+<script type="module" src="/js/haushalt.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+-- 0009_indoor — the fact that answers "it is raining, where can we go".
+--
+-- The corpus is overwhelmingly open air. Until museums were harvested there was nothing in
+-- it that a wet Saturday improves, so no column ever needed to say which places have a roof.
+-- Now there are nine hundred, and the question is worth asking.
+--
+-- WHY NOT `outing.weather_dependent`, WHICH ALREADY EXISTS. Because it is written by
+-- nothing. Every one of the 3 924 rows reads 0, and every one of those zeros came from the
+-- DEFAULT clause rather than from anybody checking — so the column currently asserts "rain
+-- is fine here" about several hundred forest playgrounds. It is `NOT NULL DEFAULT 0`, which
+-- means it cannot ever tell "we looked, and this place is under a roof" apart from "nobody
+-- has looked", and that distinction is the whole of ADR 0002. A three-state column is the
+-- only honest shape for a fact almost nothing asserts.
+--
+-- Filling `weather_dependent` in the other direction — 1 for everything outdoors — was
+-- considered and deliberately not done. `warning()` in public/js/format.js turns that flag
+-- into a banner reading "Als wetterabhängig erfasst. Bei Regen vor der Fahrt prüfen.", so
+-- setting it truthfully would put a warning on very nearly every card in the app to announce
+-- that a forest playground is outdoors. That is not information.
+--
+-- WHY ON `outing_facts` RATHER THAN `outing`. Because of how it will be read. The "Kühle
+-- Orte" filter in src/core/outings.ts is the precedent: it was written against
+-- `outing_facts.shade > 0` while that column was NULL for every row, contributed nothing,
+-- and started working on its own the day the facts stage began filling it — with no code
+-- change anywhere. An "es regnet" filter reading `outing_facts.indoor = 1` can be written the
+-- same way and inherits the same property. `getOuting` already does `SELECT * FROM
+-- outing_facts`, so the value reaches the detail API the moment it is written, and
+-- `format.js` renders only the fields it lists by name, so nothing appears on screen until
+-- somebody designs it to.
+--
+--   NULL — nobody has established it. The correct value for most of the corpus.
+--      1 — a source says this place is under a roof: an `indoor=yes` tag, or a kind whose
+--          definition is a building (museum, aquarium, planetarium, trampoline park).
+--      0 — a source says it is open air: `indoor=no`, `museum=open_air`, a Freilicht- name,
+--          or a kind that cannot be indoors (a cave entrance, a waterfall, a playground).
+--
+-- Read it as `indoor = 1`, never as `indoor != 1`, for the same reason `shade` is read as
+-- `> 0`: the absence of an answer is not an answer.
+ALTER TABLE outing_facts ADD COLUMN indoor INTEGER;

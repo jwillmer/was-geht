@@ -1,0 +1,65 @@
+# was-geht, self-hosted: one container, one data directory.
+#   cp .env.example .env && docker compose up -d --build     # http://localhost:8735
+# The guide, with the reverse proxy and sign-in, is docs/deployment.md.
+services:
+  was-geht:
+    # Built from this checkout. Set WASGEHT_IMAGE to run an image you pushed to a registry.
+    image: ${WASGEHT_IMAGE:-was-geht}
+    build: .
+    container_name: was-geht
+    restart: unless-stopped
+    ports:
+      # Bound to every interface, so a phone on the same network can open the app.
+      #
+      # With sign-in off (the default) EVERYBODY who reaches this port reads and writes as the
+      # one shared household: keep it on a trusted network. Behind a reverse proxy on the same
+      # machine, use "127.0.0.1:8735:8735" instead.
+      #
+      # Once APP_ORIGIN is https, a browser on this plain-http port cannot sign in: the session
+      # cookie is then marked `Secure` and the browser throws it away. Push is absent there too.
+      - "8735:8735"
+    volumes:
+      # A bind mount, not a named volume, so the database the pipeline builds on the host is
+      # the same one the container serves. The visit history lives here and cannot be
+      # re-harvested — back this directory up.
+      - ./data:/data
+      # The front end is bind-mounted read-only as well, so editing a stylesheet is a page
+      # refresh rather than an image rebuild. The image contains a copy, so this line can go
+      # when the container is deployed somewhere without the source.
+      - ./public:/app/public:ro
+    # The push keys and anything else secret live in the git-ignored `.env`. Without this the
+    # file is read by the pipeline on the host and NOT by the server in the container.
+    #
+    # `APP_ORIGIN` lives there too. Behind a reverse proxy it must be the https address people
+    # type, not the container's own port: it decides both the OAuth redirect URI and whether the
+    # session cookie is `Secure`.
+    #
+    # `environment:` below still wins over anything of the same name in `.env`, so the paths
+    # that must be container paths stay container paths.
+    env_file:
+      - .env
+    environment:
+      WASGEHT_DB: /data/was-geht.db
+      TZ: Europe/Berlin
+      # Start from your own `pnpm db:export` archive, put into ./data/seed on this machine. Only
+      # read while there is no database yet. Without it a new deployment starts empty.
+      # WASGEHT_SEED_DIR: /data/seed
+      #
+      # Ollama runs on the host, not in the container. Without it the app still works and falls
+      # back to text search (see core/semantic.ts). Set OLLAMA_URL when Ollama runs on another
+      # machine.
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      # Docker Desktop provides this automatically; naming it explicitly keeps the compose
+      # file working on plain Linux Docker too.
+      - "host.docker.internal:host-gateway"
+    # A reverse proxy that runs in its own container must share a network with this one.
+    # Uncomment both blocks and set PROXY_NETWORK in `.env` to the network your proxy is on.
+    # They stay commented because `external: true` means "fail if it does not exist".
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true
+#     name: ${PROXY_NETWORK:-proxy}

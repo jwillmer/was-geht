@@ -1,0 +1,12 @@
+# The WORKING database is built by the pipeline, not source. It is ~720 MB, and 92% of that is
+# `fetch_cache` — every page the pipeline has ever downloaded, kept so a re-run does not ask a
+# village's web server the same question twice. Back the directory up; do not commit it.
+#
+# The seed archive `db:export` writes to `data/seed` is ignored too: it is a copy of a real
+# household's database, visits and roster included, and must never be committed.
+data/
+
+node_modules/
+*.log
+.env
+.DS_Store

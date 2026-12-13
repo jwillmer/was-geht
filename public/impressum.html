@@ -1,0 +1,121 @@
+<!doctype html>
+<!--
+  OPERATOR DETAILS ARE NOT IN THIS FILE, ON PURPOSE.
+  The elements #op-name, #op-address and #op-email are filled in by the server when it serves
+  this page, from the environment variables WASGEHT_OPERATOR_NAME, WASGEHT_OPERATOR_ADDRESS and
+  WASGEHT_OPERATOR_EMAIL. Never write a real name, address or e-mail address into the repository.
+  The placeholder text inside them is what shows when a variable is not set; with a name set and
+  no address, the address line is left out. The e-mail address is written so harvesters miss it.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Impressum · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- Same rule as login.html: only the app's own stylesheet and self-hosted fonts, no scripts. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* A standalone text page outside the app shell, like the login screen; tokens come from app.css. */
+  .lp-page {
+    width: min(100%, 640px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 32px 22px 48px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lp-intro { display: flex; flex-direction: column; gap: 8px }
+  .lp-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .lp-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .lp-sub { color: var(--ink2); text-wrap: pretty }
+  .lp-page h2 { font-size: 18px; font-weight: 700; margin-top: 8px }
+  .lp-page p { text-wrap: pretty }
+  .lp-page a { color: var(--accent) }
+  .lp-address { font-style: normal; white-space: pre-line }
+  .lp-foot {
+    border-top: 1px solid var(--line2);
+    padding-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: var(--fs-note);
+  }
+</style>
+</head>
+<body>
+
+<main class="lp-page">
+  <div class="lp-intro">
+    <span class="lp-kicker">Wohin heute · Rechtliches</span>
+    <h1 class="lp-title">Impressum.</h1>
+    <p class="lp-sub">„Wohin heute?“ (was-geht) ist ein privates, nicht kommerzielles Angebot. Es gibt keine Werbung, keine Bezahlfunktionen und keine Gewinnabsicht.</p>
+  </div>
+
+  <section>
+    <h2>Angaben gemäß § 5 DDG</h2>
+    <address class="lp-address"><span id="op-name">[Name nicht eingetragen]</span>
+<span id="op-address">[Anschrift nicht eingetragen]</span></address>
+  </section>
+
+  <section>
+    <h2>Kontakt</h2>
+    <p>E-Mail: <span id="op-email">[E-Mail-Adresse nicht eingetragen]</span></p>
+  </section>
+
+  <section>
+    <h2>Verantwortlich für den Inhalt</h2>
+    <p>Die oben genannte Person.</p>
+  </section>
+
+  <section>
+    <h2>Inhalte und Daten</h2>
+    <p>Die Angaben zu Orten und Terminen werden aus öffentlichen Quellen zusammengetragen, vor allem aus OpenStreetMap, den Websites von Gemeinden und Veranstaltern sowie Wikimedia Commons. Wir prüfen sie nach bestem Wissen, können aber nicht garantieren, dass jede Angabe vollständig, aktuell und richtig ist. Bitte prüfen Sie vor einem Ausflug Öffnungszeiten, Zugang und Termine bei der jeweiligen Quelle.</p>
+    <p>Hinweise auf falsche Angaben nehmen wir gern per E-Mail entgegen.</p>
+  </section>
+
+  <section>
+    <h2>Links zu anderen Websites</h2>
+    <p>Die App verlinkt auf Websites Dritter, etwa von Veranstaltern, Google Maps oder Mapillary. Für deren Inhalte sind die jeweiligen Anbieter verantwortlich. Zum Zeitpunkt der Verlinkung waren uns keine rechtswidrigen Inhalte erkennbar; werden uns solche bekannt, entfernen wir den Link.</p>
+  </section>
+
+  <section>
+    <h2>Urheberrecht und Lizenzen</h2>
+    <p>Die Daten zu Orten und Terminen stehen unter der ODbL; Einzelheiten auf der Seite <a href="/daten">Offene Daten</a>. Fotos stammen von ihren jeweiligen Urhebern und werden mit Namen und Lizenz angezeigt.</p>
+  </section>
+
+  <nav class="lp-foot" aria-label="Rechtliches">
+    <a href="/">Zur App</a>
+    <a href="/datenschutz">Datenschutz</a>
+    <a href="/daten">Offene Daten</a>
+  </nav>
+</main>
+
+</body>
+</html>

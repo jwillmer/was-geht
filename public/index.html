@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<!-- One surface, drawn on warm paper. There is no dark variant to switch to. -->
+<meta name="color-scheme" content="light">
+<title>Wohin heute?</title>
+<meta name="description" content="Ausflüge mit Kindern rund um Reutlingen: Waldspielplätze, Ruinen, Höhlen, Schluchten und Veranstaltungen, die kaum jemand bewirbt. Kostenlos und ohne Anmeldung.">
+<!-- What a shared link shows. Crawlers need absolute addresses, so the server replaces
+     %APP_ORIGIN% with its own (`serveStatic`). Picture: scripts/make-share-image.mjs. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Wohin heute?">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Wohin heute?">
+<meta property="og:description" content="Ausflüge mit Kindern rund um Reutlingen: Waldspielplätze, Ruinen, Höhlen und Schluchten, die kaum jemand bewirbt.">
+<meta property="og:url" content="%APP_ORIGIN%/">
+<meta property="og:image" content="%APP_ORIGIN%/icons/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Wohin heute? Gezeichnete Hügel, Berge und Sonne.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+<link rel="stylesheet" href="/app.css">
+
+<!-- Installable, so notifications can arrive with the app closed. The manifest's URLs are all
+     relative, so it carries no domain and needs no configuring per deployment. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<!-- iOS ignores the manifest's icons for the Home Screen and reads this instead. -->
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wohin heute?">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+</head>
+<body>
+
+<div id="app">
+  <header id="hdr" class="hdr"></header>
+  <main id="view" class="view" tabindex="-1"></main>
+  <nav id="tabs" class="tabs" aria-label="Hauptbereiche"></nav>
+</div>
+
+<div id="screen-root"></div>
+<div id="sheet-root"></div>
+<div id="toast-root" aria-live="polite"></div>
+
+<noscript>
+  <p style="padding:24px;font:16px/1.5 system-ui">Diese App braucht JavaScript.</p>
+</noscript>
+
+<!-- Registers the service worker and exposes window.wgPush. Before app.js on purpose: both
+     run after parsing, in document order, so the interface can rely on wgPush existing. -->
+<script src="/push-client.js" defer></script>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

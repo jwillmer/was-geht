@@ -1,0 +1,107 @@
+# Build the container image and push it to this repository's registry.
+#
+# `latest` is only ever moved by the default branch: a server that follows `latest` would
+# otherwise deploy whatever a feature branch pushed.
+name: image
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # A second push while the first is still building only matters for the newer commit.
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  # `github.repository` is already `jwillmer/was-geht`; GHCR requires lower case, and it is.
+  IMAGE: ${{ github.repository }}
+
+jobs:
+  # Tests gate the image: a server may deploy `latest` without anyone looking.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Node 24 for the same reason the Dockerfile pins it: native TypeScript type-stripping
+          # and node:sqlite, which is what lets this project have no build step at all.
+          node-version: "24"
+
+      - name: Install pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        # Dev dependencies included, unlike the image: the tests need them.
+        # `minimumReleaseAge` is pnpm's guard for a developer ADDING a dependency. Here the
+        # lockfile is already pinned and reviewed, and the only thing the check can do is fail a
+        # build that installs exactly what was reviewed.
+        run: |
+          pnpm config set minimumReleaseAge 0
+          pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Test
+        run: npm test
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    # A pull request gets built (so a broken Dockerfile is caught in review) but never pushed:
+    # `packages: write` on a fork's PR is not something to hand out.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          # The token GitHub mints for this run. No secret to create, rotate or leak.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Work out the tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # x86-64 only. Building arm64 as well would roughly double the run, and sharp would need its own prebuilt binary per arch.
+          platforms: linux/amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Say where it went
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "### Image pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

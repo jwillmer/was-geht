@@ -1,0 +1,2479 @@
+{
+ "href": "file:///C:/Users/mail/Downloads/Heute_%20Four%20surfaces,%20one%20dataset1/WohinHeute.dc.html",
+ "root": "#dc-root",
+ "captured": "2026-09-01T22:58:17.713Z",
+ "elements": [
+  {
+   "depth": 0,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "16px",
+    "font-weight": "400",
+    "font-family": "\"Times New Roman\"",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(0, 0, 0)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 720,
+    "h": 846
+   }
+  },
+  {
+   "depth": 1,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "16px",
+    "font-weight": "400",
+    "font-family": "\"Times New Roman\"",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(0, 0, 0)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 720,
+    "h": 846
+   }
+  },
+  {
+   "depth": 2,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(251, 246, 236)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 402,
+    "h": 846
+   }
+  },
+  {
+   "depth": 3,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(251, 246, 236)",
+    "padding": "20px 18px 10px",
+    "gap": "10px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 402,
+    "h": 75
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "12px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 366,
+    "h": 44
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 249,
+    "h": 42
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "1.47px",
+    "line-height": "14.91px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 249,
+    "h": 15
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Samstag, 5. September · 8:41 Uhr",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "1.47px",
+    "line-height": "14.91px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 249,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "26px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.26px",
+    "line-height": "27.56px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 249,
+    "h": 28
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Was ist heute los?",
+   "style": {
+    "font-size": "26px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.26px",
+    "line-height": "27.56px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 176,
+    "h": 31
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "8px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 96,
+    "h": 44
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "1px 6px",
+    "gap": "normal",
+    "border-radius": "50%",
+    "display": "flex"
+   },
+   "box": {
+    "w": 44,
+    "h": 44
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "svg",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 20,
+    "h": 20
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 13,
+    "h": 11
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 3,
+    "h": 1
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(255, 248, 244)",
+    "background-color": "rgb(190, 58, 19)",
+    "padding": "0px 4px",
+    "gap": "normal",
+    "border-radius": "999px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 17,
+    "h": 17
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "1",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(255, 248, 244)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 6,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "1px 6px",
+    "gap": "normal",
+    "border-radius": "50%",
+    "display": "flex"
+   },
+   "box": {
+    "w": 44,
+    "h": 44
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "svg",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 21,
+    "h": 21
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 13,
+    "h": 14
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "circle",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 5,
+    "h": 5
+   }
+  },
+  {
+   "depth": 3,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 402,
+    "h": 684
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "16px 18px 24px",
+    "gap": "18px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 387,
+    "h": 752
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "15px",
+    "gap": "14px",
+    "border-radius": "18px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 130
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "4px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 34,
+    "h": 57
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "svg",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 34,
+    "h": 34
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "circle",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 10,
+    "h": 10
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 24,
+    "h": 15
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "19px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "19px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 23,
+    "h": 19
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "9°",
+   "style": {
+    "font-size": "19px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "19px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 23,
+    "h": 25
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "5px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 271,
+    "h": 98
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "20.25px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 271,
+    "h": 61
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "Bewölkt, aber trocken bis in den Nachmittag. Ein halber Tag draußen geht.",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "20.25px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 209,
+    "h": 60
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.46px",
+    "line-height": "16.33px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 271,
+    "h": 33
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "5 → 11° · trocken bis 15 Uhr · hell bis 20:12 · 5 h 20",
+   "style": {
+    "font-size": "11.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.46px",
+    "line-height": "16.33px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 257,
+    "h": 32
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "10px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 319
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "10px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 32
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Heute und nur heute",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "1.54px",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 155,
+    "h": 16
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "text": "Kalender →",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.66px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "2px 0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 72,
+    "h": 32
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "12px 13px",
+    "gap": "12px",
+    "border-radius": "16px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 124
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px 11px 0px 0px",
+    "gap": "1px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 62,
+    "h": 98
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "16.5px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 50,
+    "h": 17
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "11:00",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "16.5px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 45,
+    "h": 19
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "bis",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 50,
+    "h": 31
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "18:00",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 33,
+    "h": 14
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "3px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 193,
+    "h": 98
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "18px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.18px",
+    "line-height": "19.8px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 20
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Kinderflohmarkt & Dorffest",
+   "style": {
+    "font-size": "18px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.18px",
+    "line-height": "19.8px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 188,
+    "h": 22
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "13.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "18.225px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 55
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Halbe Ortsdurchfahrt gesperrt, Flohmarkt für Kinder, Kuchen und eine Hüpfburg.",
+   "style": {
+    "font-size": "13.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "18.225px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 186,
+    "h": 54
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.66px",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 16
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Willmandingen · 16 Min",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.66px",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 160,
+    "h": 14
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgb(251, 246, 236)",
+    "padding": "1px 6px",
+    "gap": "normal",
+    "border-radius": "50%",
+    "display": "flex"
+   },
+   "box": {
+    "w": 44,
+    "h": 44
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 18,
+    "h": 18
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 12,
+    "h": 10
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 3,
+    "h": 1
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "12px 13px",
+    "gap": "12px",
+    "border-radius": "16px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 143
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px 11px 0px 0px",
+    "gap": "1px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 62,
+    "h": 118
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "16.5px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 50,
+    "h": 17
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "14:00",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "600",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "16.5px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 45,
+    "h": 19
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "bis",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 50,
+    "h": 31
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "16:00",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "normal",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 33,
+    "h": 14
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "3px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 193,
+    "h": 118
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "18px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.18px",
+    "line-height": "19.8px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 40
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Schatzsuche in der Nebelhöhle",
+   "style": {
+    "font-size": "18px",
+    "font-weight": "700",
+    "font-family": "\"Bricolage Grotesque\", sans-serif",
+    "letter-spacing": "-0.18px",
+    "line-height": "19.8px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 104,
+    "h": 41
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "13.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "18.225px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 55
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Zwei Stunden mit Lampe und Schatzkarte, 9 °C unter Tage. Nur an diesem Samstag.",
+   "style": {
+    "font-size": "13.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "18.225px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 176,
+    "h": 54
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.66px",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 16
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "span",
+   "text": "Sonnenbühl · 22 Min",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.66px",
+    "line-height": "15.62px",
+    "text-align": "start",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 138,
+    "h": 14
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgb(251, 246, 236)",
+    "padding": "1px 6px",
+    "gap": "normal",
+    "border-radius": "50%",
+    "display": "flex"
+   },
+   "box": {
+    "w": 44,
+    "h": 44
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "svg",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 18,
+    "h": 18
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 12,
+    "h": 10
+   }
+  },
+  {
+   "depth": 9,
+   "tag": "path",
+   "text": "",
+   "style": {
+    "font-size": "13.3333px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 3,
+    "h": 1
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "16px 0px 0px",
+    "gap": "10px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 227
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "Sonst gilt: zwei Wischer weit weg von einem Ausflug. Sagt kurz, wie der Tag aussehen soll — dann kommen die Karten.",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.75px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(84, 87, 91)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 351,
+    "h": 65
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "16px",
+    "font-weight": "700",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(255, 248, 244)",
+    "background-color": "rgb(190, 58, 19)",
+    "padding": "15px",
+    "gap": "3px",
+    "border-radius": "14px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 67
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Ausflug suchen",
+   "style": {
+    "font-size": "16px",
+    "font-weight": "700",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(255, 248, 244)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 120,
+    "h": 18
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Zeit · Lust · wer dabei ist",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "700",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.84px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(255, 248, 244)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 193,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "14px",
+    "font-weight": "400",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "12px",
+    "gap": "2px",
+    "border-radius": "14px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 351,
+    "h": 58
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "Wie letztes Mal",
+   "style": {
+    "font-size": "14px",
+    "font-weight": "600",
+    "font-family": "Arial",
+    "letter-spacing": "normal",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 99,
+    "h": 17
+   }
+  },
+  {
+   "depth": 7,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.63px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 311,
+    "h": 14
+   }
+  },
+  {
+   "depth": 8,
+   "tag": "span",
+   "text": "Halber Tag · ≤ 40 Min · nur Neues · Entdecken",
+   "style": {
+    "font-size": "10.5px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.63px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "none",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 311,
+    "h": 14
+   }
+  },
+  {
+   "depth": 3,
+   "tag": "div",
+   "text": "",
+   "style": {
+    "font-size": "15px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Sans\", system-ui, sans-serif",
+    "letter-spacing": "normal",
+    "line-height": "21.3px",
+    "text-align": "start",
+    "text-transform": "none",
+    "color": "rgb(29, 32, 36)",
+    "background-color": "rgb(255, 255, 255)",
+    "padding": "7px 6px 26px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "grid"
+   },
+   "box": {
+    "w": 402,
+    "h": 87
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "7px 2px",
+    "gap": "5px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 98,
+    "h": 53
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 20,
+    "h": 20
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgb(190, 58, 19)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "3px",
+    "display": "block"
+   },
+   "box": {
+    "w": 13,
+    "h": 17
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 37,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "Heute",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(190, 58, 19)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 37,
+    "h": 14
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "7px 2px",
+    "gap": "5px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 98,
+    "h": 53
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 20,
+    "h": 20
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "3px",
+    "display": "block"
+   },
+   "box": {
+    "w": 16,
+    "h": 16
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 52,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "Termine",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 52,
+    "h": 14
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "7px 2px",
+    "gap": "5px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 98,
+    "h": 53
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 20,
+    "h": 20
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "3px",
+    "display": "block"
+   },
+   "box": {
+    "w": 16,
+    "h": 16
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 44,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "Listen",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 44,
+    "h": 14
+   }
+  },
+  {
+   "depth": 4,
+   "tag": "button",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "7px 2px",
+    "gap": "5px",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 98,
+    "h": 53
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "flex"
+   },
+   "box": {
+    "w": 20,
+    "h": 20
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "2px",
+    "display": "block"
+   },
+   "box": {
+    "w": 16,
+    "h": 16
+   }
+  },
+  {
+   "depth": 5,
+   "tag": "span",
+   "text": "",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "block"
+   },
+   "box": {
+    "w": 52,
+    "h": 14
+   }
+  },
+  {
+   "depth": 6,
+   "tag": "span",
+   "text": "Umkreis",
+   "style": {
+    "font-size": "11px",
+    "font-weight": "400",
+    "font-family": "\"IBM Plex Mono\", monospace",
+    "letter-spacing": "0.77px",
+    "line-height": "normal",
+    "text-align": "center",
+    "text-transform": "uppercase",
+    "color": "rgb(103, 103, 95)",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "padding": "0px",
+    "gap": "normal",
+    "border-radius": "0px",
+    "display": "inline"
+   },
+   "box": {
+    "w": 52,
+    "h": 14
+   }
+  }
+ ]
+}

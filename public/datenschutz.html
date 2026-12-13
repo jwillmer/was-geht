@@ -1,0 +1,195 @@
+<!doctype html>
+<!-- AI-drafted; have it checked before launch. -->
+<!--
+  OPERATOR DETAILS ARE NOT IN THIS FILE, ON PURPOSE.
+  The elements #op-name, #op-address and #op-email are filled in by the server when it serves
+  this page, from the environment variables WASGEHT_OPERATOR_NAME, WASGEHT_OPERATOR_ADDRESS and
+  WASGEHT_OPERATOR_EMAIL. Never write a real name, address or e-mail address into the repository.
+  The placeholder text inside them is what shows when a variable is not set.
+
+  Every statement below describes processing the code actually does. When the code changes what
+  it stores, sends or loads, change this page in the same pull request.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Datenschutz · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- Same rule as login.html: only the app's own stylesheet and self-hosted fonts, no scripts. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* A standalone text page outside the app shell, like the login screen; tokens come from app.css. */
+  .lp-page {
+    width: min(100%, 640px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 32px 22px 48px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lp-intro { display: flex; flex-direction: column; gap: 8px }
+  .lp-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .lp-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .lp-sub { color: var(--ink2); text-wrap: pretty }
+  .lp-page h2 { font-size: 18px; font-weight: 700; margin-top: 8px }
+  .lp-page h3 { font-size: 15px; font-weight: 700; margin-top: 4px }
+  .lp-page section { display: flex; flex-direction: column; gap: 8px }
+  .lp-page p, .lp-page li { text-wrap: pretty }
+  .lp-page ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px }
+  .lp-page a { color: var(--accent) }
+  .lp-page code { font-family: var(--mono); font-size: 13px }
+  .lp-address { font-style: normal; white-space: pre-line }
+  .lp-foot {
+    border-top: 1px solid var(--line2);
+    padding-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: var(--fs-note);
+  }
+</style>
+</head>
+<body>
+
+<main class="lp-page">
+  <div class="lp-intro">
+    <span class="lp-kicker">Wohin heute · Rechtliches</span>
+    <h1 class="lp-title">Datenschutz.</h1>
+    <p class="lp-sub">Kurz gesagt: Ohne Anmeldung bleibt alles, was Sie in der App vermerken, in Ihrem Browser. Mit Anmeldung speichern wir es auf unserem eigenen Server in Deutschland. Es gibt keine Werbung, keine Analyse-Werkzeuge und keine Tracker.</p>
+  </div>
+
+  <section>
+    <h2>Wer verantwortlich ist</h2>
+    <address class="lp-address"><span id="op-name">[Name nicht eingetragen]</span>
+<span id="op-address">[Anschrift nicht eingetragen]</span>
+E-Mail: <span id="op-email">[E-Mail-Adresse nicht eingetragen]</span></address>
+    <p>„Wohin heute?“ (was-geht) ist ein privates, nicht kommerzielles Angebot.</p>
+  </section>
+
+  <section>
+    <h2>Wo die App läuft</h2>
+    <p>Die App läuft auf einem privaten Server in Deutschland, den die verantwortliche Person selbst betreibt. Es gibt keinen Hosting-Dienstleister, der Ihre Daten verarbeitet.</p>
+  </section>
+
+  <section>
+    <h2>Nutzung ohne Anmeldung</h2>
+    <p>Sie können die App ohne Konto nutzen. Was Sie dabei vermerken (Merkliste, Listen, Besuche, zurückgestellte oder aussortierte Orte, Ihre Familienmitglieder, Ihre Antworten zu Orten), speichert die App nur im lokalen Speicher Ihres Browsers („localStorage“). Es wird nicht an unseren Server übertragen. Sie löschen es, indem Sie die Website-Daten dieser Seite in Ihrem Browser löschen.</p>
+    <p>Melden Sie sich später an, fragt die App, ob diese Einträge in Ihr Konto übernommen werden sollen. Nur wenn Sie zustimmen, werden sie einmalig an den Server gesendet und danach aus dem Browser gelöscht.</p>
+  </section>
+
+  <section>
+    <h2>Anmeldung mit Google</h2>
+    <p>Wer seine Einträge geräteübergreifend behalten will, meldet sich mit einem Google-Konto an. Dabei werden Sie zu Google weitergeleitet; Google erfährt, dass Sie sich bei dieser App anmelden. Wir erhalten von Google nur Ihre Google-Kennung, Ihre E-Mail-Adresse, Ihren Namen und die Adresse Ihres Profilbilds und speichern diese Angaben in Ihrem Konto, zusammen mit dem Zeitpunkt der Kontoerstellung und der letzten Anmeldung. Das Profilbild selbst lädt die App nicht.</p>
+    <p>Für die Dauer des Anmeldevorgangs (höchstens 15 Minuten) speichern wir außerdem technische Prüfwerte, die eine gefälschte Anmeldung verhindern.</p>
+    <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO: Die Verarbeitung ist nötig, um Ihnen das Konto bereitzustellen, das Sie angelegt haben.</p>
+  </section>
+
+  <section>
+    <h2>Was im Konto gespeichert wird</h2>
+    <p>Mit Anmeldung speichern wir auf unserem Server, was Sie selbst eintragen, damit es auf allen Ihren Geräten gleich aussieht:</p>
+    <ul>
+      <li>Merkliste, Listen und vorgemerkte Termine,</li>
+      <li>Besuche mit Datum und, falls Sie es eintragen, Bewertung, Notiz, Wetter und Alter der Kinder,</li>
+      <li>zurückgestellte und aussortierte Orte,</li>
+      <li>Ihre Familienmitglieder, so wie Sie sie eintragen (Name, Kind oder erwachsen, auf Wunsch Geburtsjahr, Vorlieben und eine Notiz),</li>
+      <li>Ihre Antworten auf Fragen zu Orten,</li>
+      <li>ein Haushalt, wenn Sie andere Personen einladen, damit Sie Einträge teilen,</li>
+      <li>gekoppelte Geräte (zum Beispiel ein Tablet) mit dem Namen, den Sie ihnen geben,</li>
+      <li>welche Orte und Termine Ihnen angezeigt wurden und welche Sie geöffnet haben. Das nutzt die App, um Ihnen nicht immer dieselben Vorschläge zu zeigen. Diese Einträge werden nach 180 Tagen gelöscht.</li>
+    </ul>
+    <p>Diese Daten sieht nur Ihr Haushalt. Sie sind nicht Teil der <a href="/daten">offenen Daten</a>, die wir veröffentlichen.</p>
+    <p>Damit nichts verloren geht, legt der Server jede Nacht eine Sicherungskopie seiner Datenbank an. Es bleiben die letzten 14 Kopien erhalten, ältere werden gelöscht. Eine Löschung Ihres Kontos ist deshalb erst nach 14 Tagen auch aus allen Sicherungen verschwunden.</p>
+    <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.</p>
+  </section>
+
+  <section>
+    <h2>Cookies und lokaler Speicher</h2>
+    <p>Die App setzt keine Cookies zu Werbe- oder Analysezwecken. Sie setzt nur Cookies, die für die Anmeldung nötig sind:</p>
+    <ul>
+      <li><strong>Anmelde-Cookie</strong> (<code>wg_session</code>): hält Sie angemeldet, bis zu 90 Tage nach der letzten Nutzung. Auf dem Server speichern wir dazu nur einen nicht umkehrbaren Fingerabdruck des Cookies, den Zeitpunkt der letzten Nutzung und die Browser-Kennung („User-Agent“), damit Sie Ihre Anmeldungen erkennen. Beim Abmelden wird beides gelöscht.</li>
+      <li><strong>Geräte-Cookie</strong> (<code>wg_device</code>): nur auf einem Gerät, das Sie ausdrücklich mit Ihrem Konto gekoppelt haben.</li>
+    </ul>
+    <p>Im lokalen Speicher Ihres Browsers legt die App außerdem Einstellungen und eine Kopie der Ortsliste ab, damit sie auch ohne Netz funktioniert. Bei Anmeldung liegt dort auch eine Kopie Ihrer eigenen Einträge; beim Abmelden wird sie gelöscht.</p>
+    <p>Rechtsgrundlage ist § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für den gewünschten Dienst) und Art. 6 Abs. 1 lit. b DSGVO.</p>
+  </section>
+
+  <section>
+    <h2>Benachrichtigungen</h2>
+    <p>Wenn Sie Benachrichtigungen einschalten und Ihr Browser es erlaubt, speichern wir die Push-Adresse, die Ihr Browser dafür erzeugt, zwei technische Schlüssel zum Verschlüsseln der Nachrichten, eine Gerätebezeichnung, welche Arten von Benachrichtigungen Sie gewählt haben, und wann die Zustellung zuletzt geklappt hat.</p>
+    <p>Die Nachrichten werden über den Push-Dienst Ihres Browserherstellers zugestellt (bei Chrome und Android Google, bei Firefox Mozilla, bei Safari Apple). Sie sind Ende-zu-Ende verschlüsselt; der Push-Dienst sieht nicht, was darin steht, aber die Push-Adresse und den Zeitpunkt.</p>
+    <p>Sie können Benachrichtigungen jederzeit ausschalten. Schalten Sie sie in der App aus, löschen wir die Push-Adresse sofort; entziehen Sie die Erlaubnis in den Browser-Einstellungen, löschen wir sie, sobald der Push-Dienst meldet, dass es sie nicht mehr gibt. Rechtsgrundlage ist Ihre Einwilligung, Art. 6 Abs. 1 lit. a DSGVO.</p>
+  </section>
+
+  <section>
+    <h2>Server-Protokolle und IP-Adressen</h2>
+    <p>Die App selbst führt kein Zugriffsprotokoll und speichert Ihre IP-Adresse nicht. Sie verwendet die IP-Adresse nur kurz im Arbeitsspeicher, um wiederholte Fehlversuche beim Einlösen von Einladungs- und Koppel-Codes zu bremsen; nach einem Neustart des Servers ist sie weg. In Fehlermeldungen des Servers stehen keine IP-Adressen.</p>
+    <p>Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; unser berechtigtes Interesse ist der Schutz der Konten vor dem Erraten von Codes.</p>
+  </section>
+
+  <section>
+    <h2>Keine Analyse, keine Tracker</h2>
+    <p>Die App bindet keine Analyse-Werkzeuge, keine Werbenetzwerke, keine Social-Media-Knöpfe und keine Schriften von fremden Servern ein. Schriften werden von unserem eigenen Server geladen.</p>
+  </section>
+
+  <section>
+    <h2>Karte und Fotos</h2>
+    <p>Die Kartenkacheln liefert unser eigener Server aus; es werden keine Kartendienste Dritter eingebunden.</p>
+    <p>Fotos zeigt die App in der Regel als Kopie von unserem eigenen Server. Liegt für ein Foto noch keine Kopie vor, lädt Ihr Browser es direkt von seiner Quelle, etwa Wikimedia Commons, Panoramax oder der Website eines Veranstalters. Dieser Anbieter erhält dabei, wie bei jedem Abruf einer Website, Ihre IP-Adresse; die App sendet ihm keine Angaben über Sie.</p>
+  </section>
+
+  <section>
+    <h2>Links zu Google Maps und Mapillary</h2>
+    <p>Bei Orten bietet die App Links zu Google Maps (Navigation, Suche) und Mapillary (Straßenbilder). Solange Sie nicht darauf tippen, wird nichts an diese Dienste gesendet. Erst wenn Sie einen Link öffnen, rufen Sie die Seite des jeweiligen Anbieters auf; dann gelten dessen Datenschutzbestimmungen. Übermittelt wird dabei nur, was im Link steht: die Koordinaten oder der Name und die Gemeinde des Orts. Die App sendet beim Öffnen nicht mit, von welcher Seite Sie kommen.</p>
+  </section>
+
+  <section>
+    <h2>Ihre Rechte</h2>
+    <p>Sie haben das Recht auf Auskunft über Ihre gespeicherten Daten (Art. 15 DSGVO), auf Berichtigung (Art. 16), auf Löschung (Art. 17), auf Einschränkung der Verarbeitung (Art. 18), auf Datenübertragbarkeit (Art. 20) und auf Widerspruch gegen eine Verarbeitung auf Grundlage berechtigter Interessen (Art. 21). Eine Einwilligung können Sie jederzeit für die Zukunft widerrufen (Art. 7 Abs. 3).</p>
+    <p>Wenn Sie Ihr Konto mit allen Einträgen löschen lassen oder eine Auskunft möchten, schreiben Sie an die oben genannte E-Mail-Adresse.</p>
+    <p>Sie können sich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren. Zuständig ist:</p>
+    <address class="lp-address">Der Landesbeauftragte für den Datenschutz und die Informationsfreiheit Baden-Württemberg
+Postfach 10 29 32, 70025 Stuttgart
+<a href="https://www.baden-wuerttemberg.datenschutz.de" rel="noopener">www.baden-wuerttemberg.datenschutz.de</a></address>
+  </section>
+
+  <section>
+    <h2>Änderungen</h2>
+    <p>Ändert sich, was die App speichert oder sendet, passen wir diese Seite an.</p>
+  </section>
+
+  <nav class="lp-foot" aria-label="Rechtliches">
+    <a href="/">Zur App</a>
+    <a href="/impressum">Impressum</a>
+    <a href="/daten">Offene Daten</a>
+  </nav>
+</main>
+
+</body>
+</html>

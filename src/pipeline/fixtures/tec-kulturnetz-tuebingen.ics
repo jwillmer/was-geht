@@ -1,0 +1,257 @@
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Kulturnetz Tübingen e.V. - ECPv6.18.5//NONSGML v1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Kulturnetz Tübingen e.V.
+X-ORIGINAL-URL:https://www.kulturnetz-tuebingen.de
+X-WR-CALDESC:Veranstaltungen für Kulturnetz Tübingen e.V.
+REFRESH-INTERVAL;VALUE=DURATION:PT1H
+X-Robots-Tag:noindex
+X-PUBLISHED-TTL:PT1H
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:20250330T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20251026T010000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:20260329T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20261025T010000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:20270328T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20271031T010000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:20280326T010000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:20281029T010000
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261029T190000
+DTEND;TZID=Europe/Berlin:20270131T170000
+DTSTAMP:20261005T085349Z
+CREATED:20261005T085349Z
+LAST-MODIFIED:20261005T085349Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Die Farben des Kosmos. Die wiedergewonnene Pracht des Tempels von Esna
+DESCRIPTION:Fast 1800 Jahre lang waren die leuchtenden Farben des Tempels von Esna in Oberägypten unter Ruß\, 
+URL:https://www.kulturnetz-tuebingen.de/event/die-farben-des-kosmos-die-wiedergewonnene-pracht-des-tempels-von-esna/
+LOCATION:Museum Alte Kulturen\, Burgsteige 11\, Tübingen\, Baden-Württemberg\, 72070\, Germany
+CATEGORIES:Ausstellungen
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20261118
+DTEND;VALUE=DATE:20261203
+DTSTAMP:20260817T082537Z
+CREATED:20260817T082259Z
+LAST-MODIFIED:20260817T082537Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Next to Normal - Das Musical
+DESCRIPTION:Familie Goodman ist eine ganz normale Familie – oder zumindest wirkt sie so.\nDoch hinter der Fass
+URL:https://www.kulturnetz-tuebingen.de/event/next-to-normal-das-musical/
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261124T080000
+DTEND;TZID=Europe/Berlin:20270121T160000
+DTSTAMP:20261117T155628Z
+CREATED:20261117T155628Z
+LAST-MODIFIED:20261117T155628Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Jahresausstellung der arTÜthek
+DESCRIPTION:Die Jahresausstellung der arTÜthek ist vom 24. November 2026 bis 21. Januar 2027 in der Glashalle 
+URL:https://www.kulturnetz-tuebingen.de/event/jahresausstellung-der-artuethek/
+LOCATION:Landratsamt Tübingen\, Wilhelm-Keil-Straße 50\, Tübingen\, Baden-Württemberg\, 72072\, Deutschland
+CATEGORIES:Ausstellungen
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261127T173000
+DTEND;TZID=Europe/Berlin:20261127T173000
+DTSTAMP:20260908T123348Z
+CREATED:20260908T123348Z
+LAST-MODIFIED:20260908T123348Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Study Group: The Making of a Quagmire
+DESCRIPTION:Conversation group with d.a.i. teacher Scott Stelle \nEvery fourth Friday of the month \nNo longer
+URL:https://www.kulturnetz-tuebingen.de/event/study-group-the-making-of-a-quagmire-3/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:(Weiter-)Bildung,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261127T190000
+DTEND;TZID=Europe/Berlin:20261127T190000
+DTSTAMP:20260911T073504Z
+CREATED:20260911T073504Z
+LAST-MODIFIED:20260911T073504Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Friendsgiving Dinner
+DESCRIPTION:Thanksgiving Dinner in American Tradition. Join us in celebrating this traditional and prestigious
+URL:https://www.kulturnetz-tuebingen.de/event/friendsgiving-dinner-2/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Family Fun,Gastronomie,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261129T110000
+DTEND;TZID=Europe/Berlin:20261129T110000
+DTSTAMP:20260911T081019Z
+CREATED:20260911T081019Z
+LAST-MODIFIED:20260911T081019Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Auswanderung – Einwanderung. Eine Matinee mit Berichten\, Musik und Pot-Luck
+DESCRIPTION:Auswanderung – Einwanderung. Eine Matinee mit Berichten\, Musik und Pot-Luck \nZu einem besonderen
+URL:https://www.kulturnetz-tuebingen.de/event/auswanderung-einwanderung-eine-matinee-mit-berichten-musik-und-pot-luck/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Gastronomie,Konzerte,Meeting,Vorträge
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261203T173000
+DTEND;TZID=Europe/Berlin:20261203T173000
+DTSTAMP:20260909T103517Z
+CREATED:20260909T103517Z
+LAST-MODIFIED:20260909T103517Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Needle Craft: Learning by Doing
+DESCRIPTION:Playing with textiles nach dem “show and tell”-Prinzip \nJeden zweiten Donnerstag \nEgal ob nähen
+URL:https://www.kulturnetz-tuebingen.de/event/needle-craft-learning-by-doing-29/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Family Fun,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261203T183000
+DTEND;TZID=Europe/Berlin:20261203T200000
+DTSTAMP:20261117T155735Z
+CREATED:20261117T155735Z
+LAST-MODIFIED:20261117T155735Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Kunstsalon zur Jahresausstellung der arTÜthek
+DESCRIPTION:Die Jahresausstellung der arTÜthek ist vom 24. November 2026 bis 21. Januar 2027 in der Glashalle 
+URL:https://www.kulturnetz-tuebingen.de/event/kunstsalon-zur-jahresausstellung-der-artuethek/
+LOCATION:Landratsamt Tübingen\, Wilhelm-Keil-Straße 50\, Tübingen\, Baden-Württemberg\, 72072\, Deutschland
+CATEGORIES:Ausstellungen,Konzerte
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261204T190000
+DTEND;TZID=Europe/Berlin:20261204T190000
+DTSTAMP:20260911T081556Z
+CREATED:20260911T081556Z
+LAST-MODIFIED:20260911T081556Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Silent Reading Party – Pajama-Style!
+DESCRIPTION:Get cozy with a good book for some quiet reading with fellow book lovers! \n\nSchaltet eure Handys
+URL:https://www.kulturnetz-tuebingen.de/event/silent-reading-party-pajama-style/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Literatur,Meeting,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261207T190000
+DTEND;TZID=Europe/Berlin:20261207T190000
+DTSTAMP:20260911T082137Z
+CREATED:20260911T082137Z
+LAST-MODIFIED:20260911T082137Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Let’s Play! Die Bluegrass- und Oldtime Jam
+DESCRIPTION:Musikalisches Improvisieren \nEine Bluegrass Jam Session ist weit mehr als das bloße Spielen von L
+URL:https://www.kulturnetz-tuebingen.de/event/lets-play-die-bluegrass-und-oldtime-jam-6/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Konzerte
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261209T190000
+DTEND;TZID=Europe/Berlin:20261209T190000
+DTSTAMP:20260911T082805Z
+CREATED:20260911T082658Z
+LAST-MODIFIED:20260911T082805Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:USA im Umbruch
+DESCRIPTION:Vortrag von Josef Braml \nAmerika steht unter Druck – politisch\, gesellschaftlich und institution
+URL:https://www.kulturnetz-tuebingen.de/event/__trashed/
+LOCATION:Haus der Volkshochschule (Saal)\, Spendhausstraße 6\, 72764 Reutlingen\, Spendhausstraße 6\, Reutlingen\, 72764\, Germany
+CATEGORIES:(Weiter-)Bildung,Vorträge
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261211T200000
+DTEND;TZID=Europe/Berlin:20261211T200000
+DTSTAMP:20260911T083307Z
+CREATED:20260911T083307Z
+LAST-MODIFIED:20260911T083307Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Quiz Night @ d.a.i.
+DESCRIPTION:Trivia in English\, music\, and drinks in a casual atmosphere \n\nEvery fourth Friday of the month
+URL:https://www.kulturnetz-tuebingen.de/event/quiz-night-d-a-i-3/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Family Fun,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261217T173000
+DTEND;TZID=Europe/Berlin:20261217T173000
+DTSTAMP:20260909T103635Z
+CREATED:20260909T103635Z
+LAST-MODIFIED:20260909T103635Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Needle Craft: Learning by Doing
+DESCRIPTION:Playing with textiles nach dem “show and tell”-Prinzip \nJeden zweiten Donnerstag \nEgal ob nähen
+URL:https://www.kulturnetz-tuebingen.de/event/needle-craft-learning-by-doing-30/
+LOCATION:Deutsch-Amerikanisches Institut (d.a.i.)\, Karlstr.3\, Tübingen\, 72072\, Deutschland
+CATEGORIES:Family Fun,Sonstiges
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20261230T170000
+DTEND;TZID=Europe/Berlin:20261230T200000
+DTSTAMP:20261122T234902Z
+CREATED:20261122T234902Z
+LAST-MODIFIED:20261122T234902Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:Ensemble Transcendent zum Jahresausklang
+DESCRIPTION:Wie jedes Jahr lädt das Ensemble Transcendent zu seinen traditionellen Kammermusikkonzerten in die
+URL:https://www.kulturnetz-tuebingen.de/event/ensemble-transcendent-zum-jahresausklang/
+LOCATION:jakobuskirche
+CATEGORIES:Konzerte
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Europe/Berlin:20270131T170000
+DTEND;TZID=Europe/Berlin:20270131T190000
+DTSTAMP:20250929T103330Z
+CREATED:20250929T103330Z
+LAST-MODIFIED:20250929T103330Z
+UID:kontaktkontaktkontaktkontak@xxxxxxxxxxxxxxxxxxx.example
+SUMMARY:🎶 Winterkonzert 2027 der Freien Sinfonie Tübingen 🎶
+DESCRIPTION:🎶 Winterkonzert 2027 der Freien Sinfonie Tübingen 🎶
+URL:https://www.kulturnetz-tuebingen.de/event/%f0%9f%8e%b6-winterkonzert-2027-der-freien-sinfonie-tuebingen-%f0%9f%8e%b6/
+LOCATION:Stiftskirche St. Georg\, Holzmarkt 1\, Tübingen\, Baden-Württemberg\, 72070\, Deutschland
+CATEGORIES:Konzerte
+END:VEVENT
+END:VCALENDAR

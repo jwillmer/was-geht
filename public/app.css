@@ -1,0 +1,1534 @@
+/*
+ * was-geht — one stylesheet, no build step.
+ *
+ * Tokens and component shapes follow the approved mock ("Heute: Vier Flächen, ein Datensatz").
+ * Phone first: every layout decision below is made for a 390px viewport, and the fluid values
+ * at the top let the same shapes grow on a laptop instead of stopping at one breakpoint.
+ *
+ * TYPE AND SPACE ARE A CLOSED SET. Every `font-size`, `gap` and `line-height` below comes
+ * from a token in `:root`; the handful of literals that remain each carry a reason at the
+ * point of use. The values were measured off the mock's own artboard, which is written
+ * entirely in inline styles — NOT off the `.fs11 … .gap24` utility classes in the canvas
+ * tool's support.js, which are that tool's generic helper stylesheet (shipped with every
+ * design it renders) and which this mock never references: the artboard has zero `class`
+ * attributes.
+ */
+
+/* ── fonts (self-hosted latin subsets: no CDN, works on the home wifi) ───────────── */
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/fonts/bricolage-var-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-stretch: 75% 100%;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: "Plex Sans";
+  src: url("/fonts/plex-sans-400-latin.woff2") format("woff2");
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: "Plex Sans";
+  src: url("/fonts/plex-sans-600-latin.woff2") format("woff2");
+  font-weight: 600; font-display: swap;
+}
+@font-face {
+  font-family: "Plex Sans";
+  src: url("/fonts/plex-sans-700-latin.woff2") format("woff2");
+  font-weight: 700; font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("/fonts/plex-mono-500-latin.woff2") format("woff2");
+  font-weight: 400 500; font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("/fonts/plex-mono-600-latin.woff2") format("woff2");
+  font-weight: 600 700; font-display: swap;
+}
+
+/* ── tokens ─────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── colour ─────────────────────────────────────────────────────────────────────
+     Every value below is the mock's, taken verbatim. The mock declares 17 custom
+     properties; 16 of them are here under the same names. The seventeenth, `--topo`
+     (rgba(29,32,36,0.09)), is the wash the mock's HAND-DRAWN contour map is sketched in —
+     this app draws a real MapLibre map from OSM data, so nothing consumes it and it is not
+     carried as a token with no reader. `--gem`, `--gem-ink`, `--danger` and `--steel` go
+     beyond the mock's 17: the first three are inline literals in the mock (#F4C542,
+     #17120F, #8E2A0C) that recur often enough to name, and `--steel` is --water rotated to
+     hue 212 for the `technik` payoff, which the mock's dataset has no example of. */
+  --paper: #FBF6EC; --card: #FFFFFF; --sunk: #F0EADC;
+  --ink: #1D2024; --ink2: #54575B; --ink3: #67675F;
+  --line: #E4DCCB; --line2: #CFC5B0;
+  --accent: #BE3A13; --accent-ink: #FFF8F4; --warn: #8A6109; --gem: #F4C542; --gem-ink: #17120F;
+  --moss: #39705A; --water: #2C7695; --ochre: #7E6C36; --cave: #544D66; --danger: #8E2A0C;
+  --steel: #2D5D95;
+  --scrim: linear-gradient(to top, rgba(46,33,22,.90) 0%, rgba(46,33,22,.66) 36%, rgba(46,33,22,.10) 74%, rgba(46,33,22,0) 100%);
+
+  --sans: "Plex Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --mono: "Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --display: "Bricolage Grotesque", "Plex Sans", system-ui, sans-serif;
+
+  /* ── type ───────────────────────────────────────────────────────────────────────
+     The mock's own scale, measured off its artboard. The half-steps are not noise: 10.5px
+     mono under .1em tracking sits optically level with 11px sans, and the mock uses that
+     exact pairing on every kicker. Named by ROLE rather than by size, so a component says
+     what it is and the value stays checkable in one place. No `font-size` literal exists
+     anywhere else in this file. */
+  --fs-kicker: 10.5px;    /* mono, uppercase, tracked — kickers, badges, deck hints */
+  --fs-mono: 11px;        /* mono at rest: meta lines, legends, tab labels */
+  --fs-mono-lg: 11.5px;   /* mono inside a control: sort chips, the "kein Text" line */
+  --fs-num: 12px;         /* mono carrying a value: distances, star rows */
+  --fs-num-lg: 12.5px;
+  --fs-xs: 13px;          /* the smallest sans that is still prose */
+  --fs-note: 13.5px;      /* secondary prose: notes, sub-lines, toasts */
+  --fs-sm: 14px;          /* body inside a dense component */
+  --fs-md: 14.5px;        /* body carrying weight: fact values, chips */
+  --fs-base: 15px;        /* the app's reading size */
+  --fs-lede: 15.5px;      /* the one paragraph a detail sheet is really about */
+  --fs-action: 16px;      /* a primary button's own label */
+  --fs-row: 17px;         /* a row title */
+  --fs-card: 18px;        /* a card title */
+  --fs-card-lg: 19px;
+  --fs-sheet: 21px;       /* a bottom sheet's heading */
+  --fs-screen: 22px;      /* a full-screen panel's heading */
+  --fs-stat: 24px;        /* a number that is the point of its tile */
+  --fs-stat-lg: 26px;
+  --fs-display: 30px;     /* the name on a card, the count on a screen */
+  --fs-display-lg: 34px;  /* the verdict stamped across a swiped card */
+  --fs-display-xl: 38px;  /* the one number on Weiße Flecken */
+
+  /* Five line-heights for the mock's sixteen. Every mock value falls inside one of these
+     bands and the widest snap is 0.04, which is under a pixel at 22px. Keeping sixteen
+     would have been transcription rather than a scale. */
+  --lh-flush: 1;      /* a numeral that must sit on its own baseline (mock: 1) */
+  --lh-title: 1.05;   /* display type set tight (mock: 1.02, 1.06) */
+  --lh-tight: 1.15;   /* a two-line label (mock: 1.1, 1.12, 1.14, 1.15) */
+  --lh-snug: 1.32;    /* a clamped card paragraph (mock: 1.2, 1.25, 1.32, 1.35) */
+  --lh-body: 1.42;    /* prose (mock: 1.38, 1.4, 1.42, 1.44, 1.45) */
+
+  /* ── space ──────────────────────────────────────────────────────────────────────
+     The mock's gap set, minus the three steps nothing here uses (3, 15, 20). Used for every
+     `gap` in this file; the single exception carries its reason at the point of use. */
+  --sp-1: 2px;  --sp-2: 4px;  --sp-3: 5px;  --sp-4: 6px;  --sp-5: 7px;
+  --sp-6: 8px;  --sp-7: 9px;  --sp-8: 10px; --sp-9: 11px; --sp-10: 12px;
+  --sp-11: 14px; --sp-12: 16px; --sp-13: 18px;
+
+  /* ── layout ─────────────────────────────────────────────────────────────────────
+     Fluid rather than one breakpoint. The problem these solve: at 460px fixed, the deck
+     stopped growing the moment the shell did, so a laptop showed a phone-sized card
+     stranded in the middle of a 1040-pixel column.
+
+     The card is a PHONE-SHAPED OBJECT and stays one, so the height leads and the width
+     follows it at the mock's ratio (366 × 452). What binds on a laptop is the viewport's
+     HEIGHT — the deck has a header above it and a tab bar below — which is why `--deck-h`
+     is written against dvh and not vw.
+
+     THE CARD TAKES THE WIDTH IT IS GIVEN AND THE HEIGHT THAT IS LEFT.
+
+     It used to want `58dvh` and derive its width from that, which is why it stopped growing
+     while the window still had room: on a 663x1150 window it sat 479px wide inside 628px of
+     space with 92px of dead paper down each side. A preference expressed in height cannot
+     fill a width.
+
+     Deriving the height from the width instead does not work either, and the way it fails is
+     worth writing down: `.deck-actions` and `.deck-head` are capped to the same column as the
+     card, so a narrower card wraps their labels onto a second line, which makes the chrome
+     TALLER, which shrinks the card again. Measured on a 390x844 phone the loop cost 59px of
+     chrome and overshot the tab bar by 21. Width leading height is a feedback loop; height
+     following width is not.
+
+     So: the width is simply what the gutters leave, the height is what the chrome leaves, and
+     `--col` is the one cap — the card is never wider than it is tall. That keeps it
+     portrait-or-square and never a landscape pancake on a 1440x900 window, without ever
+     making it narrower than the space it was given.
+
+     `100dvh - 348px` is what is left after the chrome the card shares the screen with, and
+     the 372 is READ OFF THE RENDERED PAGE, not guessed: header 114, deck head 15, actions
+     79, swipe hint 30, tab bar 65, 43 of margins between them, and the 24 of deck padding
+     and stack-overhang clearance added around the card itself. The fit term wins,
+     unconditionally: a preference must never push "Nehmen wir" below the tab bar -- and it
+     matters far more now than it did, because a width-led preference is much larger than the
+     58dvh one it replaced, so this is what binds on a phone rather than a rarely-hit
+     backstop. The 220px at the front is the one absolute: below that a card is not a card.
+
+     On a landscape desktop the square cap binds and the card sits centred with space beside
+     it. That is not a bug to fix: a portrait object cannot fill a landscape window and stay
+     portrait, and a 1400x470 pancake is not the card this app is built around. */
+  --deck-h: max(220px, calc(100dvh - 372px));
+  --col: var(--deck-h);
+
+  /* The two surfaces that genuinely earn a wide window — the whole reason the shell widens
+     at all. Same shape: a phone keeps what it had, a desktop gets more. */
+  --map-h: clamp(360px, min(48dvh, 100dvh - 320px), 900px);
+  --hero-h: clamp(260px, min(36dvh, 100dvh - 420px), 620px);
+
+  /* A READING MEASURE FOR TEXT, AND ONLY FOR TEXT. A 1040-pixel line of German is unreadable.
+     This used to cap the CONTAINERS as well — `.setup`, `.stack-v`, `.state`, `.screen-body` —
+     which made cards narrow on some screens and full width on others depending on which
+     wrapper they happened to be in. Containers now fill the window; this caps a sentence. */
+  --measure: 620px;
+  /* What a map, a hero or a 28-column grid may grow to. */
+  --wide: clamp(620px, 62vw, 920px);
+
+  --pad: 18px;
+  --tabh: calc(58px + env(safe-area-inset-bottom, 0px));
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--fs-base) / var(--lh-body) var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+
+/* ── shell ──────────────────────────────────────────────────────────────────────── */
+
+#app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.hdr {
+  flex: 0 0 auto;
+  /* "Weniger Luft über dem Kopfbereich": 12px above the kicker was more than the mock's
+     artboard gives it, and on a phone that space is the first thing the family loses. */
+  padding: calc(8px + env(safe-area-inset-top, 0px)) var(--pad) 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.hdr-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-10); }
+.hdr-title { display: flex; flex-direction: column; min-width: 0; }
+/* One line always, or the header's height would depend on what sits beside the title. */
+.hdr .kicker { color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-variation-settings: "wdth" 80;
+  font-weight: 700;
+  font-size: var(--fs-stat-lg);
+  line-height: var(--lh-title);
+  letter-spacing: -.01em;
+}
+.hdr-line {
+  font-family: var(--mono);
+  font-size: var(--fs-mono);
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/*
+ * The filter recap: one fixed control, one scrolling line.
+ *
+ * The whole row used to be the scroller, which carried "Ändern" off the left edge with the
+ * text. The button is a control and stays put; only the summary moves. The row still bleeds
+ * to both edges so the scroll runs to the screen edge rather than stopping inside a gutter.
+ */
+.hdr-recap {
+  display: flex; gap: var(--sp-6); align-items: center;
+  padding: 2px 0;
+}
+
+.view {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  outline: none;
+}
+.pad { padding: 14px var(--pad) 26px; display: flex; flex-direction: column; gap: var(--sp-13); }
+
+.tabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.tab {
+  border: 0; background: transparent; padding: 6px 2px;
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-3);
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .07em; text-transform: uppercase;
+  min-height: 46px; color: var(--ink3);
+}
+.tab[aria-current="page"] { color: var(--accent); }
+.tab .glyph { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.tab .glyph i { display: block; border: 2px solid currentColor; }
+/* Four glyphs for four surfaces, each one the shape of what it opens: a page for today, a
+   dated square for Termine, a stack for Listen, a ring for the 60-minute Umkreis. */
+.tab-heute .glyph i { width: 13px; height: 17px; border-radius: 3px; }
+.tab-termine .glyph i { width: 16px; height: 15px; border-radius: 3px; border-top-width: 4px; }
+.tab-listen .glyph i { width: 16px; height: 16px; border-radius: 3px; }
+.tab-umkreis .glyph i { width: 16px; height: 16px; border-radius: 50%; }
+.tab[aria-current="page"] .glyph i { background: currentColor; }
+
+/* ── primitives ─────────────────────────────────────────────────────────────────── */
+
+.kicker {
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink3);
+}
+.mono { font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .04em; }
+.muted { color: var(--ink2); }
+.dim { color: var(--ink3); }
+.display {
+  font-family: var(--display); font-variation-settings: "wdth" 80;
+  font-weight: 700; letter-spacing: -.01em; line-height: var(--lh-tight);
+}
+.stack-v { display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: var(--sp-6); }
+.wrap { display: flex; gap: var(--sp-5); flex-wrap: wrap; }
+.spread { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-8); }
+.pretty { text-wrap: pretty; }
+
+.chip {
+  position: relative; border-radius: 999px; padding: 10px 14px;
+  min-height: 44px; border: 1px solid var(--line2); background: var(--card);
+  color: var(--ink2); font-size: var(--fs-md);
+}
+.chip[aria-pressed="true"], .chip.on {
+  border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600;
+}
+.chip.ghost { border-style: dashed; background: transparent; }
+.chip.sm { min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; }
+
+.btn {
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 14px; padding: 14px; font-weight: 600; font-size: var(--fs-base); min-height: 48px;
+}
+.btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.btn.danger { border-color: var(--danger); background: var(--danger); color: #fff; font-weight: 700; }
+.btn:disabled { opacity: .55; }
+/* A quiet way to take something away: a real button, red text, no fill until it is armed. */
+.btn.dangerq { color: var(--danger); background: transparent; }
+.btn.dangerq:hover:not(:disabled) { border-color: var(--danger); }
+.btn.quiet { border: 0; background: transparent; color: var(--ink3); font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; min-height: 40px; }
+
+.panel { border: 1px solid var(--line2); background: var(--card); border-radius: 16px; padding: 14px; }
+.panel.dashed { border-style: dashed; background: transparent; }
+.panel.accent { border-color: var(--accent); }
+
+.note { font-size: var(--fs-note); line-height: var(--lh-body); color: var(--ink2); text-wrap: pretty; }
+
+/* payoff tags */
+.tag {
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .08em; text-transform: uppercase;
+  padding: 4px 7px; border-radius: 4px; color: #fff; white-space: nowrap;
+}
+.tag--wasser { background: var(--water); }
+.tag--hoehle { background: var(--cave); }
+.tag--tiere, .tag--verstecken { background: var(--moss); }
+.tag--klettern, .tag--aussicht, .tag--buddeln { background: var(--ochre); }
+.tag--rutschen, .tag--feuer, .tag--spielen { background: var(--accent); }
+/* `technik` gets a hue of its own rather than sharing: it is the payoff that separates a
+   Feuerwehrmuseum from the cave and the lake it would otherwise be coloured like. `spielen`
+   is on this line because it has had NO rule since migration 0005 added it, which left its
+   chips drawing white-on-white in light mode and near-black-on-black in dark. */
+.tag--technik { background: var(--steel); }
+.tag--none {
+  background: transparent; color: var(--ink3);
+  /* OFF-SCALE by 1px on purpose: this is the only tag with a border, and 4px would set it a
+     pixel taller than the solid ones beside it. An optical correction, not a spacing choice. */
+  border: 1px dashed var(--line2); padding: 3px 6px;
+}
+.badge {
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .1em; text-transform: uppercase;
+  padding: 4px 7px; border-radius: 4px; white-space: nowrap;
+  color: rgba(255,255,255,.92); background: rgba(10,11,12,.44); border: 1px solid rgba(255,255,255,.28);
+}
+.badge.gem { color: var(--gem-ink); background: var(--gem); border-color: var(--gem); font-weight: 600; }
+
+/* ── the visual: photo, or an honest generated field ────────────────────────────── */
+
+.pic { position: absolute; inset: 0; overflow: hidden; background: var(--sunk); }
+.pic .field { position: absolute; inset: -24%; }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pic .scrim { position: absolute; inset: 0; background: var(--scrim); }
+.pic .grain {
+  position: absolute; inset: 0; opacity: .5;
+  background:
+    repeating-linear-gradient(58deg, transparent 0 6px, rgba(0,0,0,.045) 6px 7px),
+    repeating-linear-gradient(-31deg, transparent 0 9px, rgba(255,255,255,.06) 9px 10px);
+}
+
+/* ── HEUTE · einstellen ─────────────────────────────────────────────────────────── */
+
+.who { display: flex; gap: var(--sp-6); flex-wrap: wrap; }
+.who button {
+  position: relative; display: flex; align-items: center; gap: var(--sp-7);
+  border-radius: 999px; padding: 5px 13px 5px 5px; min-height: 44px;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+}
+.who button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.who .av {
+  width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: var(--fs-xs); font-weight: 600;
+  background: var(--sunk); color: var(--ink2);
+}
+.who button[aria-pressed="true"] .av { background: var(--accent); color: var(--accent-ink); }
+.who .nm { display: flex; flex-direction: column; align-items: flex-start; line-height: var(--lh-tight); }
+.who .nm b { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.who .nm span { font-family: var(--mono); font-size: var(--fs-mono); color: var(--ink3); }
+.who button[aria-pressed="true"] .nm span { color: inherit; opacity: .7; }
+
+.count-line { display: flex; align-items: baseline; gap: var(--sp-6); }
+.count-line b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-display); line-height: var(--lh-flush); }
+
+/* ── HEUTE · Stapel ─────────────────────────────────────────────────────────────── */
+
+.deck-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--ink3); margin-bottom: 9px;
+}
+.deck { position: relative; height: var(--deck-h); }
+.deck-card { position: absolute; inset: 0; }
+.deck-card .inner {
+  position: absolute; inset: 0; border-radius: 20px; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line2);
+  box-shadow: 0 18px 40px -22px rgba(0,0,0,.45);
+  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+}
+.deck-card .pic { bottom: 60px; }
+.deck-card .badges { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: var(--sp-4); flex-wrap: wrap; }
+.deck-card .cap { position: absolute; left: 14px; right: 14px; bottom: 72px; }
+.deck-card .cap .drive { display: flex; align-items: baseline; gap: var(--sp-6); margin-bottom: 5px; }
+.deck-card .cap .drive b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-stat-lg); color: #fff; line-height: var(--lh-flush); }
+.deck-card .cap .drive span {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase;
+  color: rgba(255,255,255,.72);
+}
+.deck-card .cap h2 {
+  margin: 0; font-family: var(--display); font-variation-settings: "wdth" 76;
+  font-weight: 700; font-size: var(--fs-display); line-height: var(--lh-title); letter-spacing: -.015em;
+  color: #fff; text-wrap: balance; hyphens: auto;
+}
+.deck-card .cap p {
+  margin: 7px 0 0; font-size: var(--fs-sm); line-height: var(--lh-snug); color: rgba(255,255,255,.86);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.deck-card .cap p.nosum { color: rgba(255,255,255,.7); font-family: var(--mono); font-size: var(--fs-mono-lg); letter-spacing: .04em; }
+.deck-card .foot {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 60px; padding: 0 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8);
+}
+.deck-card .foot .tags { display: flex; gap: var(--sp-3); overflow: hidden; }
+/* The credit line along the bottom edge of a photograph (`creditLine` in cards.js). White on a
+   dark band, like every other word over a picture, so it reads the same in light and dark mode.
+   One line: the author shrinks to an ellipsis first, because licence and source are the parts
+   the licence cannot do without. The full line is in the title. */
+.photocredit {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden;
+  padding: 4px 10px; background: rgba(10,11,12,.58); color: rgba(255,255,255,.88);
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .04em; line-height: var(--lh-snug);
+}
+.photocredit > * { flex-shrink: 0; }
+.photocredit > :first-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.photocredit .sep { opacity: .55; }
+.photocredit a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255,255,255,.45); text-underline-offset: 2px; }
+.deck-card .photocredit { bottom: 60px; }
+.deck-card .inner.has-credit .cap { bottom: 88px; }
+.deck-card .verdict {
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--display); font-variation-settings: "wdth" 78;
+  font-weight: 800; font-size: var(--fs-display-lg); letter-spacing: -.01em; color: #fff;
+  text-align: center; padding: 0 20px; opacity: 0;
+}
+.deck-card .verdict span { transform: rotate(-6deg); }
+
+.deck-actions {
+  display: grid; grid-template-columns: 1fr auto 1.35fr; gap: var(--sp-7); margin-top: 14px; align-items: stretch;
+}
+.deck-actions button { border-radius: 14px; padding: 12px 8px; min-height: 56px; border: 1px solid var(--line2); background: var(--card); color: var(--ink2); display: flex; flex-direction: column; gap: var(--sp-1); align-items: center; justify-content: center; }
+.deck-actions .take { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.deck-actions b { font-weight: 700; font-size: var(--fs-base); }
+.deck-actions .not b { font-weight: 600; font-size: var(--fs-md); }
+.deck-actions small { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
+.deck-actions .take small { color: inherit; opacity: .78; }
+.deck-actions .details {
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink); padding: 12px 14px;
+}
+.deck-hint {
+  margin-top: 9px; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3); text-align: center;
+}
+.deck-empty {
+  position: absolute; inset: 0; border: 1px dashed var(--line2); border-radius: 20px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--sp-10); padding: 26px; text-align: center;
+}
+
+/* ── KARTE ──────────────────────────────────────────────────────────────────────── */
+
+.searchbar { display: flex; gap: var(--sp-6); align-items: center; padding: 12px var(--pad) 10px; }
+.searchbar .box {
+  flex: 1; display: flex; align-items: center; gap: var(--sp-6); min-height: 44px;
+  border: 1px solid var(--line2); background: var(--card); border-radius: 10px; padding: 8px 11px;
+}
+.searchbar input { flex: 1; border: 0; outline: 0; background: transparent; font-size: var(--fs-base); min-width: 0; }
+.sortbar {
+  display: flex; gap: var(--sp-4); overflow-x: auto; padding: 2px var(--pad) 8px;
+  scrollbar-width: none;
+}
+.sortbar::-webkit-scrollbar { display: none; }
+.sortbar .chip { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .04em; }
+
+#map { height: var(--map-h); margin: 0 var(--pad); border: 1px solid var(--line2); border-radius: 16px; overflow: hidden; background: var(--sunk); }
+/* `#map` outranks MapLibre's own sheet, which loads after this one. */
+#map.maplibregl-map { font: inherit; background: var(--sunk); }
+/* Over the map, not instead of it: the pins still work on the plain background. */
+.map-note {
+  position: absolute; z-index: 2; top: 10px; left: 50%; transform: translateX(-50%);
+  padding: 6px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line2);
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+  pointer-events: none; white-space: nowrap;
+}
+#map .maplibregl-ctrl-attrib { font-size: 11px; }
+.map-legend {
+  display: flex; gap: var(--sp-10); flex-wrap: wrap; padding: 10px var(--pad) 0;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+}
+.map-legend span { display: inline-flex; align-items: center; gap: var(--sp-4); }
+.map-legend i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+
+.rowlist { padding: 0 var(--pad); }
+.rowitem {
+  display: flex; gap: var(--sp-10); align-items: center; width: 100%; text-align: left;
+  border: 0; border-bottom: 1px solid var(--line); background: transparent;
+  padding: 10px 2px; min-height: 60px; color: inherit;
+}
+.rowitem .thumb { width: 52px; height: 52px; border-radius: 9px; overflow: hidden; flex: 0 0 auto; position: relative; background: var(--sunk); }
+.rowitem .txt { min-width: 0; flex: 1; }
+.rowitem .txt b { display: block; font-weight: 600; font-size: var(--fs-base); line-height: var(--lh-snug); letter-spacing: -.01em; }
+.rowitem .txt span {
+  display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3); margin-top: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rowitem .min { font-family: var(--mono); font-weight: 600; font-size: var(--fs-base); color: var(--ink2); }
+
+.minicard {
+  display: flex; gap: var(--sp-10); align-items: center; width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); border-radius: 14px;
+  padding: 10px; margin: 12px var(--pad) 0; width: calc(100% - var(--pad) * 2); color: inherit;
+}
+.minicard .thumb { width: 62px; height: 62px; border-radius: 10px; overflow: hidden; flex: 0 0 auto; position: relative; background: var(--sunk); }
+.minicard b { font-family: var(--display); font-variation-settings: "wdth" 78; font-weight: 700; font-size: var(--fs-row); line-height: var(--lh-tight); }
+.minicard span { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; color: var(--ink2); margin-top: 3px; }
+/* The thumbnail's credit, under the card rather than over a 62 px picture. */
+.minicard + .photocredit {
+  position: static; margin: 6px var(--pad) 0; padding: 0 2px; background: none; color: var(--ink3);
+  flex-wrap: wrap; white-space: normal; row-gap: 0;
+}
+.minicard + .photocredit > :first-child { overflow: visible; }
+.minicard + .photocredit a { text-decoration-color: var(--line2); }
+
+/* ── LISTEN ─────────────────────────────────────────────────────────────────────── */
+
+.pill-item {
+  border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+  border-radius: 999px; padding: 9px 12px; font-size: var(--fs-num-lg); min-height: 40px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ── WEISSE FLECKEN ─────────────────────────────────────────────────────────────── */
+
+/* A picture, not controls: nothing here is tapped, so the squares stay small and a wider window
+   gets more of them per row instead of bigger ones. 28 fixed columns made each square 60px on
+   a desktop and the whole grid taller than the screen. */
+.cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(10px, 1fr)); gap: var(--sp-1); margin-top: 14px; }
+.cells i { aspect-ratio: 1; border-radius: 1px; background: var(--line); display: block; }
+.cells i.seen { background: var(--accent); }
+.cells i.gem { background: var(--gem); }
+.bar { height: 6px; border-radius: 3px; background: var(--sunk); margin-top: 5px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.stat { flex: 1; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.stat b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-stat); }
+.stat span { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); margin-top: 4px; }
+
+/* ── DETAIL ─────────────────────────────────────────────────────────────────────── */
+
+.detail { display: flex; flex-direction: column; min-height: 100%; }
+.detail .hero { position: relative; height: var(--hero-h); overflow: hidden; background: var(--sunk); }
+.detail .hero .back {
+  position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: 14px;
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.32); background: rgba(10,11,12,.45); color: #fff; font-size: var(--fs-card);
+}
+.detail .hero .notice {
+  position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 14px;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase;
+  color: rgba(255,255,255,.9); background: rgba(10,11,12,.45);
+  border: 1px solid rgba(255,255,255,.26); padding: 5px 8px; border-radius: 4px;
+  max-width: 58%; text-align: right; line-height: var(--lh-snug);
+}
+.detail .hero .cap { position: absolute; left: 16px; right: 16px; bottom: 14px; }
+.detail .hero .cap .meta { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.74); margin-bottom: 5px; }
+.detail .hero .cap h2 {
+  margin: 0; font-family: var(--display); font-variation-settings: "wdth" 76;
+  font-weight: 700; font-size: var(--fs-display); line-height: var(--lh-title); letter-spacing: -.015em; color: #fff; hyphens: auto;
+}
+.detail .hero .dots { display: flex; gap: var(--sp-4); align-items: center; margin-bottom: 12px; }
+.detail .hero .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.38); box-shadow: 0 0 0 1px rgba(0,0,0,.35); display: block; }
+.detail .hero .dots i.on { background: #fff; }
+.detail .hero .dots span { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.72); margin-left: 3px; }
+/* On the sheet the credit is the caption's last line, full width and wrapping, never cut. */
+.detail .hero.has-credit .cap { bottom: 0; }
+.detail .hero .cap .photocredit {
+  position: static; margin: 12px -16px 0; padding: 5px 16px 6px;
+  flex-wrap: wrap; white-space: normal; row-gap: 0;
+}
+.detail .hero .cap .photocredit > :first-child { overflow: visible; }
+.detail .body { padding: 16px var(--pad) 22px; display: flex; flex-direction: column; gap: var(--sp-13); }
+.detail .lede { font-size: var(--fs-lede); line-height: var(--lh-body); text-wrap: pretty; }
+.detail .lede.absent { font-size: var(--fs-sm); color: var(--ink2); }
+
+.warn { padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: var(--sp-2); border-left: 3px solid var(--line2); }
+.warn .kicker { letter-spacing: .12em; }
+.warn.gem { border-color: var(--warn); } .warn.gem .kicker { color: var(--warn); }
+.warn.look { border-color: var(--cave); } .warn.look .kicker { color: var(--cave); }
+.warn.season { border-color: var(--water); } .warn.season .kicker { color: var(--water); }
+.warn p { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-body); text-wrap: pretty; }
+
+.factgrid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  /* OFF-SCALE, deliberately: this is not spacing. The 1px gutter IS the rule between cells —
+     the grid's background shows through it — so it has to be a hairline, not a step. */
+  gap: 1px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+}
+.factgrid div { background: var(--card); padding: 10px 12px; }
+.factgrid dt { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); margin: 0; }
+.factgrid dd { margin: 2px 0 0; font-size: var(--fs-md); font-weight: 600; }
+.factgrid .byus { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-top: 2px; }
+
+.q {
+  border: 1px dashed var(--line2); border-radius: 11px; padding: 10px 12px;
+  display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap;
+}
+.q.key { border-color: var(--accent); border-style: solid; background: var(--card); }
+.q .lbl { flex: 1; font-size: var(--fs-md); min-width: 120px; }
+.q .lbl small { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.q .opts { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+.q .opts button {
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink2); border-radius: 999px;
+  padding: 10px 13px; min-height: 44px;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase;
+}
+
+.chipline { display: inline-flex; align-items: baseline; gap: var(--sp-4); border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
+.chipline span { font-family: var(--mono); font-size: var(--fs-num); color: var(--ink2); }
+/* The "N weitere Punkte" tail of "In der Nähe" is a count of what did not fit, not a
+   place you can walk to. Both spans, because `.chipline span` outranks any colour set
+   on the chip itself. */
+.chipline.rest span { color: var(--ink3); }
+
+.visit { border: 1px solid var(--line2); background: var(--card); border-radius: 12px; padding: 11px 12px; }
+.visit .stars { font-family: var(--mono); font-size: var(--fs-num); letter-spacing: .16em; color: var(--accent); }
+.visit p { margin: 5px 0 0; font-size: var(--fs-sm); text-wrap: pretty; }
+
+.detail .foot {
+  position: sticky; bottom: 0;
+  border-top: 1px solid var(--line); background: var(--card);
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  display: grid; grid-template-columns: 1.3fr auto 1fr; gap: var(--sp-6);
+}
+.detail .foot button { border-radius: 13px; min-height: 50px; padding: 12px 8px; }
+.fav { border: 1px solid var(--line2); background: var(--paper); color: var(--ink2); font-size: var(--fs-card-lg); line-height: var(--lh-flush); padding: 12px 16px; border-radius: 13px; min-height: 50px; }
+.fav.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+
+/* ── sheets & toast ─────────────────────────────────────────────────────────────── */
+
+.scrim-bg {
+  position: fixed; inset: 0; z-index: 90; background: rgba(10,11,12,.5);
+  display: flex; align-items: flex-end; justify-content: center; animation: fade 140ms ease both;
+}
+/* Wider than a phone, a sheet is a centred panel of a phone's width or a little more, not a
+   band across the window: its rows are forms and lists, which only get harder to read wide. */
+.sheet {
+  width: 100%; max-width: 640px; background: var(--paper); border-radius: 22px 22px 0 0;
+  padding: 0 var(--pad) calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; gap: var(--sp-10);
+  max-height: 92dvh; overflow-y: auto;
+  /* With a mouse the scroll bar is a real column inside the panel: it cut a band off the right
+     side, through the rounded corner, and the header stopped short of the edge. No bar, as on
+     a phone: the panel still scrolls by wheel, touch and keys, and its rows run off the bottom
+     edge, which says there is more. */
+  scrollbar-width: none;
+  animation: rise 240ms cubic-bezier(.2,.8,.2,1) both;
+}
+.sheet::-webkit-scrollbar { display: none; }
+/* The body of a `wide` sheet. On a phone it is not a box at all, so the sheet's own column
+   and gaps apply to the sections as before. */
+.sheet-body { display: contents; }
+/* Focused by code so Escape and the screen reader land in it, not by a tap: no ring. */
+.sheet[tabindex="-1"]:focus { outline: none; }
+/* The title and the ✕ stay put while the sheet scrolls, so a long sheet (Einstellungen) never
+   loses its name or its way out. The top padding lives here, on the header. */
+.sheet > .spread:first-child {
+  position: sticky; top: 0; z-index: 2; flex: 0 0 auto;
+  margin-inline: calc(-1 * var(--pad)); padding: 18px var(--pad) 10px;
+  background: var(--paper); border-bottom: 1px solid var(--line);
+}
+/* Paper above the header too: while the sheet scrolls smoothly (a deep link to a section), the
+   sticky header can trail the scroll by a pixel or two, and a strip of the rows passing under it
+   showed through above the title. The sheet clips this to its rounded top. */
+.sheet > .spread:first-child::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px;
+  background: var(--paper);
+}
+/* A section head: the hint sits beside the label when it fits and drops below it whole when
+   it does not, rather than squeezing into a two-line column. */
+.sheet section > .spread:first-child { flex-wrap: wrap; row-gap: var(--sp-2); }
+.sheet section > .spread:first-child > .mono.dim { flex-shrink: 0; max-width: 100%; }
+.sheet h2 { margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700; font-size: var(--fs-sheet); }
+.sheet .x { border: 0; background: transparent; color: var(--ink3); font-size: var(--fs-screen); min-height: 44px; min-width: 44px; }
+.sheet textarea {
+  width: 100%; min-height: 78px; border: 1px solid var(--line2); border-radius: 12px;
+  background: var(--card); font-size: var(--fs-base); padding: 11px; resize: none;
+}
+.sheet input[type="text"] {
+  flex: 1; min-width: 0; border: 1px solid var(--line2); border-radius: 12px;
+  background: var(--card); font-size: var(--fs-base); padding: 12px 14px; outline: 0;
+}
+.rating { display: flex; gap: var(--sp-7); }
+.rating button {
+  flex: 1; aspect-ratio: 1; border-radius: 50%; min-height: 52px;
+  font-family: var(--mono); font-size: var(--fs-base); font-weight: 600;
+  border: 2px solid var(--line2); background: var(--card); color: var(--ink3);
+}
+.rating button.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.pickrow {
+  position: relative; display: flex; align-items: center; gap: var(--sp-9); width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 14px; padding: 12px 13px; min-height: 54px;
+}
+.pickrow[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.pickrow .box {
+  width: 22px; height: 22px; flex: 0 0 auto; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center; font-size: var(--fs-xs);
+  border: 2px solid var(--line2);
+}
+.pickrow[aria-pressed="true"] .box { border-color: var(--paper); background: var(--paper); color: var(--ink); }
+.pickrow .nm { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pickrow .nm b { font-size: var(--fs-base); font-weight: 600; }
+.pickrow .nm span { font-size: var(--fs-xs); color: var(--ink3); }
+.pickrow[aria-pressed="true"] .nm span { color: inherit; opacity: .7; }
+
+#toast-root { position: fixed; left: 14px; right: 14px; bottom: calc(var(--tabh) + 30px); z-index: 95; pointer-events: none; }
+.toast {
+  display: flex; align-items: center; gap: var(--sp-8); pointer-events: auto;
+  background: var(--ink); color: var(--paper); border-radius: 12px; padding: 12px 14px;
+  box-shadow: 0 12px 30px -12px rgba(0,0,0,.5); animation: rise 200ms ease both;
+}
+.toast p { flex: 1; margin: 0; font-size: var(--fs-note); line-height: var(--lh-snug); }
+.toast button {
+  border: 1px solid rgba(255,255,255,.4); background: transparent; color: var(--paper);
+  border-radius: 999px; padding: 8px 12px; min-height: 40px;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+}
+
+/* ── loading / error / offline ──────────────────────────────────────────────────── */
+
+.skel { background: var(--sunk); border-radius: 12px; animation: pulse 1.3s ease-in-out infinite; }
+.state { padding: 26px var(--pad); display: flex; flex-direction: column; gap: var(--sp-10); align-items: flex-start; }
+.state h2 { margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700; font-size: var(--fs-sheet); text-wrap: balance; }
+.offline-bar {
+  background: var(--warn); color: var(--gem-ink); text-align: center;
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; text-transform: uppercase;
+  padding: 5px 10px;
+}
+
+@keyframes rise { from { transform: translateY(22px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+:where(button, a, input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── EINSTELLUNGEN ──────────────────────────────────────────────────────────────── */
+
+/* Round icon button: the gear in the header, the back arrow on a full-screen panel. */
+.iconbtn {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink2); font-size: var(--fs-row);
+}
+.iconbtn:hover { border-color: var(--ink); color: var(--ink); }
+
+/* A screen that covers the app, for a list you scroll and edit. Below the sheet layer, so
+   the person editor lands on top of it instead of replacing it. */
+.screen {
+  position: fixed; inset: 0; z-index: 88;
+  background: var(--paper); color: var(--ink);
+  display: flex; flex-direction: column; outline: none;
+  animation: fade 150ms ease both;
+}
+.screen-head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: var(--sp-10);
+  padding: calc(12px + env(safe-area-inset-top, 0px)) var(--pad) 12px;
+  border-bottom: 1px solid var(--line);
+}
+.screen-head h2 {
+  margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80;
+  font-weight: 700; font-size: var(--fs-screen); letter-spacing: -.01em;
+}
+.screen-body {
+  flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+  padding: 14px var(--pad) calc(26px + env(safe-area-inset-bottom, 0px));
+}
+
+/* A row that opens something else. Dashed means it is only reserving the space. */
+.linkrow {
+  display: flex; align-items: center; gap: var(--sp-10); width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 14px; padding: 12px 14px; min-height: 54px;
+}
+.linkrow:hover { border-color: var(--ink); }
+.linkrow.dashed { border-style: dashed; background: transparent; }
+.linkrow.dashed:hover { border-color: var(--ink3); }
+.linkrow .nm { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: 1; }
+.linkrow .nm b { font-size: var(--fs-base); font-weight: 600; }
+.linkrow .nm span { font-size: var(--fs-xs); color: var(--ink2); text-wrap: pretty; }
+.linkrow.dashed .nm b { color: var(--ink2); }
+.linkrow.dashed .nm span { color: var(--ink3); }
+
+/* Einstellungen › Haushalt. The code and the assistant key are shown once, to be read off or
+   copied whole; the code field sits beside its "Ansehen" button. */
+.hhcode { font-size: 2rem; letter-spacing: .12em; text-align: center; user-select: all; }
+.hhkey { font-size: var(--fs-sm); word-break: break-all; user-select: all; padding: 12px 14px;
+  border: 1px solid var(--line2); border-radius: 12px; background: var(--card); }
+.hhsection .row > input { flex: 1; min-width: 0; min-height: 48px; }
+.hhtitle {
+  margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700;
+  font-size: var(--fs-card); line-height: var(--lh-tight);
+}
+/* A member, an invite or a key: the action on the name's row, right-aligned, and every row the
+   same height whether it has one or not. The armed warning takes a line of its own. */
+.hhrow { flex-wrap: wrap; min-height: 74px; row-gap: var(--sp-5); }
+/* The name keeps room to read; a row with two actions (a device) moves the pair to the next line
+   on a phone rather than squeezing the name into a column of single words. */
+.hhrow > .nm { flex: 1 1 9rem; }
+.hhbtns { display: flex; flex: 0 0 auto; gap: var(--sp-5); }
+.hhrow > .btn, .hhbtns > .btn { flex: 0 0 auto; min-height: 48px; padding: 10px 16px; }
+.hhrow > .note { flex-basis: 100%; margin: 0; }
+.hharmed { margin: 0; }
+.hherr { margin: 0; color: var(--danger); }
+.hhpreview { display: flex; flex-direction: column; gap: var(--sp-3); }
+.hhpreview h4 {
+  margin: 0 0 var(--sp-2); font-family: var(--display); font-variation-settings: "wdth" 80;
+  font-weight: 700; font-size: var(--fs-card); line-height: var(--lh-tight);
+}
+.hhpreview > p { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--ink2); }
+.hhpreview > .warn { margin-top: var(--sp-5); }
+.hhactions > .btn { flex: 1; }
+.hhinvite { display: flex; flex-direction: column; gap: var(--sp-6); }
+/* One line each under the code: the link may break anywhere rather than overflow, and the
+   validity never squeezes in beside a button. */
+.hhlink { margin: 0; overflow-wrap: anywhere; user-select: all; }
+.hhvalid { margin: 0; }
+
+/* Who wrote an entry in a shared household: "von Anna", "vom Tablet", "per Sprache". Quiet on
+   purpose — it answers "wer war das?" without competing with the entry itself. */
+.hhmark { display: block; font-family: var(--mono); font-size: var(--fs-kicker); color: var(--ink3); letter-spacing: .04em; }
+.pill-item .hhmark { display: inline; margin-left: 2px; }
+
+.appline {
+  margin: 0; text-align: center; text-wrap: pretty;
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; color: var(--ink3);
+}
+
+/* ── Haushalt & Gäste ───────────────────────────────────────────────────────────── */
+
+.personrow {
+  display: flex; align-items: center; gap: var(--sp-10); width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 14px; padding: 11px 13px; min-height: 60px;
+}
+.personrow:hover:not(:disabled) { border-color: var(--ink); }
+.personrow:disabled { opacity: .72; cursor: default; }
+.personrow .av {
+  width: 36px; height: 36px; flex: 0 0 auto; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: var(--fs-sm); font-weight: 600;
+  background: var(--sunk); color: var(--ink2);
+}
+.personrow .nm { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: 1; }
+.personrow .top { display: flex; align-items: baseline; gap: var(--sp-6); }
+.personrow .top b { font-size: var(--fs-lede); font-weight: 600; }
+.personrow .likes {
+  font-size: var(--fs-xs); color: var(--ink2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.btn.addrow {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-7);
+  border-style: dashed; background: transparent; color: var(--ink2);
+}
+.btn.addrow:hover:not(:disabled) { border-color: var(--ink); color: var(--ink); }
+
+/* ── Person bearbeiten ──────────────────────────────────────────────────────────── */
+
+.pickpair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-5); }
+.pickbtn {
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
+  border-radius: 12px; padding: 12px 8px; min-height: 48px; font-size: var(--fs-md); font-weight: 600;
+}
+.pickbtn[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+
+.stepper { display: flex; align-items: center; gap: var(--sp-10); }
+.stepper button {
+  width: 48px; height: 48px; flex: 0 0 auto; border-radius: 12px;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink); font-size: var(--fs-screen);
+}
+.stepper span { flex: 1; text-align: center; font-family: var(--mono); font-weight: 600; font-size: var(--fs-stat); }
+
+/* `.btn.quiet` is a 40px control elsewhere; this one removes a person, so it gets the full
+   44px thumb target rather than the smallest one in the stylesheet. */
+.btn.quiet.remove { align-self: center; text-decoration: underline; min-height: 44px; }
+.btn.quiet.remove.armed { color: var(--danger); }
+
+/* ── header: bell; Umkreis: mode chips ───────────────────────────────────────────────────── */
+
+.hdr-actions { display: flex; align-items: center; gap: var(--sp-6); flex: 0 0 auto; }
+/* A guest's way to an account, on every tab. The height of the round buttons beside it. */
+.hdr-signin { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
+
+/* The three modes of Umkreis. A row rather than a select, because the family switches between
+   them constantly and a control that costs two taps would get used once. Sticky at the top of
+   `.view`; z-index above the map's own controls (MapLibre's sit at 2), which scroll under it. */
+.modes {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; gap: var(--sp-4); align-items: center;
+  padding: 10px var(--pad);
+  background: var(--paper);
+  overflow-x: auto; scrollbar-width: none;
+}
+.modes::-webkit-scrollbar { display: none; }
+.modes .chip { flex: 0 0 auto; }
+
+/* "Gerät · Wohnzimmer-Tablet" on a paired device, where the bell and gear would be. Capped
+   and ellipsed so a long name cannot push the title off a phone-width header. */
+.device-badge {
+  border: 1px solid var(--line2); border-radius: 999px; padding: 6px 12px;
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink2); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.iconbtn.bell { position: relative; }
+.badge-count {
+  position: absolute; top: -2px; right: -2px;
+  min-width: 18px; height: 18px; padding: 0 var(--sp-3);
+  border-radius: 999px; border: 2px solid var(--paper);
+  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-weight: 600; font-size: var(--fs-kicker);
+  line-height: var(--lh-flush);
+}
+
+/* ── HEUTE · start ──────────────────────────────────────────────────────────────── */
+
+/*
+ * The daylight window.
+ *
+ * NOT a weather panel. Sunrise and sunset are arithmetic this app can do exactly (sun.js);
+ * no weather source is connected to it, and the second line says so rather than leaving a
+ * space a forecast looks like it should fill.
+ */
+.panel.daylight { display: flex; align-items: center; gap: var(--sp-10); }
+.panel.daylight .sun {
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  color: var(--warn);
+}
+.panel.daylight .sun .mono {
+  font-size: var(--fs-num); font-weight: 600; color: var(--ink2); letter-spacing: .02em;
+}
+.panel.daylight .txt { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.panel.daylight p { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-snug); text-wrap: pretty; }
+.panel.daylight .mono.dim { font-size: var(--fs-kicker); line-height: var(--lh-tight); text-wrap: pretty; }
+.sunglyph { display: block; }
+
+/* The two ways into an outing. Wide, because they are the only thing on the screen the family
+   has to hit, and stacked, because "Ausflug suchen" and "Wie letztes Mal" are not siblings of
+   equal weight — one is the front door. */
+.btn.bigaction {
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-1);
+  padding: 14px 16px; min-height: 62px; text-align: center;
+}
+.btn.bigaction b { font-weight: 700; font-size: var(--fs-action); }
+.btn.bigaction small {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3);
+}
+.btn.primary.bigaction small { color: inherit; opacity: .8; }
+/* The primary's sub-line names three things to decide, so it is set as a label. The quiet
+   one repeats a setting the family already chose, so it is set as the setting: mono, but in
+   the case it was written in — `≤ 40 Min` uppercased is `≤ 40 MIN`, which reads as shouting a
+   number back at them. */
+.btn.bigaction:not(.primary) small { text-transform: none; letter-spacing: .02em; }
+
+/* The block holding the two ways in, ruled off from today above it. On a wide screen it
+   stands beside today as a panel instead (see "a wall tablet" below). */
+.start-go { gap: var(--sp-8); border-top: 1px solid var(--line); padding-top: 16px; }
+
+.chip.sm.back { align-self: flex-start; }
+
+/* ── a Termin, as a row ─────────────────────────────────────────────────────────── */
+
+/*
+ * A Termin is a CARD, not a row.
+ *
+ * The distinction is the whole point: an Ort is a place in a list, a Termin is a thing with
+ * edges that stops existing. It carries its own border, and that border goes red on the day
+ * it is on — which is how the calendar answers "is this today" without anybody reading a date.
+ *
+ * The time leads, in its own ruled column. It is the difference between an event and a place,
+ * and a fixed column makes a run of cards read as a timetable rather than as ragged text.
+ */
+.evrow {
+  display: flex; gap: var(--sp-10); align-items: flex-start;
+  border: 1px solid var(--line2); border-radius: 14px; background: var(--card);
+  padding: var(--sp-10) var(--sp-10) var(--sp-10) var(--sp-9);
+  cursor: pointer;
+}
+.evrow.today { border-color: var(--accent); }
+
+.evrow .when {
+  flex: 0 0 62px; align-self: stretch;
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  font-family: var(--mono);
+  padding-right: var(--sp-9); border-right: 1px solid var(--line);
+}
+/* The start time is the one number on the card, so it is the one coloured thing. */
+.evrow .when b { font-weight: 600; font-size: var(--fs-md); color: var(--accent); line-height: var(--lh-flush); }
+.evrow .when b.allday { font-size: var(--fs-mono); letter-spacing: .02em; }
+.evrow .when .till { font-size: var(--fs-kicker); color: var(--ink3); letter-spacing: .04em; }
+.evrow .when .end { font-size: var(--fs-num); color: var(--ink2); letter-spacing: .02em; }
+
+.evrow .what { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); }
+.evrow .what h3 {
+  margin: 0; font-size: var(--fs-row); font-weight: 700;
+  line-height: var(--lh-tight); letter-spacing: -.01em; text-wrap: pretty;
+}
+.evrow .what p {
+  margin: 0; font-size: var(--fs-note); line-height: var(--lh-snug); color: var(--ink2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.evrow .wrap { gap: var(--sp-4); }
+.evmeta {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3); text-wrap: pretty;
+}
+.marknote {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--accent);
+}
+
+/* A 44px target that looks like an icon rather than a button, until it is on. */
+.markbtn {
+  flex: 0 0 auto; align-self: center;
+  width: 44px; height: 44px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line2); background: var(--paper); color: var(--ink3);
+}
+.markbtn:hover { color: var(--ink); }
+.markbtn.on { color: var(--accent); border-color: var(--line2); background: var(--card); }
+
+/* ── the calendar, four weeks by day ────────────────────────────────────────────── */
+
+.daygroup { display: flex; flex-direction: column; }
+.daygroup { gap: var(--sp-6); margin-top: var(--sp-11); }
+.daygroup:first-child { margin-top: 0; }
+.dayhead {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-6);
+  padding: var(--sp-4) 0 var(--sp-3);
+  border-bottom: 1px solid var(--line2);
+  position: sticky; top: 0; z-index: 2; background: var(--paper);
+}
+.dayhead .display { font-size: var(--fs-card); }
+.dayhead .mono {
+  font-size: var(--fs-kicker); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3);
+}
+/* Today is the only coloured day on the screen, so it is findable without reading a date. */
+.daygroup.today .dayhead { border-bottom-color: var(--accent); border-bottom-width: 2px; }
+.daygroup.today .dayhead .display,
+.daygroup.today .dayhead .mono { color: var(--accent); }
+
+/* ── ausgebucht ─────────────────────────────────────────────────────────────────── */
+
+/* Not a payoff, so it does not get a payoff hue: it is the reason the row is only a record.
+   Outlined rather than filled, because a filled badge in this row means "this is on". */
+.tag--voll {
+  background: transparent; color: var(--ink3);
+  border: 1px solid var(--line2); padding: 3px 6px;
+  text-decoration: line-through; text-decoration-thickness: 1px;
+}
+.warn.voll { border-color: var(--ink3); }
+
+/* `Für alle`: an event open to everyone by its kind, not one whose source names children.
+   Outlined like `ausgebucht` and in the ink it uses, so it reads as a note rather than a payoff. */
+.tag--alle {
+  background: transparent; color: var(--ink2);
+  border: 1px solid var(--line2); padding: 3px 6px;
+}
+.warn.voll .kicker { color: var(--ink3); }
+
+/* ── what it costs ──────────────────────────────────────────────────────────────── */
+
+/*
+ * frei · € · €€ · €€€, and the two honest non-answers.
+ *
+ * `.open` is "Preis offen" and is dashed on purpose: a place with no fee recorded is free, an
+ * event with no published price is UNKNOWN, and the two must not look alike. Hover carries the
+ * source's own wording, which is the only place a real amount is ever shown.
+ */
+.coin {
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em;
+  text-transform: uppercase; white-space: nowrap;
+  padding: 4px 7px; border-radius: 4px;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
+}
+.coin svg { flex: 0 0 auto; opacity: .8; }
+.coin.free { color: var(--moss); border-color: var(--moss); }
+.coin.open { border-style: dashed; color: var(--ink3); background: transparent; }
+/* On a photograph, where the card border does not exist. */
+.deck-card .coin, .deck-card .coin.free {
+  background: rgba(10,11,12,.44); border-color: rgba(255,255,255,.28); color: rgba(255,255,255,.92);
+}
+
+/* ── the deck, with a Termin in front ───────────────────────────────────────────── */
+
+/*
+ * The deck band, with the same gutter as `.pad`.
+ *
+ * `.deckwrap` is appended straight to `main.view` rather than inside a `.pad`, so it was the
+ * one band in the app with no horizontal gutter at all: on a phone the card, its buttons and
+ * the "Vorschlag 1 von N" line all ran into both edges of the screen.
+ */
+.deckwrap { display: flex; flex-direction: column; padding: var(--sp-10) var(--pad) 0; }
+
+/*
+ * The stack peeks out BELOW the box, so the box's own bottom is not where the deck ends.
+ *
+ * `heute.js` lays the cards behind at `scale(1 - d*0.035) translateY(d*13px)`, and at depth 2
+ * that puts the third card's bottom edge up to ~16px past `.deck`'s bottom, depending on how
+ * tall the card is. Whatever follows was measuring its gap from the box: the override note
+ * sat 2px under a visible card edge and read as if it were stuck to it. This is the overhang
+ * given back, once, so `.deck-actions` keeps the margin it already had and lands the right
+ * distance from the thing a person actually sees rather than from the box.
+ */
+.deck { margin-bottom: var(--sp-10); }
+
+/*
+ * One column for the deck and everything that belongs to it, AT EVERY WIDTH.
+ *
+ * `--col` holds the card's 366:452 portrait shape against the height available. This lived
+ * inside the >=760px block, so between a phone and that breakpoint the card had no width cap
+ * and stretched to whatever the window was — at 660px it went landscape and stopped looking
+ * like a card, which is the "scaling is broken" half of the same bug as the missing gutter.
+ *
+ * `width: 100%` is load-bearing, not belt-and-braces: these are children of a column flex
+ * container, where `margin-inline: auto` makes an element size to its CONTENT — and the
+ * deck's content is absolutely positioned, so it would centre a box zero pixels wide.
+ */
+.deck, .deck-actions, .deck-hint, .deck-head {
+  width: 100%; max-width: var(--col); margin-inline: auto;
+}
+
+.badge.now { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+/* A date, not a place: the card says so at its edge rather than only in words. */
+.deck-card.is-event .inner { border-color: var(--accent); }
+
+.deck-card .foot .right {
+  display: flex; align-items: center; gap: var(--sp-4);
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: rgba(255,255,255,.72);
+}
+
+/* ── a Termin's own sheet ───────────────────────────────────────────────────────── */
+
+.evpanel { display: flex; flex-direction: column; gap: var(--sp-4); }
+.evpanel b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-action); }
+
+/* Two buttons, not three: a Termin has no navigable coordinate, so there is no "Hinfahren". */
+.foot.evfoot {
+  position: sticky; bottom: 0;
+  border-top: 1px solid var(--line); background: var(--card);
+  padding: var(--sp-8) var(--sp-11) calc(var(--sp-8) + env(safe-area-inset-bottom, 0px));
+  display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--sp-6);
+}
+.foot.evfoot .btn {
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-4);
+  border-radius: 13px; min-height: 50px; text-decoration: none;
+}
+
+/* ── VERANSTALTER ───────────────────────────────────────────────────────────────────
+   One row shape, used in three places: the way in above the calendar, a line in the A–Z
+   list, and the link on a Termin's own sheet. Same anatomy each time — a kind-coloured dot,
+   the name in the reading size, a mono line under it, and one glyph on the right — because
+   they are the same object seen from three distances and looking alike is the point. */
+
+.hostrow {
+  display: flex; align-items: center; gap: var(--sp-9); width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 13px; padding: var(--sp-5) var(--sp-10); min-height: 52px;
+}
+.hostrow:hover { border-color: var(--ink); }
+.hostrow .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--line2); }
+.hostrow .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.hostrow .nm b {
+  font-size: var(--fs-md); font-weight: 600; line-height: var(--lh-tight);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hostrow .nm span {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3);
+}
+.hostrow .go { flex: 0 0 auto; display: flex; align-items: center; color: var(--ink3); }
+.hostrow .go.mono { font-family: var(--mono); font-size: var(--fs-num-lg); color: var(--accent); }
+/* An organiser with nothing on this month stays in the list and says so. Dimmed rather than
+   dropped: the list answers "who is out there", which does not change with the calendar. */
+.hostrow.quiet .nm b { color: var(--ink3); }
+.hostrow.on { border-color: var(--ink); background: var(--sunk); }
+
+/* The control between the calendar's opening paragraph and its first day. */
+.hostbar { display: flex; flex-direction: column; gap: var(--sp-8); align-items: flex-start; }
+.hostbar .hostrow { min-height: 52px; }
+.hostbar .chip.sm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Inside the accent panel on a Termin's sheet, where the ground is already white. */
+.evpanel .hostrow {
+  background: var(--paper); border-radius: 11px; min-height: 44px; margin-top: var(--sp-4);
+}
+
+/* The A–Z screen. */
+.hostsearch {
+  display: flex; align-items: center; gap: var(--sp-7);
+  border: 1px solid var(--line2); background: var(--card); border-radius: 12px;
+  padding: 0 var(--sp-10); min-height: 46px; margin-bottom: var(--sp-11);
+}
+.hostsearch svg { flex: 0 0 auto; color: var(--ink3); }
+.hostsearch input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  font-family: var(--sans); font-size: var(--fs-base); color: var(--ink); padding: 11px 0;
+}
+.hostlist { display: flex; flex-direction: column; gap: var(--sp-4); }
+.hostletter {
+  position: sticky; top: 0; z-index: 1; background: var(--paper);
+  padding: var(--sp-2) 0 var(--sp-3); margin-top: var(--sp-8);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .16em;
+  text-transform: uppercase; color: var(--ink3);
+}
+.hostletter:first-child { margin-top: 0; }
+.hostempty {
+  border: 1px dashed var(--line2); border-radius: 14px; padding: var(--sp-13);
+  font-size: var(--fs-md); line-height: var(--lh-body); color: var(--ink2); text-wrap: pretty;
+}
+/* The screen's heading gains a mono count line under it. */
+.screen-head .screen-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+
+/* ── the tray ───────────────────────────────────────────────────────────────────── */
+
+/*
+ * One message.
+ *
+ * Swipeable, and the ✕ does the same thing — a thumb finds the gesture, a finger finds the
+ * button. `touch-action: pan-y` so the page still scrolls under a vertical drag.
+ */
+.notif {
+  position: relative; display: flex; align-items: flex-start; gap: var(--sp-8);
+  border: 1px solid var(--line2); background: var(--card); border-radius: 14px;
+  padding: var(--sp-9) var(--sp-10); cursor: pointer;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+}
+.notif .dot {
+  flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); margin-top: var(--sp-3);
+}
+.notif .txt { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); }
+.notif .txt b { font-size: var(--fs-base); font-weight: 600; line-height: var(--lh-tight); text-wrap: pretty; }
+.notif .txt > span:last-child {
+  font-size: var(--fs-note); line-height: var(--lh-snug); color: var(--ink2); text-wrap: pretty;
+}
+.notif .x {
+  flex: 0 0 auto; align-self: flex-start; margin: -6px -6px 0 0;
+  width: 44px; height: 44px; border: 0; background: transparent;
+  color: var(--ink3); font-size: var(--fs-sm);
+}
+
+/* ── the four switches ──────────────────────────────────────────────────────────── */
+
+.prefrow {
+  display: flex; align-items: center; gap: var(--sp-10); width: 100%; text-align: left;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink);
+  border-radius: 14px; padding: var(--sp-10) var(--sp-11); min-height: 60px;
+}
+.prefrow .nm { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; flex: 1; }
+.prefrow .nm b { font-size: var(--fs-base); font-weight: 600; }
+.prefrow .nm span { font-size: var(--fs-xs); color: var(--ink2); text-wrap: pretty; }
+.prefrow .track {
+  flex: 0 0 auto; width: 44px; height: 26px; border-radius: 999px;
+  background: var(--sunk); border: 1px solid var(--line2); position: relative;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.prefrow .track i {
+  position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.28); display: block;
+  transition: transform 140ms ease;
+}
+.prefrow[aria-pressed="true"] .track { background: var(--accent); border-color: var(--accent); }
+.prefrow[aria-pressed="true"] .track i { transform: translateX(18px); }
+
+/* A line of type that stands alone under something, not inside it. */
+.hint {
+  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink3); text-wrap: pretty;
+}
+
+/* ── wider than a phone ──────────────────────────────────────────────────────────
+   Almost everything above is already fluid; what is left here is the part that is genuinely
+   a different arrangement rather than a different size — a shell with two edges, and content
+   that lines up with the header instead of stretching past it. */
+
+@media (min-width: 760px) {
+  /* A sheet is a dialog in the middle of the window here, not a drawer on its bottom edge:
+     stuck to the edge of a desktop window it read as running on under the task bar, with its
+     last row cut off. Air all round, and all four corners round. */
+  .scrim-bg { align-items: center; padding: 24px; }
+  .sheet { border-radius: 22px; max-height: calc(100dvh - 48px); }
+
+  /* THE SHELL IS THE WINDOW. It used to stop at `--wide + gutters` and sit centred, which is
+     the arrangement this app is not: it is one phone-shaped column, and a wide window should
+     show a BIGGER one, not the same one with dead paper down each side. The borders stay for
+     a window wider than the content, where they read as the edges of the object. */
+  #app, .screen { max-width: none; margin-inline: 0; }
+  #app, .screen { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+
+  /*
+   * The header aligns with the body it heads.
+   *
+   * This was the visible half of the scaling bug: the title and the recap spanned the whole
+   * shell while the card they describe sat in a fixed 460-pixel column, and the two stopped
+   * looking like the same thing. Now every band — header, deck, list, map — is measured
+   * from one set of edges.
+   */
+  /* The chrome spans the shell, because the shell IS the window now. Only the things whose
+     content is PROSE keep a measure (see `.setup, .stack-v, .state` below) — a header, a tab
+     bar and a scroll body are furniture, and furniture that stops short of the window is
+     what made this look like a phone stranded in a browser. */
+  .hdr > *, .tabs, .pad, .detail .body, .detail .foot {
+    max-width: none; margin-inline: 0; width: 100%;
+  }
+  /* The map's own furniture follows the map, which is the one band that is deliberately
+     wider than everything else. */
+  .searchbar, .sortbar, .rowlist, .map-legend, .minicard {
+    max-width: none; margin-inline: 0; width: 100%;
+  }
+  #map { width: auto; margin-inline: 0; max-width: none; }
+  /* `.minicard` sets its own width against the padding; centred, that arithmetic is wrong. */
+  .minicard { width: min(100% - var(--pad) * 2, var(--wide)); }
+
+  /* NOTHING THAT HOLDS CARDS IS MEASURED. THE WINDOW IS THE WIDTH.
+   *
+   * `.stack-v` used to be in this rule, and `.stack-v` is a layout primitive — a flex column
+   * — not a statement that its contents are prose. Seven files use it, so a measure meant for
+   * paragraphs was silently applied to lists of cards: Heute put its sections in one and got a
+   * 620-pixel column, while Termine did not and filled the window. Three widths ended up on a
+   * single screen, because the daylight panel sits in `.pad` and was never caught by it.
+   *
+   * So layout fills, everywhere, and the only thing still measured is a LINE OF TEXT — see the
+   * `.note` rule below, which caps the sentence and not the box it sits in. */
+  .setup, .stack-v, .state, .screen-body {
+    max-width: none; margin-inline: 0; width: 100%;
+  }
+
+  /* The one thing a wide window genuinely makes worse. A card may be 1400 pixels; a German
+     sentence set across 1400 pixels is a sentence nobody finishes, because the eye loses the
+     line on the way back. This caps the TEXT — the card, the row and the button around it are
+     untouched and fill the window like everything else. */
+  .note, .state p, .sub { max-width: var(--measure); }
+}
+
+/* ── a wall tablet ───────────────────────────────────────────────────────────────
+   A landscape tablet on the wall (about 1024 x 768) and a desktop window of that width. Read
+   from an arm's length to two metres and worked by fingers only, so the type goes up a step,
+   every control gets a 48-pixel floor, the tab bar becomes a rail down the left edge, and
+   cards sit in columns instead of one stretched band. Below 900 pixels nothing here applies:
+   the phone layout is the one above, unchanged. */
+
+@media (min-width: 900px) {
+  /* Einstellungen uses the width: two columns of sections, so the whole of it fits a normal
+     window without scrolling. A section never breaks across the columns. */
+  .sheet.wide { max-width: 1040px; }
+  .sheet.wide > .sheet-body { display: block; columns: 2; column-gap: 32px; }
+  .sheet.wide > .sheet-body > * { break-inside: avoid; margin-bottom: 20px; }
+  .sheet.wide > .sheet-body > :empty { display: none; }
+  /* Haushalt and Sprachassistent arrive as one block; it may split between its parts. */
+  .sheet.wide > .sheet-body > .hhsection { break-inside: auto; }
+  .sheet.wide > .sheet-body > .hhsection > * { break-inside: avoid; }
+  .sheet.wide > .sheet-body > .appline { column-span: all; margin-bottom: 0; }
+
+  :root {
+    --fs-kicker: 11.5px; --fs-mono: 12px; --fs-mono-lg: 12.5px; --fs-num: 13px; --fs-num-lg: 13.5px;
+    --fs-xs: 14px; --fs-note: 15px; --fs-sm: 15.5px; --fs-md: 16px; --fs-base: 17px;
+    --fs-lede: 17.5px; --fs-action: 18px; --fs-row: 19px; --fs-card: 20px; --fs-card-lg: 21px;
+    --rail: 112px;
+    /* No bottom tab bar any more, so a toast has nothing to clear. */
+    --tabh: 0px;
+    /* The deck's height budget counted a header AND a tab bar; the tab bar moved to the side. */
+    --deck-h: max(220px, calc(100dvh - 330px));
+  }
+
+  /* The shell: header across the top, the rail down the left, the page beside it. */
+  #app {
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "hdr hdr" "tabs view";
+  }
+  /* A detail sheet hides the header and the rail and takes the whole window. */
+  #app:has(> #tabs[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hdr" "view"; }
+  .hdr { grid-area: hdr; }
+  .view { grid-area: view; min-height: 0; }
+  .tabs {
+    grid-area: tabs;
+    display: flex; flex-direction: column; gap: var(--sp-6);
+    border-top: 0; border-right: 1px solid var(--line);
+    padding: 14px 10px calc(14px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+  .tab {
+    min-height: 76px; padding: 10px 4px; gap: var(--sp-6); border-radius: 14px;
+    font-size: var(--fs-mono);
+  }
+  .tab[aria-current="page"] { background: var(--sunk); }
+  .tab .glyph { width: 28px; height: 28px; }
+  .tab .glyph i { transform: scale(1.3); }
+
+  /* Every tappable thing a finger can land on from a step away. */
+  .chip, .chip.sm, .btn, .btn.quiet, .pill-item { min-height: 48px; }
+  .markbtn, .iconbtn, .detail .hero .back { width: 48px; height: 48px; }
+  .detail .foot button, .fav { min-height: 56px; }
+  /* `#map` outranks MapLibre's own sheet, which loads after this one. */
+  #map .maplibregl-ctrl-group button { width: 48px; height: 48px; }
+
+  /* Read from further away, still the whole grid on one screen. */
+  .cells { grid-template-columns: repeat(auto-fill, minmax(16px, 1fr)); }
+
+  /* HEUTE: today on the left, the two ways into an outing as a panel on the right. */
+  .pad.start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "day go" "today go";
+    align-items: start;
+    column-gap: 28px;
+    padding-top: 20px;
+  }
+  .pad.start > .daylight { grid-area: day; }
+  .pad.start > .start-today { grid-area: today; }
+  .start-go {
+    grid-area: go;
+    position: sticky; top: 20px;
+    border: 1px solid var(--line2); border-radius: 16px; background: var(--card);
+    padding: 18px; gap: var(--sp-10);
+  }
+  .start-go .btn.bigaction { min-height: 76px; }
+  /* A sentence under a title, not a line across the window. */
+  .evrow .what p { max-width: 68ch; }
+
+  /* TERMINE: the days stay in order, their cards sit two abreast under the day's heading. */
+  .daygroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-10); align-items: start; }
+  .daygroup > .dayhead { grid-column: 1 / -1; }
+
+  /* LISTEN, UMKREIS, the selection and search results: rows in two columns. What is not a
+     row — the "show more" button, the end-of-list note — spans both. */
+  .rowlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-content: start; }
+  .rowlist > .btn, .rowlist > .note, .rowlist > .hint, .rowlist > .kicker, .rowlist > .state { grid-column: 1 / -1; }
+
+  /* DETAIL: the text beside the picture, which stands for the whole height instead of a band
+     across the top and takes two fifths of the window so it is still a picture from across
+     the room. The text column takes the rest; its prose keeps a measure of its own. */
+  .detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40%;
+    grid-template-rows: 1fr auto;
+  }
+  .detail > .body { grid-column: 1; grid-row: 1; }
+  .detail > .foot { grid-column: 1; grid-row: 2; }
+  .detail .lede { max-width: 70ch; }
+  .detail > .hero {
+    grid-column: 2; grid-row: 1 / span 2;
+    position: sticky; top: 0; align-self: start;
+    height: 100dvh;
+    border-left: 1px solid var(--line);
+  }
+}
+
+@media (min-width: 1400px) {
+  .daygroup, .rowlist { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Today has the room for two cards abreast too, under its own heading. */
+  .start-today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-10); align-items: start; }
+  .start-today > .spread, .start-today > .panel { grid-column: 1 / -1; }
+}
+
+/* GUESTS (guest-ui.js). The one line Einstellungen shows a visitor without an account, the
+   stand-in for a section only an account may use, and the import sheet after sign-in. Quiet on
+   purpose: being a guest is a normal way to use the app, not a warning. */
+.guestline, .guestneed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); }
+.guestline .btn, .guestneed .btn { text-decoration: none; }
+.guestimport-cap { color: var(--ink2); }
+.guestimport-status { margin: 0; color: var(--ink); }
+.guestimport-actions { gap: var(--sp-6); flex-wrap: wrap; }
+
+/* ── photo uploads (upload.js, review.js) ───────────────────────────────────────── */
+
+/* The file input stays in the page for its label; the label is the button, keyboard included. */
+.upl-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+label.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.btn { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.upl-thumb img { display: block; max-width: 100%; max-height: 220px; border-radius: 12px; object-fit: contain; background: var(--sunk); }
+.upl-progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.upl-status:empty { display: none; }
+/* The tick and licence rows: the pickrow look, with a checkbox's or radio's state. */
+.pickrow[aria-checked="true"] { border-color: var(--ink); }
+.pickrow[aria-checked="true"] .box { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.pickrow[role="radio"] .box { border-radius: 50%; }
+
+.upl-card {
+  display: flex; flex-direction: column; gap: var(--sp-7);
+  border: 1px solid var(--line2); background: var(--card); border-radius: 14px; padding: 12px;
+}
+.upl-preview { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 10px; background: var(--sunk); }
+.upl-place { font-weight: 600; color: var(--ink); }
+a.linkrow { text-decoration: none; }
+.upl-mine .upl-place { font-weight: inherit; }

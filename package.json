@@ -1,0 +1,38 @@
+{
+  "name": "was-geht",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Finding outdoor things to do with small kids within an hour of Eningen unter Achalm",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "db:migrate": "node --disable-warning=ExperimentalWarning src/db/migrate.ts",
+    "db:reset": "node --disable-warning=ExperimentalWarning src/db/migrate.ts --reset",
+    "pipeline": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/pipeline/cli.ts",
+    "api": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/api/server.ts",
+    "mcp": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/mcp/server.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "typecheck": "tsc --noEmit",
+    "db:export": "node --disable-warning=ExperimentalWarning src/db/export.ts",
+    "db:seed": "node --disable-warning=ExperimentalWarning src/db/seed.ts",
+    "db:household-activate": "node --disable-warning=ExperimentalWarning src/db/household-activate.ts",
+    "cache:report": "node --disable-warning=ExperimentalWarning src/db/cache.ts",
+    "cache:prune": "node --disable-warning=ExperimentalWarning src/db/cache.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "^1.62.1",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@protomaps/basemaps": "^5.7.2",
+    "maplibre-gl": "^6.21.0",
+    "pmtiles": "^4.5.0",
+    "sharp": "^0.35.4",
+    "zod": "^4.5.4"
+  }
+}

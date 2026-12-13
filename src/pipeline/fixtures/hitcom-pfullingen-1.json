@@ -1,0 +1,84 @@
+{
+ "buckets": {
+  "organizer": [
+   {
+    "id": "4535",
+    "value": "Volkshochschule",
+    "count": 15
+   },
+   {
+    "id": "2876",
+    "value": "Initiative Kulturhaus",
+    "count": 12
+   },
+   {
+    "id": "214",
+    "value": "Stadt Pfullingen",
+    "count": 3
+   },
+   {
+    "id": "6976",
+    "value": "Stadtbücherei Pfullingen",
+    "count": 2
+   },
+   {
+    "id": "2899",
+    "value": "Neske-Bibliothek",
+    "count": 1
+   },
+   {
+    "id": "7598",
+    "value": "Büro des Bürgermeisters",
+    "count": 1
+   }
+  ],
+  "district": [],
+  "eventTypes": [
+   {
+    "id": "212",
+    "value": "Vortrag",
+    "count": 9
+   },
+   {
+    "id": "205",
+    "value": "Markt",
+    "count": 3
+   },
+   {
+    "id": "209",
+    "value": "Führung",
+    "count": 3
+   },
+   {
+    "id": "210",
+    "value": "Fest",
+    "count": 3
+   },
+   {
+    "id": "203",
+    "value": "Theater",
+    "count": 1
+   },
+   {
+    "id": "206",
+    "value": "Messe / Ausstellung",
+    "count": 1
+   },
+   {
+    "id": "208",
+    "value": "Seminar / Workshop",
+    "count": 1
+   },
+   {
+    "id": "4524",
+    "value": "Bürgersprechstunde",
+    "count": 1
+   }
+  ]
+ },
+ "results": "<div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-09-25 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">25. September</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment7770\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-10-09 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">09. Oktober</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment7771\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-10-23 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">23. Oktober</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment7772\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-10-30 00:00:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">30. Oktober</span><span class=\"card-date__to\">bis 23. Januar</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Ausstellung-Helmut-Anton-Zirkelbach-event-appointment7818\"\n        ><span>            Ausstellung Helmut Anton Zirkelbach\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-06 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">06. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment7773\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-20 09:30:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">20. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Sing-n-Play-event-appointment7774\"\n        ><span>            Sing´n`Play\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        4 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-26 19:00:00\"><span class=\"card-date__weekday\">Heute</span><span class=\"card-date__from h4\">26. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Schwindel-Taeuschung-der-Sinne-event-appointment7558\"\n        ><span>            Schwindel: Täuschung der Sinne?\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-27 17:00:00\"><span class=\"card-date__weekday\">Freitag</span><span class=\"card-date__from h4\">27. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Weihnachtsmarkt-2026-event-appointment7988\"\n        ><span>            Weihnachtsmarkt 2026\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        3 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-28 12:00:00\"><span class=\"card-date__weekday\">Samstag</span><span class=\"card-date__from h4\">28. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Weihnachtsmarkt-2026-event-appointment7987\"\n        ><span>            Weihnachtsmarkt 2026\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        3 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    <div class=\"col col-12 col-xxl-3 col-lg-4 col-sm-6\" role=\"listitem\">\n    <article\n\t class=\"card--event h-100 card--has-status card\"><div class='card-body'><time class=\"card-date\" datetime=\"2026-11-29 12:00:00\"><span class=\"card-date__weekday\">Sonntag</span><span class=\"card-date__from h4\">29. November</span></time><h3 class=\"h4 equalheight card-title fw-bold dgf-heading\"><a\n             class=\"standalone stretched-link\" href=\"https://www.pfullingen.de//Weihnachtsmarkt-2026-event-appointment7989\"\n        ><span>            Weihnachtsmarkt 2026\n    </span></a></h3><div class='card-text mt-2-5'><div class=\"card-text__info\"><div class=\"card-text__info__header\"><span class=\"button button--event-appointments\">\n                        3 Termine\n                    </span></div><div class=\"card-text__info__content\"></div></div></div><span  class=\"dgf-card-icon--arrow icon icon--s\"\n    ><img src=\"/bundles/hitcomfrontend/img/material-design-icons/outlined/arrow_forward_ios.svg\" class=\"icon__image\" aria-hidden=\"true\" width=\"24\" height=\"24\" alt=\"\" loading=\"lazy\" ></span></div></article>\n    </div>\n\n    \n        \n        \n\n\n\n\n\n    \n\n    ",
+ "results_length": 10,
+ "meta": {
+  "total": 45
+ }
+}

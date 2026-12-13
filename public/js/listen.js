@@ -1,0 +1,492 @@
+/**
+ * LISTEN — the collections, plus the five the system keeps by itself.
+ *
+ * EVERY LIST ON THIS SCREEN BELONGS TO ONE ACCOUNT. Migration 0023 put a `user_id` on
+ * `collection` and made `event_bookmark`'s key `(user_id, event_id)`, so two Google accounts
+ * signed in on two phones see two sets of lists and two sets of marks.
+ *
+ * The German said the opposite for a while — "Listen gehören dem Haushalt", "auf beiden
+ * Telefonen" — because the copy predates accounts and nothing forced it to be revisited when
+ * the schema changed. It was decided on 2026-09-03 that per person is the behaviour we want,
+ * so eleven strings across this file, detail.js and settings.js now say "im Haushalt" (shared by the household since 0028).
+ * The roster, like the lists, starts out empty for a new household.
+ *
+ * The system lists exist so that nothing the family dismissed is ever actually lost — "Nicht
+ * heute" comes back on its own, and even a permanent discard is listed here with the reason
+ * attached.
+ *
+ * "Vorgemerkte Termine" is a row in `event_bookmark` on the server, where the reminder the
+ * evening before is generated from it; what this screen draws is the local mirror of that.
+ */
+
+import * as api from "./api.js";
+import { failText } from "./api.js";
+import { dayHeading, DISCARD_REASONS, eventTimes } from "./format.js";
+import {
+  cache, collectionMembers, collections, deviceMayUi, discardedLocally, forgetDiscard, invalidateCorpus,
+  markedEvents, refreshMarks, rememberMembership, toggleMark, unmarkAll,
+} from "./state.js";
+import { markLine, outingRow } from "./cards.js";
+import { CALENDAR_DAYS, eventRow } from "./termine.js";
+import { invalidateDeck } from "./heute.js";
+import { invalidateNotifs } from "./notifs.js";
+import { clear, fill, h, loadingBlock, openSheet, stateBlock, toast } from "./ui.js";
+
+export async function renderListen(root, { navigate }) {
+  clear(root).append(loadingBlock(3));
+
+  let lists = [];
+  let listsError = null;
+  try {
+    lists = await collections({ force: true });
+  } catch (err) {
+    listsError = err;
+  }
+
+  const pad = h("div.pad");
+  const open = (outing) => navigate(`#/ort/${outing.slug}`);
+  const redraw = () => renderListen(root, { navigate });
+
+  // A paired device fills the lists its person made; it does not make new ones.
+  if (deviceMayUi("newList")) {
+    pad.append(h("button.btn", {
+      type: "button",
+      style: "border-style:dashed;background:transparent;color:var(--ink2);display:flex;align-items:center;gap:var(--sp-7);justify-content:flex-start",
+      onclick: () => newListSheet(redraw),
+    }, h("span.mono", { style: "font-size:var(--fs-row)" }, "+"), "Neue Liste anlegen"));
+  }
+
+  if (listsError) {
+    pad.append(stateBlock(
+      listsError.offline ? "Kein Netz." : "Listen konnten nicht geladen werden.",
+      listsError.offline
+        ? "Listen liegen auf dem Server, in eurem Haushalt. Ohne Verbindung geht das nicht."
+        : listsError.message,
+      h("button.btn", { type: "button", onclick: redraw }, "Nochmal")));
+  } else if (!lists.length) {
+    pad.append(h("p.note", { style: "margin:0" },
+      "Noch keine Liste. „Für Regentage“, „wenn Oma dabei ist“, „nächsten Sommer“ — "
+      + "Listen sind der schnellste Weg, etwas einmal Gefundenes wiederzufinden."));
+  }
+
+  for (const collection of lists) {
+    pad.append(collectionCard(collection, open, redraw));
+  }
+
+  // Filled in afterwards and only when there is something: an empty "Zuletzt angesehen" says
+  // nothing, and a failed one is not worth an error on a screen about lists.
+  const recentSlot = h("div");
+  pad.append(recentSlot);
+
+  pad.append(h("div.kicker", { style: "margin-top:6px" }, "Vom System geführt"));
+  const systemSlot = h("div.stack-v", { style: "gap:var(--sp-9)" }, loadingBlock(2));
+  pad.append(systemSlot);
+
+  clear(root).append(pad);
+  fillRecent(recentSlot, navigate);
+  fillSystemLists(systemSlot, open, navigate);
+}
+
+/**
+ * "Zuletzt angesehen": the places and events opened last, on any phone or tablet of this
+ * account, drawn with the same rows as the selection page. An entry opened on a paired device
+ * says which one, small, under the row.
+ */
+async function fillRecent(slot, navigate) {
+  let items = [];
+  try {
+    items = await api.recentlyViewed();
+  } catch {
+    return;
+  }
+  if (!items.length) return;
+  clear(slot).append(
+    h("div.kicker", { style: "margin-top:6px" }, "Zuletzt angesehen"),
+    h("div.rowlist", { style: "padding:0" }, ...items.map((item) => h("div",
+      item.kind === "event"
+        ? eventRow(item.card, { variant: "start", onOpen: (e) => navigate(`#/termin/${e.id}`) })
+        : outingRow(item.card, (o) => navigate(`#/ort/${encodeURIComponent(o.slug)}`)),
+      item.deviceName ? h("span.kicker", `vom Gerät ${item.deviceName}`) : null,
+      markLine({ recordedBy: item.recordedBy ?? null })))));
+}
+
+function collectionCard(collection, open, redraw) {
+  const pills = h("div.wrap", { style: "margin-top:10px" }, h("span.mono.dim", "wird geladen …"));
+  const card = h("div.panel",
+    h("div.spread",
+      h("span.display", { style: "font-size:var(--fs-card)" }, collection.name),
+      h("span.mono.dim", `${collection.count ?? 0} ${collection.count === 1 ? "Ort" : "Orte"}`)),
+    h("p.note", { style: "margin:3px 0 0" },
+      collection.kind === "favourites"
+        ? "Nach rechts gewischt oder mit dem Stern gemerkt."
+        : "Selbst angelegt · für den ganzen Haushalt."),
+    pills);
+
+  collectionMembers(collection).then(({ items, complete }) => {
+    clear(pills);
+    if (!items.length) {
+      pills.append(h("span.mono.dim", complete ? "noch leer" : "auf diesem Telefon nicht bekannt"));
+    } else {
+      // The name and the mark are separate words, also for a screen reader: "Testberg von Anna".
+      pills.append(...items.map((o) => {
+        const mark = markLine(o);
+        return h("button.pill-item", { type: "button", onclick: () => open(o) }, h("span", o.name), mark ? " " : null, mark);
+      }));
+    }
+    if (!complete) {
+      pills.append(h("p.note", { style: "margin:6px 0 0;width:100%" },
+        `${collection.count ?? 0} Orte liegen auf dem Server; die App kann die Mitglieder einer Liste noch nicht abrufen `
+        + "und zeigt hier nur, was von diesem Telefon aus hineingelegt wurde."));
+    }
+  }).catch(() => {
+    clear(pills).append(h("span.mono.dim", "nicht ladbar"));
+  });
+
+  return card;
+}
+
+/** The lists the system keeps: favourites live above, these are the marks and the refusals. */
+async function fillSystemLists(slot, open, navigate) {
+  let snoozed = [];
+  let events = [];
+  let failed = false;
+  try {
+    const [snoozedRes, upcoming] = await Promise.all([
+      api.listOutings({ includeSnoozed: true, includeLookAtOnly: true, limit: 1000 }),
+      // Sold-out ones included: a Termin the household marked and that then filled up must
+      // still appear under "Vorgemerkte Termine", or the mark looks like it was lost.
+      api.listEvents({ withinDays: CALENDAR_DAYS, limit: 400, maxDriveMinutes: 60, includeFull: true }),
+      // So a Termin the other phone marked is already in this list on the first paint.
+      refreshMarks(),
+    ]);
+    snoozed = snoozedRes.items.filter((o) => o.snoozed_until);
+    events = upcoming;
+  } catch {
+    failed = true;
+  }
+
+  const discarded = discardedLocally();
+
+  // `fill`, not `append`: the last card is null on a paired device.
+  fill(slot,
+    systemCard(
+      "Nicht heute",
+      `${snoozed.length} Orte`,
+      "Weggelegt, nicht verworfen. Kommen nach vier Wochen von allein in den Stapel zurück.",
+      snoozed, open,
+      failed ? "Ohne Verbindung nicht abrufbar." : "Gerade liegt nichts weg.",
+      (outing) => ({
+        label: "Zurückholen",
+        run: async () => {
+          try {
+            await api.unsnooze(outing.id);
+            toast(`„${outing.name}“ ist wieder im Stapel.`);
+            renderAgain(slot, open, navigate);
+          } catch (err) {
+            toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+          }
+        },
+      }),
+      null,
+      // One tap that empties the whole pile is a person's decision, not a tablet's.
+      deviceMayUi("unsnoozeAll") ? {
+        label: "Alle zurückholen",
+        armedLabel: `Wirklich? ${snoozed.length}`,
+        run: async () => {
+          try {
+            const { cleared } = await api.unsnoozeAll();
+            // The corpus holds `snoozed_until` for every place, so the map's grey pins and
+            // the deck's filtering both read a stale answer until it is refetched.
+            invalidateCorpus();
+            invalidateDeck();
+            toast(cleared
+              ? `${cleared} ${cleared === 1 ? "Ort ist" : "Orte sind"} wieder im Stapel.`
+              : "Es lag nichts mehr weg.");
+            renderAgain(slot, open, navigate);
+          } catch (err) {
+            toast(err.offline
+              ? "Ohne Verbindung geht das nicht — das hier lässt sich nicht für später merken."
+              : failText(err));
+          }
+        },
+      } : null),
+
+    /**
+     * Vorgemerkte Termine.
+     *
+     * Shared like every other row on this screen: the mark is a row in `event_bookmark` on
+     * the server, and the reminder the evening before is generated from it there. What this
+     * screen reads is the local mirror, refreshed by the fetch above.
+     *
+     * Marks whose day has passed are dropped by `markedEvents()` itself, so this list empties
+     * on its own. That is the difference between a Termin and an Ort.
+     */
+    systemCard(
+      "Vorgemerkte Termine",
+      `${markedEvents().length} gemerkt`,
+      "Mit der Glocke gemerkt — für den ganzen Haushalt. Die Erinnerung kommt am Vortag um 18 Uhr. "
+      + "Termine verschwinden von allein, wenn ihr Tag vorbei ist.",
+      markedRows(events), (row) => navigate(`#/termin/${row.id}`),
+      failed ? "Ohne Verbindung nicht abrufbar." : "Nichts vorgemerkt.",
+      (row) => ({
+        label: "Aufheben",
+        run: () => {
+          toggleMark({ id: row.id }, () => {
+            toast(`„${row.name}“ konnte nicht aufgehoben werden.`);
+            renderAgain(slot, open, navigate);
+          });
+          toast(`„${row.name}“ ist nicht mehr vorgemerkt.`);
+          renderAgain(slot, open, navigate);
+        },
+      }),
+      (row) => row.sub,
+      {
+        label: "Alle aufheben",
+        armedLabel: `Wirklich? ${markedEvents().length}`,
+        run: async () => {
+          try {
+            // Awaited, so the redraw's own `refreshMarks()` cannot ask the server before the
+            // deletions have landed and be told the marks are still there.
+            // Named `refused`, not `failed`: `failed` in this scope is whether the fetch at
+            // the top of `fillSystemLists` came back, and shadowing it here reads as if the
+            // two were the same thing.
+            const { removed, failed: refused } = await unmarkAll();
+            invalidateNotifs();
+            toast(refused
+              ? `${removed} aufgehoben, ${refused} nicht — was noch vorgemerkt ist, steht hier.`
+              : removed === 1
+                ? "Die Vormerkung ist aufgehoben."
+                : `${removed} Vormerkungen aufgehoben.`);
+          } catch (err) {
+            toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+          }
+          renderAgain(slot, open, navigate);
+        },
+      }),
+
+    // This phone's own record of what it discarded. A device discards nothing and may not
+    // undo a discard, so the card would be an empty promise there.
+    !deviceMayUi("undiscard") ? null : systemCard(
+      "Für immer ausgeblendet",
+      `${discarded.length} auf diesem Telefon`,
+      "Mit Grund verworfen — endgültig. Der Server führt keine Liste davon — hier steht, was von diesem Telefon aus verworfen wurde.",
+      discarded.map((d) => ({ id: d.id, slug: d.slug, name: d.name, reason: d.reason, at: d.at })), open,
+      "Nichts endgültig verworfen.",
+      (entry) => ({
+        label: "Zurückholen",
+        run: async () => {
+          try {
+            await api.undiscard(entry.id);
+            forgetDiscard(entry.id);
+            invalidateCorpus();
+            toast(`„${entry.name}“ ist wieder dabei.`);
+            renderAgain(slot, open, navigate);
+          } catch (err) {
+            // A hard reason (kein Ausflugsziel / Kinder hassen es / kein Zutritt) never
+            // reopens — that is the point of the distinction, so say so rather than
+            // reporting the server's English.
+            if (err.status === 409) {
+              toast(`„${entry.name}“ wurde mit einem endgültigen Grund verworfen und kommt nicht zurück.`);
+            } else {
+              toast(err.unsupported
+                ? "Der Server kann Verworfenes noch nicht zurückholen."
+                : failText(err));
+            }
+          }
+        },
+      }),
+      (entry) => `verworfen: ${REASON_LABEL.get(entry.reason) || entry.reason}`));
+}
+
+const REASON_LABEL = new Map(DISCARD_REASONS);
+
+/**
+ * The marks, resolved against what is actually still on.
+ *
+ * A mark carries the title it was made with, so the list still reads correctly with no
+ * signal. When the calendar answers, the live row wins — a municipality that moved its
+ * Kinderflohmarkt by an hour should not be contradicted by a copy this phone made last week.
+ */
+function markedRows(events) {
+  const byId = new Map(events.map((e) => [String(e.id), e]));
+  return markedEvents().map((m) => {
+    const ev = byId.get(String(m.id));
+    const day = dayHeading(ev?.next_occurrence || m.date);
+    const from = ev ? eventTimes(ev).from : null;
+    return {
+      id: m.id,
+      name: ev?.title || m.title || `Termin ${m.id}`,
+      recordedBy: m.recordedBy ?? null,
+      via: m.via ?? null,
+      viaName: m.viaName ?? null,
+      sub: [day, from].filter(Boolean).join(", ") || "Datum unbekannt",
+    };
+  });
+}
+
+function renderAgain(slot, open, navigate) {
+  clear(slot).append(loadingBlock(2));
+  fillSystemLists(slot, open, navigate);
+}
+
+/**
+ * An action on the whole list rather than on one row, asked for twice.
+ *
+ * Two taps, not a confirmation sheet: a sheet is what a permanent discard gets (ADR 0004),
+ * and borrowing it here would say this is the same kind of decision. It is not — putting a
+ * place back on offer is the safe direction, and the worst outcome is a longer stack next
+ * Saturday. The second tap exists only because the button sits beside a count that may read
+ * "94 Orte", and a thumb on a phone finds it by accident.
+ *
+ * The arming reverts after a few seconds. A button left armed on a page nobody is looking at
+ * is a trap for whoever picks the phone up next.
+ */
+function bulkAction({ label, armedLabel, run }) {
+  const btn = h("button.chip.sm", { type: "button" }, label);
+  let armed = null;
+  const disarm = () => {
+    clearTimeout(armed);
+    armed = null;
+    btn.textContent = label;
+    btn.classList.remove("on");
+  };
+  btn.onclick = () => {
+    if (!armed) {
+      btn.textContent = armedLabel;
+      btn.classList.add("on");
+      armed = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    run();
+  };
+  return btn;
+}
+
+function systemCard(name, count, note, items, open, emptyText, actionFor, subFor, bulk) {
+  const shown = items.slice(0, 12);
+  const body = !items.length
+    ? h("span.mono.dim", emptyText)
+    : actionFor
+      ? h("div.stack-v", { style: "gap:var(--sp-4)" }, ...shown.map((o) => {
+        const action = actionFor(o);
+        return h("div.row", { style: "justify-content:space-between" },
+          h("div", { style: "min-width:0;flex:1" },
+            h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name),
+            subFor?.(o) ? h("div.kicker", { style: "margin-top:3px" }, subFor(o)) : null,
+            markLine(o)),
+          h("button.chip.sm", { type: "button", onclick: action.run }, action.label));
+      }))
+      : h("div.wrap", ...shown.map((o) => h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name)));
+
+  return h("div.panel.dashed", { style: "border-radius:14px;display:flex;flex-direction:column;gap:var(--sp-5)" },
+    h("div.spread",
+      h("b", { style: "font-size:var(--fs-base)" }, name),
+      h("div.row", { style: "gap:var(--sp-6);align-items:center" },
+        h("span.mono.dim", count),
+        // Only when there is something to act on: a bulk button over an empty list is a
+        // control that cannot do anything, which is worse than no control.
+        bulk && items.length ? bulkAction(bulk) : null)),
+    h("p.note", { style: "margin:0" }, note),
+    body,
+    items.length > 12 ? h("span.mono.dim", `… und ${items.length - 12} weitere`) : null);
+}
+
+// ── new list ──────────────────────────────────────────────────────────────────────
+
+export function newListSheet(onDone, outingToAdd = null) {
+  openSheet("Neue Liste anlegen", (close) => {
+    const input = h("input", { type: "text", placeholder: "z. B. für Regentage", "aria-label": "Name der Liste" });
+    const create = async () => {
+      const name = input.value.trim();
+      if (!name) return;
+      try {
+        const { id } = await api.createCollection(name, "list");
+        if (outingToAdd) {
+          await api.addToCollection(id, outingToAdd.id);
+          rememberMembership(id, outingToAdd.id, true);
+        }
+        cache.collections = null;
+        close();
+        toast(`Liste „${name}“ angelegt${outingToAdd ? " — Ort ist drin." : "."}`);
+        onDone?.();
+      } catch (err) {
+        // The server stores a slug per list and it has to be unique, so "Für Regentage" and
+        // "für regentage!" collide — as a raw SQL error, which is nobody's idea of an answer.
+        const clash = /UNIQUE|slug/i.test(err.message || "");
+        toast(err.offline
+          ? "Ohne Verbindung lässt sich keine Liste anlegen."
+          : clash
+            ? `Eine Liste mit fast diesem Namen gibt es schon. Nimm einen anderen.`
+            : failText(err));
+      }
+    };
+    return [
+      h("p.note", { style: "margin:0" }, "Listen gehören zum Haushalt — alle Mitglieder sehen sie."),
+      h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: create }, "Anlegen")),
+    ];
+  });
+}
+
+/** Puts an outing into (or out of) any list, from the detail sheet. */
+export function listPickerSheet(outing, onDone) {
+  openSheet("In welche Liste?", (close) => {
+    const rows = h("div.stack-v", { style: "gap:var(--sp-6)" }, h("span.mono.dim", "wird geladen …"));
+
+    collections({ force: true }).then(async (all) => {
+      const usable = all.filter((c) => c.kind !== "favourites");
+      if (!usable.length) {
+        clear(rows).append(h("p.note", { style: "margin:0" }, deviceMayUi("newList")
+          ? "Noch keine Liste. Leg unten eine an."
+          : "Noch keine Liste. Listen werden am eigenen Telefon angelegt."));
+        return;
+      }
+      const membership = new Map();
+      await Promise.all(usable.map(async (c) => {
+        const { items } = await collectionMembers(c);
+        membership.set(c.id, new Set(items.map((o) => o.id)));
+      }));
+
+      clear(rows).append(...usable.map((c) => {
+        const on = membership.get(c.id)?.has(outing.id) ?? false;
+        const row = h("button.pickrow", {
+          type: "button",
+          "aria-pressed": on ? "true" : "false",
+          onclick: async () => {
+            const now = row.getAttribute("aria-pressed") === "true";
+            row.setAttribute("aria-pressed", now ? "false" : "true");
+            row.querySelector(".box").textContent = now ? "" : "✓";
+            try {
+              if (now) await api.removeFromCollection(c.id, outing.id);
+              else await api.addToCollection(c.id, outing.id);
+              rememberMembership(c.id, outing.id, !now);
+              cache.collections = null;
+              toast(now ? `Aus „${c.name}“ entfernt.` : `In „${c.name}“ gelegt.`);
+              onDone?.();
+            } catch (err) {
+              row.setAttribute("aria-pressed", now ? "true" : "false");
+              row.querySelector(".box").textContent = now ? "✓" : "";
+              toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+            }
+          },
+        },
+        h("span.box", on ? "✓" : ""),
+        h("span.nm", h("b", c.name), h("span", `${c.count ?? 0} ${c.count === 1 ? "Ort" : "Orte"}`)));
+        return row;
+      }));
+    }).catch((err) => {
+      clear(rows).append(h("p.note", { style: "margin:0" },
+        err.offline ? "Ohne Verbindung nicht abrufbar." : "Listen konnten nicht geladen werden."));
+    });
+
+    return [
+      h("p.note", { style: "margin:0" }, `${outing.name} — Listen gehören zum Haushalt.`),
+      rows,
+      deviceMayUi("newList")
+        ? h("div.stack-v", { style: "gap:var(--sp-7);border-top:1px solid var(--line);padding-top:13px" },
+          h("button.btn", { type: "button", onclick: () => { close(); newListSheet(onDone, outing); } }, "Neue Liste anlegen"))
+        : null,
+      h("button.btn", { type: "button", onclick: close }, "Fertig"),
+    ];
+  });
+}

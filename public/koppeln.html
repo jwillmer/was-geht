@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Gerät koppeln · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- Same rule as login.html: only the app's own stylesheet and self-hosted fonts. This page is
+     opened with a pairing code in the address, and nothing here may reach another site. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* Like the login screen, this lives outside the app shell; tokens come from app.css. */
+  .kp-page {
+    width: min(100%, 402px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.42;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 26px;
+    padding: 32px 22px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .kp-intro { display: flex; flex-direction: column; gap: 8px }
+  .kp-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .kp-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .kp-sub { color: var(--ink2); line-height: 1.45; text-wrap: pretty; max-width: 32ch }
+
+  .kp-form { display: flex; flex-direction: column; gap: 12px }
+  .kp-label { font-size: 13.5px; font-weight: 600 }
+  .kp-code {
+    border: 1px solid var(--line2);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 14px;
+    min-height: 56px;
+    padding: 14px 16px;
+    font-family: var(--mono);
+    font-size: 22px;
+    letter-spacing: .12em;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .kp-code:focus { outline: 2px solid var(--accent); outline-offset: 1px }
+  .kp-submit {
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 14px;
+    min-height: 56px;
+    padding: 14px 16px;
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .kp-submit[disabled] { cursor: default; opacity: .72 }
+
+  .kp-error {
+    border: 1px solid var(--accent);
+    background: #FDF0EA;
+    border-radius: 14px;
+    padding: 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kp-error-title { font-weight: 600; font-size: 14px; color: var(--accent) }
+  .kp-error-body { font-size: var(--fs-note); line-height: 1.4; color: var(--ink2); text-wrap: pretty }
+</style>
+</head>
+<body>
+
+<main class="kp-page">
+  <div class="kp-intro">
+    <span class="kp-kicker">Wohin heute · Gerät</span>
+    <h1 class="kp-title">Gerät koppeln.</h1>
+    <p class="kp-sub">Dieses Gerät zeigt die App danach als die Person, die den Code erstellt hat. Den Code gibt es in den Einstellungen unter „Geräte“.</p>
+  </div>
+
+  <p id="kp-removed-note" class="kp-sub" role="status" hidden></p>
+  <p id="kp-link-note" class="kp-sub" role="status" hidden></p>
+
+  <form id="kp-form" class="kp-form" autocomplete="off">
+    <label class="kp-label" for="kp-code">Code</label>
+    <input id="kp-code" class="kp-code" name="code" inputmode="text" autocapitalize="characters"
+           spellcheck="false" maxlength="13" placeholder="ABCDE-FGHJK" required>
+    <button id="kp-submit" class="kp-submit" type="submit">Koppeln</button>
+  </form>
+
+  <div id="kp-error" class="kp-error" role="alert" hidden>
+    <span class="kp-error-title">Koppeln fehlgeschlagen</span>
+    <span class="kp-error-body" id="kp-error-body"></span>
+  </div>
+</main>
+
+<script type="module" src="/js/koppeln.js"></script>
+</body>
+</html>

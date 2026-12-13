@@ -1,0 +1,582 @@
+/**
+ * DETAIL — the sheet where the product has to be honest.
+ *
+ * Known facts sit in a fixed grid. Unknown ones become "Offene Fragen" in dashed frames
+ * with one-tap answers, so a place with eight gaps reads as eight things worth finding out
+ * rather than eight broken rows (ADR 0002). Nothing here is greyed out and nothing looks
+ * like a loading failure, because nothing is failing: nobody has looked yet.
+ */
+
+import * as api from "./api.js";
+import { failText } from "./api.js";
+import { creditLine, markLine, picture, tagChips } from "./cards.js";
+import {
+  DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
+  household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, openIntro, placeLine, ringLabel, stars,
+  summaryLine, warning,
+} from "./format.js";
+import { listPickerSheet } from "./listen.js";
+import { photoButton } from "./upload.js";
+import {
+  cache, detail as loadDetail, deviceMayUi, favourites, forgetDetail, invalidateCorpus, isDevice, mirroredItems,
+  people, rememberDiscard, rememberMembership, setup, skipFact, skippedFacts,
+} from "./state.js";
+import { clear, h, loadingBlock, openSheet, section, stateBlock, toast } from "./ui.js";
+
+const imageIndex = new Map();
+
+export async function renderDetail(root, slug, ctx) {
+  clear(root).append(loadingBlock(3));
+
+  let outing;
+  try {
+    // The rating sheet pre-fills "Wer war dabei" from the roster, and this page is reachable
+    // straight from a link, so the roster is settled before anything is drawn. Cached after
+    // the first call, and it never rejects.
+    await people();
+    outing = await loadDetail(slug);
+  } catch (err) {
+    clear(root).append(stateBlock(
+      err.status === 404 ? "Diesen Ort gibt es nicht." : err.offline ? "Kein Netz." : "Ging schief.",
+      err.status === 404
+        ? "Vielleicht wurde er verworfen oder umbenannt."
+        : err.offline
+          ? "Das Detailblatt kommt frisch vom Server; im Zwischenspeicher liegen nur die Karten."
+          : err.message,
+      h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück"),
+      h("button.btn", { type: "button", onclick: () => renderDetail(root, slug, ctx) }, "Nochmal")));
+    return;
+  }
+
+  api.recordInteraction("opened", [`o${outing.id}`]);
+  draw(root, outing, ctx);
+}
+
+function reload(root, outing, ctx) {
+  forgetDetail(outing);
+  renderDetail(root, outing.slug || outing.id, ctx);
+}
+
+/**
+ * `keepScroll` matters more than it looks: answering eight questions in a row means eight
+ * redraws, and throwing the page back to the top after each one would make the thing
+ * unusable exactly where it is meant to be easiest.
+ */
+function draw(root, outing, ctx, { keepScroll = false } = {}) {
+  const scrollTop = root.scrollTop;
+  const { known, open } = factRows(outing, skippedFacts(outing.id));
+  const skipped = skippedFacts(outing.id);
+  const sum = summaryLine(outing);
+  const warn = warning(outing);
+  const ev = evidence(outing);
+  const nav = navTarget(outing);
+
+  const body = h("div.body",
+    h(sum.real ? "p.lede" : "p.lede.absent", { style: "margin:0" }, sum.text),
+
+    h("div.wrap", ...tagChips(outing), h("span.mono", { style: `align-self:center;color:var(--${ev.tone === "warn" ? "warn" : "ink3"})` }, ev.text)),
+
+    h("a.btn", {
+      href: nav.url, target: "_blank", rel: "noopener noreferrer",
+      style: "display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);text-decoration:none;text-align:center",
+    }, nav.short, h("span.mono.dim", { style: "font-size:var(--fs-kicker);text-transform:uppercase;letter-spacing:.08em" }, nav.note)),
+
+    // Look at the place elsewhere: Google's photographs and reviews, Mapillary's street view.
+    // One group, so the two quiet links read as a pair rather than two separate sections.
+    //
+    // NOT ON A PAIRED DEVICE. The wall tablet shows this page inside ha-haushalt's kiosk panel,
+    // and the household rule there is that the tablet stays on the panel: a link that opens
+    // Google Maps or Mapillary leaves it stranded in another app. The Navi button above is the
+    // one agreed exception. This is not a `deviceMayUi` control because those are defined by the
+    // API routes they call, and an outbound link calls none.
+    isDevice() ? null : h("div", { style: "display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-1)" },
+      h("a.btn.quiet", {
+        href: mapsSearch(outing), target: "_blank", rel: "noopener noreferrer",
+        style: "text-decoration:none",
+      }, "Fotos & Bewertungen auf Google Maps ↗"),
+
+      mapillaryAt(outing) ? h("a.btn.quiet", {
+        href: mapillaryAt(outing), target: "_blank", rel: "noopener noreferrer",
+        style: "text-decoration:none",
+      }, "Straßenansicht auf Mapillary ↗") : null,
+
+      // The family's own picture of the place, for everyone (upload.js). Signed-in Google
+      // accounts only: it settles to nothing for a guest, and this group is absent on a tablet.
+      photoButton(outing)),
+
+    warn ? h(`div.warn.${warn.cls}`, h("span.kicker", warn.kicker), h("p", warn.text)) : null,
+
+    fallbackPanel(outing, ctx),
+
+    section("Was wir wissen", `${known.length} belegt`,
+      known.length
+        ? h("dl.factgrid", { style: "margin:0" }, ...known.map((k) => h("div",
+          h("dt", k.label),
+          h("dd", k.value),
+          k.byUs ? h("div.byus", "von uns geprüft") : null)))
+        : h("p.note", { style: "margin:0" }, "Noch kein einziger Fakt. Alles, was man wissen wollte, steht unten als offene Frage.")),
+
+    section("Offene Fragen", `${open.length} offen`,
+      // The intro asks for answers; a device has no answer buttons, so it is not asked.
+      deviceMayUi("answerFact") ? h("p.note", { style: "margin:0 0 4px" }, openIntro(open.length)) : null,
+      open.length
+        ? h("div.stack-v", { style: "gap:var(--sp-5)" }, ...open.map((def) => questionRow(root, outing, def, ctx)))
+        : h("p.note", { style: "margin:0" }, "Nichts mehr offen. Ihr wisst über diesen Ort mehr als das Internet."),
+      skipped.length
+        ? h("button.btn.quiet", {
+          type: "button",
+          style: "align-self:flex-start",
+          onclick: () => { for (const f of skipped) skipFact(outing.id, f, false); draw(root, outing, ctx, { keepScroll: true }); },
+        }, `${skipped.length} übersprungen · wieder zeigen`)
+        : null),
+
+    nearbySection(outing),
+    visitsSection(outing),
+    sourcesSection(outing),
+
+    // Not on a paired device: a permanent decision is not one for whoever walks past the tablet.
+    deviceMayUi("discard")
+      ? h("button.btn.quiet", {
+        type: "button",
+        style: "align-self:flex-start;text-decoration:underline",
+        onclick: () => discardSheet(root, outing, ctx),
+      }, "Für immer ausblenden …")
+      : null);
+
+  const page = h("div.detail",
+    hero(outing, ctx),
+    body,
+    footer(root, outing, ctx));
+
+  clear(root).append(page);
+  root.scrollTop = keepScroll ? scrollTop : 0;
+}
+
+// ── hero ──────────────────────────────────────────────────────────────────────────
+
+function hero(outing, ctx) {
+  const index = imageIndex.get(outing.id) || 0;
+  const { layer, shot, count } = picture(outing, { index });
+  const min = driveMinutes(outing);
+
+  // "Wildschweingehege" tells nobody anything; "Eninger Weide · Wildschweingehege" says
+  // where the family will actually be standing. The area is the most specific thing we know
+  // about the location, so it leads — and it displaces the proximity ring, which is the
+  // vaguest and is anyway redundant next to an exact drive time.
+  const area = areaName(outing);
+  const meta = [area, placeLine(outing), min === null ? null : `${min} Min`, area ? null : ringLabel(outing)]
+    .filter(Boolean).join(" · ");
+
+  const credit = creditLine(shot);
+  const el = h(`div.hero${credit ? ".has-credit" : ""}`,
+    layer,
+    h("button.back", { type: "button", "aria-label": "Zurück", onclick: () => ctx.back() }, "←"),
+    shot.notice ? h("div.notice", shot.notice) : null,
+    // The dots sit in the caption's flow, so a caption that grows (a long place line, a credit
+    // that wraps) pushes them up instead of running under them.
+    h("div.cap",
+      count > 1
+        ? h("div.dots",
+          ...Array.from({ length: count }, (_, i) => h(`i${i === index % count ? ".on" : ""}`)),
+          h("span", "tippen für nächstes Bild"))
+        : null,
+      h("div.meta", meta),
+      h("h2", outing.name),
+      // Inside the caption, so a long author wraps and pushes the title up instead of being
+      // cut to an ellipsis: the sheet is where the whole credit is readable.
+      credit));
+
+  if (count > 1) {
+    el.style.cursor = "pointer";
+    onTap(el, (e) => {
+      if (e.target.closest("button, a")) return;
+      imageIndex.set(outing.id, (index + 1) % count);
+      el.replaceWith(hero(outing, ctx));
+    });
+  }
+  return el;
+}
+
+/**
+ * A tap, as opposed to a drag that happens to end in a click.
+ *
+ * The hero advances the gallery when it is tapped, and the page navigates back when it is
+ * swiped. A browser fires `click` at the end of both, so without this the same thumb movement
+ * would change the picture AND leave the page.
+ */
+function onTap(el, run) {
+  let x = 0;
+  let y = 0;
+  let moved = false;
+  el.addEventListener("pointerdown", (e) => { x = e.clientX; y = e.clientY; moved = false; });
+  el.addEventListener("pointermove", (e) => {
+    if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) moved = true;
+  });
+  el.addEventListener("click", (e) => { if (!moved) run(e); });
+}
+
+
+// ── the safety net ────────────────────────────────────────────────────────────────
+
+/**
+ * The fallback, given its own panel rather than a line in a table.
+ *
+ * It is what makes betting on an unknown place cheap: the worst case is a short detour to
+ * somewhere the family already rated. When there is none — because nowhere has been rated
+ * yet — the panel says exactly that instead of inventing a rescue.
+ */
+function fallbackPanel(outing, ctx) {
+  const fb = outing.fallback;
+  if (!fb) {
+    return h("div.panel", { style: "display:flex;flex-direction:column;gap:var(--sp-2)" },
+      h("span.kicker", "Netz — falls es nichts ist"),
+      h("p.note", { style: "margin:0" },
+        "Noch keins. Ein Netz ist ein Ort, an dem ihr wart und den ihr gut fandet — sobald ihr den ersten "
+        + "bewertet, steht er hier."));
+  }
+  return h("div.panel", { style: "display:flex;gap:var(--sp-10);align-items:center" },
+    h("div", { style: "flex:1;min-width:0" },
+      h("div.kicker", { style: "margin-bottom:4px" }, "Netz — falls es nichts ist"),
+      h("div", { style: "font-size:var(--fs-md);font-weight:600" }, fb.name),
+      h("div.note", { style: "margin:0" },
+        [fb.detour_km ? `${String(fb.detour_km).replace(".", ",")} km Umweg` : null,
+          fb.drive_minutes === null || fb.drive_minutes === undefined ? null : `${fb.drive_minutes} Min von zuhause`]
+          .filter(Boolean).join(" · "))),
+    h("button.chip.sm", { type: "button", onclick: () => ctx.navigate(`#/ort/${fb.slug}`) }, "Ansehen"));
+}
+
+// ── offene Fragen ─────────────────────────────────────────────────────────────────
+
+function questionRow(root, outing, def, ctx) {
+  // A paired device may read the open questions but not answer them: an answer is a `human`
+  // fact, and the tablet in the hall is nobody in particular.
+  if (!deviceMayUi("answerFact")) {
+    return h(`div.q${def.key ? ".key" : ""}`, h("span.lbl", def.ask, def.why ? h("small", def.why) : null));
+  }
+  const buttons = def.options.map(([label, value]) => h("button", {
+    type: "button",
+    onclick: () => answer(root, outing, def, value, ctx),
+  }, label));
+
+  buttons.push(h("button", {
+    type: "button",
+    title: "Bleibt unbekannt",
+    onclick: () => { skipFact(outing.id, def.field); draw(root, outing, ctx, { keepScroll: true }); },
+  }, "Weiß nicht"));
+
+  return h(`div.q${def.key ? ".key" : ""}`,
+    h("span.lbl", def.ask, def.why ? h("small", def.why) : null),
+    h("div.opts", ...buttons));
+}
+
+/**
+ * Answering writes a `human` fact — the highest authority in the database, and the only way
+ * these fields ever get filled.
+ *
+ * Every answer is one tap, and every answer is takeable back in one tap, because a mistyped
+ * fact is indistinguishable from a verified one afterwards. "Weiß nicht" writes nothing at
+ * all: unknown is the correct value, not a value to record.
+ */
+async function answer(root, outing, def, value, ctx) {
+  try {
+    const res = await api.patchFacts(outing.id, { [def.field]: value });
+
+    if (res?.queued) {
+      toast(`„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`);
+      return;
+    }
+    if (Array.isArray(res?.updated) && !res.updated.includes(def.field)) {
+      toast(`Der Server hat „${def.label}“ nicht übernommen.`);
+      return;
+    }
+
+    forgetDetail(outing);
+    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    draw(root, fresh, ctx, { keepScroll: true });
+
+    toast(`„${def.label}“ erfasst · im Haushalt.`, {
+      label: "Zurück",
+      run: () => undoAnswer(root, fresh, def, ctx),
+    });
+  } catch (err) {
+    toast(err.unsupported
+      ? "Dieser Server kann Antworten noch nicht speichern."
+      : failText(err));
+  }
+}
+
+async function undoAnswer(root, outing, def, ctx) {
+  try {
+    await api.patchFacts(outing.id, { [def.field]: null });
+    forgetDetail(outing);
+    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;
+    draw(root, fresh, ctx, { keepScroll: true });
+    toast(stillSet
+      ? `„${def.label}“ konnte nicht zurückgenommen werden — der Wert steht noch.`
+      : `„${def.label}“ ist wieder offen.`);
+  } catch (err) {
+    toast(failText(err, "Zurücknehmen ging nicht"));
+  }
+}
+
+// ── sections ──────────────────────────────────────────────────────────────────────
+
+function nearbySection(outing) {
+  const rows = nearbyFeatures(outing);
+  if (!rows.length) return null;
+  return section("In der Nähe", null,
+    // No slice here any more: `nearbyFeatures` caps the list itself and says out loud what
+    // it left off, so this used to truncate a truncated list and print nothing about it.
+    h("div.wrap", ...rows.map((row) => {
+      const far = featureDistance(row);
+      // The trailing "N weitere Punkte" is a count of what did not fit, not a place you can
+      // walk to, so `.rest` dims the whole chip to read as the end of the list. The colour
+      // lives in app.css because `.chipline span` outranks anything set on the chip here.
+      return h(`span.chipline${row.rest ? ".rest" : ""}`,
+        h("span", { style: "font-size:var(--fs-sm)" }, row.label),
+        far ? h("span", far) : null);
+    })));
+}
+
+function visitsSection(outing) {
+  const log = outing.visitLog || [];
+  return section("Unsere Besuche", log.length ? `${log.length}×` : null,
+    log.length
+      ? h("div.stack-v", { style: "gap:var(--sp-7)" }, ...log.map((v) => {
+        let ages = null;
+        try { ages = v.kids_ages ? JSON.parse(v.kids_ages) : null; } catch { ages = null; }
+        const meta = [
+          Array.isArray(ages) && ages.length ? `Kinder ${ages.join(" · ")}` : null,
+          v.weather,
+        ].filter(Boolean).join(" · ");
+        return h("div.visit",
+          h("div.spread",
+            h("span.mono.muted", humanDate(v.visited_on)),
+            v.rating ? h("span.stars", stars(v.rating)) : h("span.mono.dim", "ohne Note")),
+          v.note ? h("p", v.note) : null,
+          meta ? h("div.kicker", { style: "margin-top:6px" }, meta) : null,
+          markLine(v));
+      }))
+      : h("div.panel.dashed", { style: "border-radius:12px" },
+        h("p.note", { style: "margin:0" },
+          "Noch nie. Wenn ihr hinfahrt, ist eure Bewertung die erste Information, die dieser Ort überhaupt hat.")));
+}
+
+function sourcesSection(outing) {
+  const sources = outing.sources || [];
+  if (!sources.length) {
+    return section("Belege", "0",
+      h("p.note", { style: "margin:0" },
+        "Kein einziger Beleg. Der Ort kommt aus offenen Geodaten — im Netz haben wir nichts über ihn gefunden."));
+  }
+  return section("Belege", String(sources.length),
+    h("div.stack-v", { style: "gap:var(--sp-4)" }, ...sources.slice(0, 8).map((src) => {
+      const label = src.title || src.attribution || src.source_kind;
+      const licence = [src.licence, src.attribution && src.title ? src.attribution : null].filter(Boolean).join(" · ");
+      return h("div.note", { style: "margin:0" },
+        src.url
+          ? h("a", { href: src.url, target: "_blank", rel: "noopener noreferrer" }, label)
+          : label,
+        licence ? ` · ${licence}` : "");
+    })));
+}
+
+// ── footer actions ────────────────────────────────────────────────────────────────
+
+function footer(root, outing, ctx) {
+  const star = h("button.fav", { type: "button", "aria-label": "Favorit", title: "Favorit" }, "☆");
+
+  favourites().then((existing) => {
+    if (existing && mirroredItems(existing.id).includes(outing.id)) {
+      star.classList.add("on");
+      star.textContent = "★";
+    }
+    star.addEventListener("click", async () => {
+      const on = star.classList.contains("on");
+      star.disabled = true;
+      try {
+        const fav = await favourites({ create: true });
+        if (on) await api.removeFromCollection(fav.id, outing.id);
+        else await api.addToCollection(fav.id, outing.id);
+        rememberMembership(fav.id, outing.id, !on);
+        cache.collections = null;
+        star.classList.toggle("on", !on);
+        star.textContent = on ? "☆" : "★";
+        toast(on ? "Kein Favorit mehr." : "Als Favorit gespeichert · im Haushalt.");
+      } catch (err) {
+        toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+      } finally {
+        star.disabled = false;
+      }
+    });
+  }).catch(() => {
+    star.disabled = true;
+    star.title = "Favoriten brauchen eine Verbindung";
+  });
+
+  return h("div.foot",
+    h("button.btn.primary", { type: "button", onclick: () => ratingSheet(root, outing, ctx) }, "Wir waren da"),
+    star,
+    h("button.btn", { type: "button", onclick: () => listPickerSheet(outing) }, "In Liste"));
+}
+
+// ── "Wir waren da" ────────────────────────────────────────────────────────────────
+
+/**
+ * Rating is the opposite of discarding: as cheap as it can be made.
+ *
+ * It is the most valuable data in the system and the only thing that makes the app smarter
+ * over time, so it is two taps, the children's ages come pre-filled from the household, and
+ * it saves without a signal.
+ */
+function ratingSheet(root, outing, ctx) {
+  openSheet("Wie war's?", (close) => {
+    let rating = 0;
+    /**
+     * Who was along, pre-filled but editable.
+     *
+     * This used to render `setup.present` as dead text. The two are not the same fact:
+     * `setup.present` is "who is coming today", the filter that decides which cards appear,
+     * and this is "who was actually there", a permanent line in the only table in the system
+     * that cannot be re-derived. Ben goes to a friend's, Oma takes Carla for the afternoon,
+     * and the trip happens anyway — with the old sheet the only way to record that was to go
+     * back to Einstellen and change the deck, which is the wrong lever and loses the deck.
+     *
+     * So the selection is local to this sheet and never writes back to `setup`.
+     */
+    const allKids = household().filter((p) => !p.adult);
+    const present = new Set(allKids.filter((k) => setup.present.includes(k.id)).map((k) => k.id));
+    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age);
+
+    const whoRow = h("div.wrap");
+    // Empty is a real answer — adults scouting a place is a visit worth recording — so it is
+    // stated rather than left looking like nothing has been chosen yet.
+    const whoNote = h("p.note", { style: "margin:0" });
+    const drawWho = () => {
+      clear(whoRow).append(...allKids.map((k) => h("button.chip", {
+        type: "button",
+        "aria-pressed": present.has(k.id) ? "true" : "false",
+        onclick: () => {
+          if (present.has(k.id)) present.delete(k.id);
+          else present.add(k.id);
+          drawWho();
+        },
+      }, `${k.name}, ${k.age}`)));
+      whoNote.textContent = present.size ? "" : "Ohne Kinder — wird so eingetragen.";
+      whoNote.hidden = present.size > 0;
+    };
+    drawWho();
+
+    const dots = h("div.rating", ...[1, 2, 3, 4, 5].map((n) => h("button", {
+      type: "button",
+      "aria-label": `${n} von 5`,
+      onclick: (e) => {
+        rating = n;
+        for (const b of dots.children) b.classList.remove("on");
+        for (const b of dots.children) if (Number(b.textContent) <= n) b.classList.add("on");
+        e.currentTarget.blur();
+      },
+    }, String(n))));
+
+    const weather = h("input", { type: "text", placeholder: "Wetter (optional) — z. B. 11°, trocken", "aria-label": "Wetter" });
+    const note = h("textarea", { placeholder: "Notiz für später — was ihr wissen wollt, wenn ihr das in zwei Jahren wieder lest", "aria-label": "Notiz" });
+
+    const saveBtn = h("button.btn.primary", {
+      type: "button",
+      onclick: async () => {
+        saveBtn.disabled = true;
+        try {
+          const res = await api.addVisit({
+            outingId: outing.id,
+            rating: rating || null,
+            kidsAges: kidsAges(),
+            weather: weather.value.trim() || null,
+            note: note.value.trim() || null,
+          });
+          close();
+          toast(res?.queued
+            ? "Besuch eingetragen. Kein Empfang — wird übertragen, sobald ihr wieder Netz habt."
+            : "Besuch eingetragen. Eure Bewertung ist ab jetzt der beste Beleg, den dieser Ort hat.");
+          invalidateCorpus();
+          reload(root, outing, ctx);
+        } catch (err) {
+          saveBtn.disabled = false;
+          toast(failText(err));
+        }
+      },
+    }, "Eintragen");
+
+    return [
+      h("p.note", { style: "margin:0" }, `${outing.name} · heute`),
+      dots,
+      section("Wer war dabei?", "vorbelegt · antippen, wenn es anders war", whoRow, whoNote),
+      weather,
+      note,
+      saveBtn,
+      h("p.kicker", { style: "margin:0;text-align:center;letter-spacing:.06em" }, "Geht auch ohne Netz — wird später übertragen"),
+    ];
+  });
+}
+
+// ── "Für immer ausblenden" ────────────────────────────────────────────────────────
+
+/**
+ * The permanent discard: two gestures and a reason, on purpose (ADR 0004, §7a of the brief).
+ *
+ * A flick of the thumb must never erase one of the six hundred spots the whole system
+ * exists to find, so the fast path is a snooze and this one is deliberately slow, says out
+ * loud that it applies to both phones, and distinguishes the reasons that can reopen from
+ * the ones that never will.
+ */
+function discardSheet(root, outing, ctx) {
+  openSheet("Für immer ausblenden", (close) => {
+    let reason = null;
+    const confirm = h("button.btn", { type: "button", disabled: true }, "Grund wählen");
+    const hint = h("p.note", { style: "margin:0" }, "");
+
+    const chips = DISCARD_REASONS.map(([key, label]) => h("button.chip", {
+      type: "button",
+      "aria-pressed": "false",
+      onclick: (e) => {
+        reason = key;
+        for (const c of chips) c.setAttribute("aria-pressed", "false");
+        e.currentTarget.setAttribute("aria-pressed", "true");
+        confirm.disabled = false;
+        confirm.textContent = "Endgültig ausblenden";
+        confirm.classList.add("danger");
+        hint.textContent = HARD_REASONS.has(key)
+          ? "Dieser Grund gilt endgültig — der Ort kommt auch dann nicht zurück, wenn eine Quelle ihn neu meldet."
+          : "Dieser Grund ist weich — taucht der Ort mit neuen Belegen wieder auf, darf er zurückkommen.";
+      },
+    }, label));
+
+    confirm.addEventListener("click", async () => {
+      if (!reason) return;
+      confirm.disabled = true;
+      try {
+        await api.discard(outing.id, reason);
+        rememberDiscard({ id: outing.id, slug: outing.slug, name: outing.name, reason, at: Date.now() });
+        invalidateCorpus();
+        forgetDetail(outing);
+        close();
+        toast(`„${outing.name}“ ausgeblendet. Steht in „Listen“ unter „Für immer ausgeblendet“.`);
+        ctx.back();
+      } catch (err) {
+        confirm.disabled = false;
+        toast(failText(err));
+      }
+    });
+
+    return [
+      h("p.note", { style: "margin:0" },
+        "Das ist kein „nicht heute“. Der Ort verschwindet aus Stapel, Karte und Suche. "
+        + "Ein Grund gehört dazu, damit ihr in drei Jahren noch wisst, warum."),
+      h("div.wrap", ...chips),
+      hint,
+      h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-7)" },
+        h("button.btn", { type: "button", onclick: close }, "Abbrechen"),
+        confirm),
+    ];
+  });
+}
