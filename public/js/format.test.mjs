@@ -218,3 +218,12 @@ test("the deck's flat card shape carries its credit through pictures()", () => {
   });
   assert.equal(creditText(shot.credit), "© Ana · CC BY 4.0 · Wikimedia Commons");
 });
+
+test("an organiser's stand-in picture is not labelled as a photo BY the organiser", () => {
+  const [shot] = pictures(
+    { images: [{ url: "https://example.invalid/a.jpg", tier: "commons", subject: "host" }] },
+    1080,
+  );
+  assert.equal(shot.kind, "Foto aus der Gegend");
+  assert.equal(shot.borrowed, true);
+});

@@ -857,7 +857,8 @@ export function thumb(url, width = 900, local = null) {
  */
 const SUBJECT_KIND = {
   outing: "Foto vom Ort",
-  host: "Foto vom Veranstalter",
+  // The organiser stand-in is a Commons picture of their town (`photos-hosts`), not their own.
+  host: "Foto aus der Gegend",
 };
 
 /**
