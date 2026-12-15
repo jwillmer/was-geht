@@ -89,6 +89,7 @@ export function openSettings({ refresh, focus = null } = {}) {
 
       guest ? null : photoLinks(),
       accountSection(),
+      sourceSection(),
       footerLine(),
     ];
   }, { wide: true });
@@ -578,6 +579,15 @@ function householdLine() {
   const rest = roster.length - shown.length;
   return shown.join(", ") + (rest ? ` +${rest} weitere` : "");
 }
+
+/** The app is open source, and this is where somebody using it finds that out. */
+const sourceSection = () =>
+  section("Über die App", null,
+    h("a.linkrow", {
+      href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
+    },
+    h("span.nm", h("b", "Quellcode auf GitHub"), h("span", "Open Source. Fehler melden oder für die eigene Region anpassen.")),
+    h("span.mono.dim", "↗")));
 
 /**
  * The footer: what this app is, how much of the region it holds, and how old that is.
