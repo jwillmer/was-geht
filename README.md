@@ -5,6 +5,10 @@ at the foot of the Schwäbische Alb.
 
 **Use it: <https://wohin.jwillmer.de>** (in German, free, no account needed).
 
+[![Three phone screens of the app: a suggested waterfall 16 minutes away, the list of today's events, and a map of all places around Reutlingen](docs/media/screenshots.png)](https://wohin.jwillmer.de)
+
+<sub>A suggestion, the events of the day, the map. Photos: [Gönninger Wasserfall](https://commons.wikimedia.org/wiki/File:G%C3%B6nningen_Wasserfall_(1).jpg) © Windharp, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); Jagdschloss Pfullingen © Vux, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Map © OpenStreetMap contributors, Protomaps.</sub>
+
 Every family already knows the four places everyone goes. There are several hundred more within
 range — forest playgrounds, unmarked ruins, caves, gorges, old quarries, themed trails — that
 nothing promotes and no tourism site lists. This project finds those.
