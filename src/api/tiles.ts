@@ -189,7 +189,10 @@ async function send(
   try {
     await pipeline(handle.createReadStream({ start, end, autoClose: false }), res);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") {
+    // A client that is already gone shows up as either code, depending on whether it left
+    // before or during the copy (`ERR_STREAM_UNABLE_TO_PIPE` was seen in production).
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ERR_STREAM_PREMATURE_CLOSE" && !(code === "ERR_STREAM_UNABLE_TO_PIPE" && res.destroyed)) {
       console.error(`tiles: reading ${file} failed`, err);
     }
   }
