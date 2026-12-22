@@ -23,16 +23,16 @@
     "cache:prune": "node --disable-warning=ExperimentalWarning src/db/cache.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "playwright": "^1.62.1",
-    "typescript": "^5.7.0"
+    "@types/node": "^24.19.5",
+    "playwright": "^1.66.1",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@protomaps/basemaps": "^5.7.2",
-    "maplibre-gl": "^6.21.0",
+    "maplibre-gl": "^6.23.0",
     "pmtiles": "^4.5.0",
-    "sharp": "^0.35.4",
-    "zod": "^4.5.4"
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   }
 }
