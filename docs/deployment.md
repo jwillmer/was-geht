@@ -425,6 +425,19 @@ WASGEHT_ADMIN_EMAILS=you@example.com   # comma-separated; the owner row always c
 The admins are the accounts named there; the family's other phones never get it. Without the
 VAPID keys, without a subscribed admin phone, or when the push service refuses, the same text
 is logged as a warning (`attention (…): Wohin: …`), and a failed push never fails the night.
+To get the same notices in a chat, set a webhook. It receives each notice as a JSON POST
+`{"message": "<text>"}`, besides the push, and with it a night without a subscribed phone is no
+warning:
+
+```
+WASGEHT_ATTENTION_WEBHOOK=http://homeassistant.local:8123/api/webhook/<id>   # default unset
+```
+
+Home Assistant, for example, forwards it to Telegram with an automation whose trigger is
+`webhook` (`local_only: true`) and whose action is `notify.send_message` with
+`{{ trigger.json.message }}`. The URL is never logged; a failed POST is a warning with its HTTP
+status. The photo-review notice goes there too.
+
 The per-town results behind the "nichts mehr" rule are in the `events-refresh` row's stats
 (`towns`: town, events, `ok` / `cached` / `failed` / `refused`) and in the `harvest-events`
 row's `byTown`.

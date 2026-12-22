@@ -12,7 +12,7 @@ import { subscribe } from "../push/subscriptions.ts";
 import { finishRun, startRun } from "./run.ts";
 import type { RefreshSummary } from "./events-refresh.ts";
 import { eventsRefreshScheduler } from "./events-schedule.ts";
-import { attentionText, notifyAdmins } from "./attention.ts";
+import { attentionText, attentionWebhookFromEnv, notifyAdmins } from "./attention.ts";
 import type { TownResult } from "./stages/harvest-events.ts";
 import { createHouseholdOfOne } from "../core/household.ts";
 
@@ -215,4 +215,47 @@ test("a push service that refuses is a warning, never a throw", async () => {
   await notifyAdmins(db, "Wohin: X", { vapid: VAPID, adminEmails: [], warn: (l) => warnings.push(l), fetchImpl });
   assert.equal(warnings.length, 1);
   assert.match(warnings[0]!, /push reached no phone, 1 failed.*Wohin: X/);
+});
+
+test("the webhook gets the notice as JSON, and with it no phone is no warning", async () => {
+  const db = freshDb();
+  const calls: Array<{ url: string; body: string }> = [];
+  const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(url), body: String(init?.body) });
+    return new Response(null, { status: 200 });
+  }) as typeof fetch;
+  const warnings: string[] = [];
+  await notifyAdmins(db, "Wohin: X", {
+    vapid: VAPID, adminEmails: [], warn: (l) => warnings.push(l), fetchImpl,
+    webhook: "http://ha.example.invalid/api/webhook/abc",
+  });
+  assert.deepEqual(calls, [{ url: "http://ha.example.invalid/api/webhook/abc", body: '{"message":"Wohin: X"}' }]);
+  assert.equal(warnings.length, 0);
+  await notifyAdmins(db, "Wohin: Y", { vapid: null, adminEmails: [], warn: (l) => warnings.push(l), fetchImpl, webhook: "http://ha.example.invalid/x" });
+  assert.equal(warnings.length, 0, "push off is fine while the webhook took it");
+});
+
+test("a webhook that fails is a warning without the URL, and push still goes", async () => {
+  const db = freshDb();
+  phone(db, HOUSEHOLD_USER_ID, "https://push.example.invalid/owner");
+  const hit: string[] = [];
+  const fetchImpl = (async (url: string | URL) => {
+    hit.push(String(url));
+    return new Response(null, { status: String(url).includes("secret-id") ? 500 : 201 });
+  }) as typeof fetch;
+  const warnings: string[] = [];
+  await notifyAdmins(db, "Wohin: X", {
+    vapid: VAPID, adminEmails: [], warn: (l) => warnings.push(l), fetchImpl,
+    webhook: "http://ha.example.invalid/api/webhook/secret-id",
+  });
+  assert.deepEqual(warnings, ["attention (webhook answered HTTP 500): Wohin: X"]);
+  assert.ok(hit.includes("https://push.example.invalid/owner"), "the phone still got it");
+});
+
+test("the webhook setting takes http(s) URLs and reports anything else by length only", () => {
+  assert.deepEqual(attentionWebhookFromEnv({}), { url: null, error: null });
+  assert.equal(attentionWebhookFromEnv({ WASGEHT_ATTENTION_WEBHOOK: " https://x.invalid/h " }).url, "https://x.invalid/h");
+  const bad = attentionWebhookFromEnv({ WASGEHT_ATTENTION_WEBHOOK: "ftp://secret" });
+  assert.equal(bad.url, null);
+  assert.ok(!bad.error!.includes("secret") && bad.error!.includes("12 characters"));
 });

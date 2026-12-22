@@ -107,6 +107,53 @@ export function adminEmailsFromEnv(env: Record<string, string | undefined> = pro
 }
 
 /**
+ * `WASGEHT_ATTENTION_WEBHOOK`: a URL that also gets each notice, as `{"message": "<text>"}`.
+ *
+ * For a chat the admins already read — a Home Assistant webhook that forwards to Telegram, ntfy,
+ * a Matrix bridge — so a notice reaches somebody even with no phone subscribed to push. The URL
+ * usually carries its own secret (a webhook id), so it is never logged: a bad value is reported
+ * with its length only, and the webhook stays off.
+ */
+export function attentionWebhookFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): { url: string | null; error: string | null } {
+  const raw = (env["WASGEHT_ATTENTION_WEBHOOK"] ?? "").trim();
+  if (raw === "") return { url: null, error: null };
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "http:" || u.protocol === "https:") return { url: raw, error: null };
+  } catch {
+    // Falls through to the same error as a URL with the wrong scheme.
+  }
+  return { url: null, error: `WASGEHT_ATTENTION_WEBHOOK is not an http(s) URL (${raw.length} characters); no webhook` };
+}
+
+/** POST the notice to the webhook. Never throws; the log names the status, never the URL. */
+async function postWebhook(
+  url: string,
+  text: string,
+  fetchImpl: typeof fetch,
+  warn: (line: string) => void,
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      console.log("attention: sent to the webhook");
+      return true;
+    }
+    warn(`attention (webhook answered HTTP ${res.status}): ${text}`);
+  } catch (err) {
+    warn(`attention (webhook failed: ${(err as Error).name}): ${text}`);
+  }
+  return false;
+}
+
+/**
  * Send the notice to the admins' phones, or log it when that is not possible.
  *
  * Never throws: a push service that is down must not turn a finished night into a crash. The
@@ -123,11 +170,16 @@ export async function notifyAdmins(
     /** Where a tap on the notice opens; the app's start page by default. */
     path?: string;
     title?: string;
+    /** `WASGEHT_ATTENTION_WEBHOOK`: also sent there, whatever push does. */
+    webhook?: string | null;
   },
 ): Promise<void> {
   const warn = opts.warn ?? ((line: string) => console.warn(line));
+  const hooked = opts.webhook
+    ? await postWebhook(opts.webhook, text, opts.fetchImpl ?? fetch, warn)
+    : false;
   if (!opts.vapid) {
-    warn(`attention (push not configured): ${text}`);
+    if (!hooked) warn(`attention (push not configured): ${text}`);
     return;
   }
   try {
@@ -140,6 +192,7 @@ export async function notifyAdmins(
       .all(...opts.adminEmails) as Array<{ id: number }>;
     const phones = admins.flatMap((a) => listSubscriptions(db, a.id));
     if (phones.length === 0) {
+      if (hooked) return;
       warn(`attention (no admin phone subscribed, set WASGEHT_ADMIN_EMAILS): ${text}`);
       return;
     }

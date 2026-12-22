@@ -65,7 +65,7 @@ import {
 import { startScheduler, todaysNotifications } from "../push/schedule.ts";
 import { refreshSettingsFromEnv, startEventsRefresh } from "../pipeline/events-schedule.ts";
 import { backupSettingsFromEnv } from "../pipeline/backup.ts";
-import { adminEmailsFromEnv, notifyAdmins } from "../pipeline/attention.ts";
+import { adminEmailsFromEnv, attentionWebhookFromEnv, notifyAdmins } from "../pipeline/attention.ts";
 import { fanOut } from "../push/send.ts";
 import { GuestImportError, importGuest } from "../core/guest-import.ts";
 import {
@@ -274,6 +274,9 @@ function assistKeyCaller(req: IncomingMessage, path: string): AssistKeyViewer | 
  * says `photoUploads: false`, and the app shows no photo button and no "Meine Fotos". Photos
  * already approved stay on their cards.
  */
+/** Where the admins' notices also go, besides push (`WASGEHT_ATTENTION_WEBHOOK`). */
+const ATTENTION_WEBHOOK = attentionWebhookFromEnv();
+
 const PHOTO_UPLOADS = (process.env["WASGEHT_PHOTO_UPLOADS"] ?? "").trim().toLowerCase() === "on";
 
 /**
@@ -1778,6 +1781,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
               adminEmails: OWNER_EMAILS,
               path: "/#/fotos-pruefen",
               title: "Neues Foto",
+              webhook: ATTENTION_WEBHOOK.url,
             });
           }
           return;
@@ -2724,6 +2728,9 @@ server.listen(PORT, HOST, () => {
     }
   }
 
+  if (ATTENTION_WEBHOOK.error) console.error(`attention: ${ATTENTION_WEBHOOK.error}`);
+  else if (ATTENTION_WEBHOOK.url) console.log("attention: notices also go to WASGEHT_ATTENTION_WEBHOOK");
+
   // The nightly event refresh. Before the push block, which returns early without VAPID keys.
   const refresh = refreshSettingsFromEnv();
   if (refresh.error) console.error(`events refresh: ${refresh.error}`);
@@ -2732,7 +2739,7 @@ server.listen(PORT, HOST, () => {
   // The night's notice goes to the admins' phones; without VAPID keys it is a log warning.
   const adminEmails = adminEmailsFromEnv();
   startEventsRefresh(db, refresh.settings, backup.settings, (text) =>
-    notifyAdmins(db, text, { vapid, adminEmails }),
+    notifyAdmins(db, text, { vapid, adminEmails, webhook: ATTENTION_WEBHOOK.url }),
   );
   console.log(
     refresh.settings.enabled
