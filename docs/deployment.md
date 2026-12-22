@@ -594,7 +594,9 @@ characters, or with no letter or digit in it, answers 400 with a sentence saying
 place's tags — their labels, their keys, and everyday words for them (`Zoo`, `Tierpark` and
 `Streichelzoo` find `tiere`; `baden` and `schwimmen` find `wasser`; `Grillplatz` finds `feuer`
 and the barbecue feature; `Spielplatz`, `Burg`, `Ruine`, `Höhle`, `Aussichtsturm`, `Rutsche`
-likewise) — then the summary, each group by drive time. The answer's `search` says which ran:
+likewise) — then the summary, each group by drive time. A query of several words also finds a place
+where every word matches on its own (`Höhle klettern`, `Spielplatz Reutlingen`), with filler
+words like `wo`, `die` or `Kinder` dropped; those places come after the whole-phrase matches. The answer's `search` says which ran:
 `semantic`, `text` when a tag or summary matched, or `name` when only names did.
 
 ```bash

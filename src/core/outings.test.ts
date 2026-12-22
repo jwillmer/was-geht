@@ -18,6 +18,7 @@ import {
   listOutings,
   removeFromCollection,
   snooze,
+  queryWords,
   textSearchMode,
 } from "./outings.ts";
 import { normalizeName } from "../lib/geo.ts";
@@ -483,6 +484,28 @@ test("the summary match ignores case, and a wildcard in the words is just a char
   place(db, "Anderes", { summary: "Nichts dergleichen" });
   assert.deepEqual(found(db, { q: "höhle" }), ["Mühle"]);
   assert.deepEqual(found(db, { q: "%" }), [], "a percent sign is not 'everything'");
+});
+
+test("a wish of several words matches a place that has every meaningful word somewhere", () => {
+  const db = freshDb();
+  place(db, "Nebelhöhle", { tags: ["hoehle", "klettern"], drive: 20 });
+  place(db, "Bärenhöhle", { tags: ["hoehle"], drive: 10 });
+  place(db, "Kletterwald", { tags: ["klettern"], drive: 5 });
+  place(db, "Waldspielplatz Reutlingen", { municipality: "Reutlingen", tags: ["spielplatz"], drive: 15 });
+  place(db, "Spielplatz Tübingen", { municipality: "Tübingen", tags: ["spielplatz"], drive: 15 });
+
+  assert.deepEqual(found(db, { q: "Höhle klettern" }), ["Nebelhöhle"]);
+  assert.deepEqual(found(db, { q: "Höhle, wo die Kinder klettern können" }), ["Nebelhöhle"], "filler words are dropped");
+  assert.equal(countOutings(db, HOUSEHOLD_USER_ID, { q: "Höhle klettern" }), 1, "the count agrees");
+  assert.deepEqual(found(db, { q: "Spielplatz Reutlingen" }), ["Waldspielplatz Reutlingen"]);
+  assert.deepEqual(found(db, { q: "Höhle Atlantis" }), [], "a word nothing matches still narrows to nothing");
+  assert.equal(textSearchMode(db, HOUSEHOLD_USER_ID, { q: "Höhle klettern" }), "text");
+});
+
+test("the words worth matching drop filler and very short words", () => {
+  assert.deepEqual(queryWords("Höhle, wo die Kinder klettern können"), ["höhle", "klettern"]);
+  assert.deepEqual(queryWords("Burg Hohenzollern"), ["burg", "hohenzollern"]);
+  assert.deepEqual(queryWords("zu"), []);
 });
 
 test("the search mode says 'name' only when nothing but names matched", () => {

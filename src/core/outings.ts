@@ -369,6 +369,46 @@ function tagIdsFor(db: Db, query: string): number[] {
 /** `%text%` for LIKE … ESCAPE '\', so a `%` or `_` typed by somebody is just a character. */
 const likeContaining = (text: string): string => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+/**
+ * One search term against a place: its name or municipality, one of its tags, or its summary.
+ * `name_norm` is normalised, so the term is too: "Höhle" has to find `…hoehle…`. A term that
+ * normalises to nothing (punctuation only) keeps its own text rather than matching all.
+ */
+function termMatch(db: Db, term: string): {
+  where: string; params: Array<string | number>;
+  nameSql: string; nameParams: string[]; tagSql: string; tagParams: Array<string | number>;
+} {
+  const nameLike = likeContaining(normalizeName(term) || term.toLowerCase());
+  const muniLike = likeContaining(term.toLowerCase());
+  const tags = inList("ot.tag_id", tagIdsFor(db, term));
+  const tagSql = `EXISTS (SELECT 1 FROM outing_tag ot WHERE ot.outing_id = o.id AND ${tags.sql})`;
+  const nameSql = `(o.name_norm LIKE ? ESCAPE '\\' OR o.municipality LIKE ? ESCAPE '\\')`;
+  // LIKE folds ASCII case only, so "höhle" would miss "Höhle": both spellings are tried.
+  return {
+    where: `(${nameSql} OR ${tagSql} OR o.summary LIKE ? ESCAPE '\\' OR o.summary LIKE ? ESCAPE '\\')`,
+    params: [nameLike, muniLike, ...tags.params, likeContaining(term), likeContaining(term.toLowerCase())],
+    nameSql, nameParams: [nameLike, muniLike], tagSql, tagParams: tags.params,
+  };
+}
+
+/**
+ * Words that say nothing about a place, dropped before the word-by-word match: a wish like
+ * "Höhle, wo die Kinder klettern können" has to come down to "Höhle" and "klettern".
+ */
+const FILLER_WORDS = new Set([
+  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer",
+  "und", "oder", "mit", "ohne", "für", "fuer", "von", "vom", "zum", "zur", "bei", "beim",
+  "im", "in", "am", "an", "auf", "aus", "nach", "um", "zu", "wo", "was", "wie", "wir", "man",
+  "es", "ist", "sind", "kann", "können", "koennen", "gibt", "gehen", "wollen", "mal", "auch",
+  "kinder", "kind", "kids", "familie", "heute", "etwas", "irgendwo", "schön", "schoen", "toll",
+]);
+
+/** The words of a query worth matching one by one: no filler, nothing shorter than three letters. */
+export function queryWords(q: string): string[] {
+  return [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}-]+/u)
+    .filter((w) => w.length >= 3 && !FILLER_WORDS.has(w)))];
+}
+
 /** Built once, used by both the page query and the count, so the two can never disagree. */
 function buildWhere(
   db: Db,
@@ -441,24 +481,18 @@ function buildWhere(
   );
   let rank: { sql: string; params: Array<string | number> } | null = null;
   if (filter.q) {
-    // `name_norm` is normalised, so the query is too: "Höhle" has to find `…hoehle…`. A query
-    // that normalises to nothing (punctuation only) keeps its own text rather than matching all.
-    const nameLike = likeContaining(normalizeName(filter.q) || filter.q.toLowerCase());
-    const muniLike = likeContaining(filter.q.toLowerCase());
-    const tags = inList("ot.tag_id", tagIdsFor(db, filter.q));
-    const tagSql = `EXISTS (SELECT 1 FROM outing_tag ot WHERE ot.outing_id = o.id AND ${tags.sql})`;
-    // LIKE folds ASCII case only, so "höhle" would miss "Höhle": both spellings are tried.
-    const summaryRaw = likeContaining(filter.q);
-    const summaryLower = likeContaining(filter.q.toLowerCase());
-    const nameSql = `(o.name_norm LIKE ? ESCAPE '\\' OR o.municipality LIKE ? ESCAPE '\\')`;
-    where.push(
-      `(${nameSql} OR ${tagSql}
-        OR o.summary LIKE ? ESCAPE '\\' OR o.summary LIKE ? ESCAPE '\\')`,
-    );
-    params.push(nameLike, muniLike, ...tags.params, summaryRaw, summaryLower);
+    const whole = termMatch(db, filter.q);
+    // A wish of several words ("Höhle klettern") rarely appears as one phrase anywhere, so a
+    // place also matches when EVERY meaningful word matches it on its own. Whole-phrase
+    // matches keep their rank; places found only word by word come after them.
+    const words = queryWords(filter.q);
+    const each = words.length > 1 ? words.map((w) => termMatch(db, w)) : [];
+    const eachSql = each.length ? ` OR (${each.map((t) => t.where).join(" AND ")})` : "";
+    where.push(`(${whole.where}${eachSql})`);
+    params.push(...whole.params, ...each.flatMap((t) => t.params));
     rank = {
-      sql: `CASE WHEN ${nameSql} THEN 0 WHEN ${tagSql} THEN 1 ELSE 2 END`,
-      params: [nameLike, muniLike, ...tags.params],
+      sql: `CASE WHEN ${whole.nameSql} THEN 0 WHEN ${whole.tagSql} THEN 1 ELSE 2 END`,
+      params: [...whole.nameParams, ...whole.tagParams],
     };
   }
   if (filter.town !== undefined) {
