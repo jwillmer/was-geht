@@ -571,12 +571,13 @@ function householdLine() {
 const pageRow = (href, name, note) =>
   h("a.linkrow", { href }, h("span.nm", h("b", name), h("span", note)), h("span.mono.dim", "→"));
 
-/** What the app does with data, who runs it, and, last, that it is open source. */
+/** What the app does with data, who runs it, the offer to ask an assistant, and, last, that it is open source. */
 const aboutSection = () =>
   section("Über die App", null, h("div.stack-v", { style: "gap:var(--sp-6)" },
     pageRow("/datenschutz", "Datenschutz", "Was gespeichert wird und wo."),
     pageRow("/impressum", "Impressum", "Wer die App betreibt."),
     pageRow("/daten", "Offene Daten", "Woher die Orte und Termine kommen."),
+    pageRow("/ki.html", "Mit einem KI-Assistenten fragen", "Freiwillig. Die App geht genauso ohne."),
     h("a.linkrow", {
       href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
     },

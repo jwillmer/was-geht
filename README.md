@@ -24,6 +24,8 @@ nothing promotes and no tourism site lists. This project finds those.
   after signing in with Google. A paired tablet can show the same household without its own
   account. A guest's lists stay in their own browser.
 - **Publishes its data** as open data: JSON API, daily GeoJSON download, MCP server.
+- **Can be asked through an AI assistant**, for whoever wants that: `/ki.html` explains how, and
+  the app works the same without.
 
 ## Getting started
 

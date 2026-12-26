@@ -104,7 +104,7 @@
       <li><strong>Veranstalter und Kategorien</strong>, damit sich Filter bauen lassen.</li>
       <li><strong>Fotos</strong>, aber nur solche, deren Nutzungsrechte geprüft sind.</li>
     </ul>
-    <p>Fehlende Angaben bleiben leer. Wir schreiben nur auf, wofür es einen Beleg gibt, und raten nicht.</p>
+    <p>Fehlende Angaben bleiben leer. Wir schreiben nur auf, wofür es eine Quelle gibt, und raten nicht.</p>
   </section>
 
   <section>
@@ -121,9 +121,10 @@
     <ul>
       <li><strong>Schnittstelle (JSON):</strong> <code>/api/public/v1</code>, mit Suche nach Gebiet, Ort, Kategorie und Text. Die Beschreibung steht unter <code>/api/public/v1/openapi.json</code>.</li>
       <li><strong>Gesamtabzug (GeoJSON, gepackt):</strong> <code>/api/public/v1/dumps/places-latest.geojson.gz</code> für Orte und <code>/api/public/v1/dumps/events-latest.geojson.gz</code> für Termine. Er wird <strong>einmal täglich</strong> neu erzeugt; die letzten sieben Tage bleiben abrufbar, mit Prüfsumme unter <code>/api/public/v1/dumps</code>.</li>
-      <li><strong>MCP-Server</strong> für KI-Assistenten: <code>/mcp</code>, nur lesend, mit Werkzeugen zum Suchen von Orten und Terminen.</li>
     </ul>
-    <p>Alle Adressen gelten relativ zu dieser Website. Für große Abfragen bitte den Gesamtabzug nehmen statt der Schnittstelle.</p>
+    <p>Sie können auch einen KI-Assistenten wie ChatGPT oder Claude nach Ausflügen aus dieser App fragen. Er liest dabei nur die öffentliche Liste der Orte und Termine. <a href="/ki.html">So geht es</a></p>
+    <p>Für Entwickler: MCP-Server unter <code>https://wohin.jwillmer.de/mcp</code>, nur lesend, ohne Anmeldung.</p>
+    <p>Adressen, die mit einem Schrägstrich beginnen, gelten relativ zu dieser Website. Für große Abfragen bitte den Gesamtabzug nehmen statt der Schnittstelle.</p>
   </section>
 
   <section>

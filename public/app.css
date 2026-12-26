@@ -1057,6 +1057,12 @@ a { color: var(--accent); }
   font-size: var(--fs-xs); line-height: var(--lh-snug);
   color: var(--ink3); text-wrap: pretty;
 }
+/* A small action inside a sentence. */
+.linkbtn {
+  border: 0; background: none; padding: 6px 0; font: inherit; color: var(--ink3);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+
 /* A Termin that is off, moved or gone: said before anything else about it. */
 .evoff { font-size: var(--fs-sm); font-weight: 600; line-height: var(--lh-snug); color: var(--danger); }
 .evrow.off .when b, .evrow.off .what h3 { color: var(--ink3); }

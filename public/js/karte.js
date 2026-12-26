@@ -13,7 +13,7 @@
 import { creditLine, miniCard, outingRow } from "./cards.js";
 import { ago, HOME, isSnoozed, payoffLabel, pictures } from "./format.js";
 import { listOutings } from "./api.js";
-import { corpus } from "./state.js";
+import { corpus, isDevice } from "./state.js";
 import { clear, debounce, failBlock, fill, h, keepFocus, loadingBlock, s, stateBlock } from "./ui.js";
 
 /**
@@ -47,6 +47,36 @@ const SORTERS = {
   nie: (a, b) => (a.visits || 0) - (b.visits || 0) || (a.drive_minutes ?? 999) - (b.drive_minutes ?? 999),
   unbekannt: (a, b) => (a.endorsement || 0) - (b.endorsement || 0),
 };
+
+/** Set to "off" once somebody does not want the hint below; /ki.html sets the same key. */
+const AI_HINT_KEY = "wg.ai.hint.v1";
+
+const aiHintOff = () => {
+  try { return localStorage.getItem(AI_HINT_KEY) === "off"; } catch { return false; }
+};
+
+/**
+ * Whether a search that found nothing is worth the one line about an assistant: only when it was
+ * a sentence, three words or more. That is the question an assistant can take and this search
+ * cannot. Never on a paired tablet, which is nobody's own.
+ */
+export const offersAssistant = (query) =>
+  !isDevice() && !aiHintOff() && (query.match(/[\p{L}\p{N}]+/gu) ?? []).length >= 3;
+
+function assistantHint() {
+  const line = h("p.note", { style: "margin:0 var(--pad)" },
+    "Lieber in ganzen Sätzen fragen? Das geht mit einem KI-Assistenten wie ChatGPT oder Claude. ",
+    h("a", { href: "/ki.html" }, "So geht es"),
+    h("button.linkbtn", {
+      style: "display:block",
+      type: "button",
+      onclick: () => {
+        try { localStorage.setItem(AI_HINT_KEY, "off"); } catch { /* gone for now, then */ }
+        line.remove();
+      },
+    }, "Nicht mehr zeigen"));
+  return line;
+}
 
 /** Single words that find something, for a search that found nothing. */
 const SUGGESTIONS = ["Wasser", "Tiere", "Spielplatz"];
@@ -245,13 +275,15 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
       return;
     }
     if (!list.length) {
-      clear(body).append(!q
+      const asked = q && ranked.query === ui.query.trim();
+      fill(body, !q
         ? stateBlock("Hier gibt es noch keine Orte.")
-        : ranked.query === ui.query.trim()
+        : asked
           ? stateBlock("Dazu haben wir nichts gefunden.",
             "Versucht es mit einem Wort, zum Beispiel:",
             ...SUGGESTIONS.map((word) => h("button.chip", { type: "button", onclick: () => searchFor(word) }, word)))
-          : stateBlock("Wird gesucht …"));
+          : stateBlock("Wird gesucht …"),
+      asked && offersAssistant(q) ? assistantHint() : null);
       return;
     }
 
