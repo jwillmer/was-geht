@@ -682,26 +682,31 @@ export async function addVisit(visit) {
 export async function removeVisit({ id, clientRef, outingId }) {
   if (id) return durableWrite("DELETE", `/api/visits/${id}`, undefined, "Besuch gelöscht").catch(goneIsFine);
   // A replay under way may be sending it right now.
-  await flushing?.catch(() => {});
+  while (flushing) await flushing.catch(() => {});
   const parked = readOutbox().find((item) => item.body?.clientRef === clientRef);
   if (parked && !parked.unsure) {
     removeParked(parked.id);
     return { ok: true };
   }
-  // Sent, or perhaps sent: the same visit again answers with its number.
-  const body = parked?.body ?? { clientRef, outingId };
+  // Sent, or perhaps sent: the same visit again answers with its number. The wish is written down
+  // first, so a replay that starts meanwhile takes the visit back as well.
+  const undone = {
+    id: newClientRef(), method: "POST", path: "/api/visits", body: { clientRef, outingId }, at: Date.now(), ...parked,
+    label: "Besuch gelöscht", undone: true,
+  };
+  const others = () => readOutbox().filter((item) => item.id !== undone.id);
+  const waits = writeOutbox([...others(), undone]);
   try {
-    const { id: known } = await request("POST", "/api/visits", body, { timeout: WRITE_TIMEOUT });
+    const { id: known } = await request("POST", undone.path, undone.body, { timeout: WRITE_TIMEOUT });
     if (known) await deleteVisit(known);
   } catch (err) {
-    if (!(err instanceof ApiError) || !unreached(err)) throw err;
-    const undone = {
-      id: newClientRef(), method: "POST", path: "/api/visits", at: Date.now(), ...parked, body, label: "Besuch gelöscht", undone: true,
-    };
-    if (!writeOutbox([...readOutbox().filter((item) => item.id !== undone.id), undone])) throw err;
-    return { queued: true };
+    if (waits && err instanceof ApiError && unreached(err)) {
+      return readOutbox().some((item) => item.id === undone.id) ? { queued: true } : { ok: true };
+    }
+    writeOutbox(parked ? [...others(), parked] : others());
+    throw err;
   }
-  if (parked) removeParked(parked.id);
+  removeParked(undone.id);
   return { ok: true };
 }
 

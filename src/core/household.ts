@@ -124,7 +124,7 @@ export type JoinPreview = {
 const iso = (at: string): string => new Date(at).toISOString();
 
 /** A display name's first word: what other members see. Never the e-mail. */
-export const firstName = (displayName: string | null): string | null => displayName?.trim().split(/\s+/)[0] || null;
+const firstName = (displayName: string | null): string | null => displayName?.trim().split(/\s+/)[0] || null;
 
 /** The members of `householdId`, the owner first and then by joining date, with first names only. */
 export function members(db: Db, householdId: number): Member[] {

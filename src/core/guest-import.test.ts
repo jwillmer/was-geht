@@ -130,7 +130,8 @@ test("a store that grew after an import whose answer was lost brings what is new
   const grown = store({
     importId: `${old["importId"]}.2`,
     favourites: [...(old["favourites"] as number[]), 4],
-    lists: [{ id: -2, name: "Wald", items: [3, 4, 5] }, { id: -3, name: "See", items: [5] }],
+    // Given another name since.
+    lists: [{ id: -1, name: "Waldtage", items: [3, 4, 5] }, { id: -3, name: "See", items: [5] }],
     visits: [...(old["visits"] as object[]), { clientRef: "g-2", outingId: 2, visitedOn: "2026-10-10" }],
   });
   const r = importGuest(db, { userId: me, payload: grown, now: later(1) });
@@ -146,7 +147,7 @@ test("a store that grew after an import whose answer was lost brings what is new
   assert.deepEqual(lists.map((l) => ({ ...l })), [{ name: "Wald", places: 0 }, { name: "Wald (Jens)", places: 3 }, { name: "See", places: 1 }]);
 
   // Another browser's store is no continuation: its "See" is a list of its own.
-  importGuest(db, { userId: me, payload: store({ importId: "another", lists: [{ id: -2, name: "See", items: [1] }] }), now: later(2) });
+  importGuest(db, { userId: me, payload: store({ importId: "another", lists: [{ id: -3, name: "See", items: [1] }] }), now: later(2) });
   assert.equal(n(db, "collection WHERE household_id = ? AND name LIKE 'See%'", hh), 2);
 });
 

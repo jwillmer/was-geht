@@ -129,6 +129,7 @@ export async function loadViewer() {
       ? { kind: me.viewer.kind === "device" ? "device" : "user", deviceName: me.viewer.deviceName ?? null }
       : null;
     save(VIEWER_KEY, viewer);
+    sessionEnded = viewer === null && (wasPerson || sessionEnded);
     const guest = me?.public === true && !me?.viewer;
     // Said once, by the first `/auth/me` after a session ran out. Stored, not held: the switch
     // to guest that follows reloads the page, and the line belongs on the page after it.
@@ -173,7 +174,9 @@ export const isReloading = () => reloading;
 
 export const isDevice = () => viewer?.kind === "device";
 api.setDeviceSession(isDevice);
-api.setAccountSession(() => viewer?.kind === "user");
+/** This page was a person's until their session ran out: what they still type is that person's. */
+let sessionEnded = false;
+api.setAccountSession(() => viewer?.kind === "user" || (viewer === null && sessionEnded));
 export const deviceName = () => (isDevice() ? viewer.deviceName || "Tablet" : null);
 
 // ── the shared household ──────────────────────────────────────────────────────────
@@ -253,6 +256,8 @@ function wipeAccountMirrors({ keepWrites = false } = {}) {
 export function forgetAccount() {
   wipeAccountMirrors();
   save(VIEWER_KEY, null);
+  viewer = null;
+  sessionEnded = false;
 }
 
 /**

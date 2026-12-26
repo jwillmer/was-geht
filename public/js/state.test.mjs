@@ -199,3 +199,16 @@ for (const [who, householdId, kept] of [["the same household", 4, true], ["anoth
     assert.equal(store.has("wg.household.dropped.v1"), !kept);
   });
 }
+
+test("without guests, an entry typed after the session ran out is kept too; after signing out it is not", async (t) => {
+  const { load, store } = browser(t, HOME, () => ({ mode: "google", public: false, viewer: null, expired: true }));
+  const api = await import("./api.js");
+  const state = await load();
+  t.after(() => api.setAccountSession(() => false));
+  await state.loadViewer();
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: "Bitte anmelden." }), { status: 401 }));
+  assert.equal((await api.addVisit({ outingId: 3, note: "schön" })).signIn, true);
+  assert.equal(JSON.parse(store.get("wg.outbox.v1")).length, 1);
+  state.forgetAccount();
+  await assert.rejects(api.addVisit({ outingId: 3 }), { status: 401 });
+});

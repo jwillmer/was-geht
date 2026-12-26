@@ -363,6 +363,8 @@ async function drain() {
   const { sent, left, dropped } = await flushOutbox();
   if (!sent && !dropped.length) return;
   drawHeader(parseHash());
+  // The copy in hand was loaded without these entries, or put right by guesswork.
+  if (sent) cache.corpusDirty = true;
 
   const parts = [];
   if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} gespeichert`);

@@ -38,8 +38,8 @@ const RECENT_KEEP = 60;
 /** The longest note on a sorted-out place the import takes; src/core/guest-types.ts. */
 const IMPORT_NOTE_MAX = 200;
 
-/** The longest visit note an account takes; src/core/limits.ts. */
-const MAX_VISIT_NOTE = 5_000;
+/** The longest note or weather on a visit an account takes; src/core/limits.ts. */
+const MAX_VISIT_TEXT = 5_000;
 
 /** The arrays that make up a guest's state, in the import payload's order. */
 const ARRAYS = ["favourites", "lists", "visits", "snoozes", "discards", "people", "facts", "bookmarks", "recent"];
@@ -307,14 +307,17 @@ export function createGuestStore({
   /** Read, change, write back: the whole document, every time. */
   function change(fn) {
     const doc = read();
+    // The browsing history is not worth an import of its own.
+    const content = () => JSON.stringify({ ...doc, recent: null });
+    const before = doc.handedOver ? content() : null;
+    const result = fn(doc);
     // The server answers an id it knows with its old answer and writes nothing. What is added
     // once the store has been handed over therefore needs the next one: `<id>.2`, `<id>.3`.
-    if (doc.handedOver) {
+    if (before !== null && content() !== before) {
       const [, first, count] = /^(.*?)(?:\.(\d+))?$/.exec(doc.importId);
       doc.importId = `${first}.${Number(count ?? 1) + 1}`;
       delete doc.handedOver;
     }
-    const result = fn(doc);
     write(doc);
     return result;
   }
@@ -471,8 +474,10 @@ export function createGuestStore({
       const existing = doc.visits.find((v) => v.clientRef === clientRef);
       if (existing) return ok(200, { id: existing.id, duplicate: true });
     }
-    if (typeof body.note === "string" && body.note.length > MAX_VISIT_NOTE) {
-      return ok(400, { error: `Notiz: höchstens ${MAX_VISIT_NOTE} Zeichen.` });
+    for (const [what, text] of [["Notiz", body.note], ["Wetter", body.weather]]) {
+      if (typeof text === "string" && text.length > MAX_VISIT_TEXT) {
+        return ok(400, { error: `${what}: höchstens ${MAX_VISIT_TEXT} Zeichen.` });
+      }
     }
     const id = doc.seq.visit;
     doc.seq.visit -= 1;

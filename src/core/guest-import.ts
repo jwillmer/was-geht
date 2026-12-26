@@ -16,7 +16,7 @@ import {
   type GuestImportCounts,
   type ImportResult,
 } from "./guest-types.ts";
-import { createHouseholdOfOne, firstName, mergeInto, slugOf } from "./household.ts";
+import { createHouseholdOfOne, mergeInto, slugOf } from "./household.ts";
 import {
   LimitError,
   MAX_GUEST_IMPORTS,
@@ -38,7 +38,7 @@ import { PersonError, createPerson } from "./people.ts";
  *   second post gets the stored answer back and writes nothing.
  * - A store that grew after an import whose answer was lost comes again whole, as `<id>.2`. What
  *   is there already is not doubled: a visit by its `clientRef`, a person by name and role, a
- *   list by being the one the earlier import made (`earlierList`).
+ *   list by the browser's id for it (`list_ids` in the stored result).
  * - Everything or nothing, in ONE transaction. A store half imported would be posted again,
  *   and its second half would then fold into the first in ways nobody could predict.
  * - The browser is not trusted. A row naming an outing that is not published, or an event that
@@ -73,6 +73,9 @@ const isId = (v: unknown): v is number => typeof v === "number" && Number.isSafe
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const optText = (v: unknown): v is string | null | undefined => v === undefined || v === null || typeof v === "string";
+
+/** What `guest_import` keeps: the answer, and which list each of the browser's lists became. */
+type StoredResult = ImportResult & { list_ids?: Record<string, number> };
 
 /** Whether the visit route would take it. */
 function visitOk(v: Parameters<typeof checkVisit>[0]): boolean {
@@ -150,7 +153,10 @@ export function importGuest(
     const stored = db.prepare("SELECT result_json FROM guest_import WHERE import_id = ? AND user_id = ?").get(importId, userId) as
       | { result_json: string }
       | undefined;
-    if (stored !== undefined) return JSON.parse(stored.result_json) as ImportResult;
+    if (stored !== undefined) {
+      const { list_ids: _, ...result } = JSON.parse(stored.result_json) as StoredResult;
+      return result;
+    }
 
     // An account without a household gets one the way sign-in makes it (auth.ts).
     const user = db.prepare("SELECT display_name FROM app_user WHERE id = ?").get(userId) as { display_name: string | null } | undefined;
@@ -214,18 +220,17 @@ export function importGuest(
       fill(fav, rows.favourites, "favourites");
     }
 
-    // The list an earlier import of this same store made, also under the name `mergeInto` gave it.
+    // Which list each of the browser's lists became when this same store came before. By the
+    // browser's id, so a list renamed since, on either side, is still that list.
+    const listIds: Record<string, number> = {};
     const first = importId.replace(/\.\d+$/, "");
-    const joiner = firstName(user.display_name);
-    const earlierStmt = db.prepare(
-      `SELECT c.id FROM collection c
-         JOIN guest_import g ON g.user_id = c.user_id AND g.at = c.created_at
-        WHERE c.household_id = $target AND c.user_id = $user AND c.kind = 'list' AND c.name IN ($name, $renamed)
-          AND (g.import_id = $first OR substr(g.import_id, 1, length($first) + 1) = $first || '.')
-        ORDER BY c.id LIMIT 1`,
-    );
-    const earlierList = (name: string): number | null =>
-      (earlierStmt.get({ target, user: userId, name, renamed: `${name} (${joiner})`, first }) as { id: number } | undefined)?.id ?? null;
+    const before = db.prepare(
+      `SELECT result_json FROM guest_import
+        WHERE user_id = $user AND (import_id = $first OR substr(import_id, 1, length($first) + 1) = $first || '.')
+        ORDER BY at, rowid`,
+    ).all({ user: userId, first }) as Array<{ result_json: string }>;
+    for (const { result_json } of before) Object.assign(listIds, (JSON.parse(result_json) as StoredResult).list_ids);
+    const isOurs = db.prepare("SELECT 1 FROM collection WHERE id = ? AND household_id = ? AND kind = 'list'");
 
     const slugTaken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
     for (const list of rows.lists) {
@@ -234,8 +239,9 @@ export function importGuest(
         invalid.lists++;
         continue;
       }
-      const earlier = earlierList(name);
-      if (earlier !== null) {
+      const key = Number.isInteger(list["id"]) ? String(list["id"]) : null;
+      const earlier = key === null ? undefined : listIds[key];
+      if (earlier !== undefined && isOurs.get(earlier, target) !== undefined) {
         fill(earlier, list["items"] as unknown[], "listItems");
         continue;
       }
@@ -245,6 +251,7 @@ export function importGuest(
       let slug = base;
       for (let i = 2; slugTaken.get(scratch, slug) !== undefined; i++) slug = `${base}-${i}`;
       const id = Number(newList.run(userId, scratch, name, slug, "list", at).lastInsertRowid);
+      if (key !== null) listIds[key] = id;
       imported.lists++;
       fill(id, list["items"] as unknown[], "listItems");
     }
@@ -441,7 +448,7 @@ export function importGuest(
       skipped: { unknown, invalid, expiredSnoozes, duplicateVisits, duplicatePeople },
     };
     db.prepare("INSERT INTO guest_import (import_id, user_id, household_id, at, result_json) VALUES (?, ?, ?, ?, ?)")
-      .run(importId, userId, target, at, JSON.stringify(result));
+      .run(importId, userId, target, at, JSON.stringify({ ...result, list_ids: listIds } satisfies StoredResult));
     return result;
   });
 }

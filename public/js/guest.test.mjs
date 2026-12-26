@@ -54,6 +54,12 @@ test("what is added after the store was offered to an account goes under the nex
   assert.equal(id(), "uuid-1.2");
   g.favourite(8);
   assert.equal(id(), "uuid-1.3");
+
+  // Looking around, or doing what is done already, adds nothing: the old answer still holds.
+  g.recordInteraction({ kind: "opened", items: ["o1"] });
+  g.favourite(8);
+  g.deleteVisit(-99);
+  assert.equal(id(), "uuid-1.3");
 });
 
 test("favourites: ensure, add, list, remove (app.ts, outings.ts)", () => {
@@ -151,6 +157,8 @@ test("a note longer than an account may keep is refused while it can still be sh
   const { g } = store();
   assert.deepEqual(g.addVisit({ outingId: 9, clientRef: "r1", note: "x".repeat(5_001) }),
     { status: 400, body: { error: "Notiz: höchstens 5000 Zeichen." } });
+  assert.deepEqual(g.addVisit({ outingId: 9, clientRef: "r1", weather: "x".repeat(5_001) }),
+    { status: 400, body: { error: "Wetter: höchstens 5000 Zeichen." } });
   assert.equal(g.addVisit({ outingId: 9, clientRef: "r1", note: "x".repeat(5_000) }).status, 201);
 });
 

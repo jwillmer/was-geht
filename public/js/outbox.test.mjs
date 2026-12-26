@@ -342,3 +342,34 @@ test("a visit that may have arrived can be taken back without a signal, and is g
   assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
   assert.equal(visits.size, 0);
 });
+
+test("a replay that starts while a visit is being taken back does not leave it on the server", async (t) => {
+  const net = phone(t, () => 504);
+  const { clientRef } = await addVisit({ outingId: 3 });
+  const { visits, line } = household(net);
+  const answer = net.answer;
+  let fail;
+  let asked = 0;
+  // The first question hangs and fails in the end; the replay's own one gets through.
+  net.answer = (call) => {
+    asked += 1;
+    return asked === 1 ? new Promise((_, reject) => { fail = () => reject(new TypeError("offline")); }) : answer(call);
+  };
+  const undo = removeVisit({ clientRef, outingId: 3 });
+  while (!fail) await new Promise((done) => setImmediate(done));
+  await flushOutbox();
+  fail();
+  await undo;
+  assert.equal(line.breaks, false);
+  assert.equal(visits.size, 0);
+  assert.equal(pendingWrites(), 0);
+});
+
+test("a visit the server will not let go stays as it was", async (t) => {
+  const net = phone(t, () => 504);
+  const { clientRef } = await addVisit({ outingId: 3 });
+  net.answer = () => 401;
+  await assert.rejects(removeVisit({ clientRef, outingId: 3 }), { status: 401 });
+  net.answer = ({ method }) => (method === "POST" ? 201 : assert.fail("nothing was taken back"));
+  assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+});
