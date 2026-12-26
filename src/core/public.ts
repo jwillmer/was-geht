@@ -678,11 +678,11 @@ function eventsWith(cards: EventCard[], q: string): EventCard[] {
 }
 
 /**
- * Whether the source called the Termin off. Read as optional, since a card need not carry either
- * field; one that does must not leave the house as something to drive to.
+ * Whether the Termin does not take place as listed. Read as optional, since a card need not carry
+ * these fields; one that does must not leave the house as something to drive to.
  */
-const calledOff = (e: EventCard & { cancelled?: unknown; withdrawn?: unknown }): boolean =>
-  Boolean(e.cancelled) || Boolean(e.withdrawn);
+const calledOff = (e: EventCard & { cancelled?: unknown; postponed?: unknown; withdrawn?: unknown }): boolean =>
+  Boolean(e.cancelled) || Boolean(e.postponed) || Boolean(e.withdrawn);
 
 function matchingEvents(db: Db, query: EventQuery, ctx: PublicContext): EventCard[] {
   const range = eventRange(query.from ?? null, query.to ?? null);
