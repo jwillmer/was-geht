@@ -66,6 +66,8 @@ export const DROPPED_TABLES = [
   // 0028: an invite code and an assistant key are credentials too (their hashes), like `device`.
   "household_invite",
   "assist_key",
+  // 0035: guards against a replay by this deployment's phones, which no other one hears from.
+  "deleted_visit",
 ] as const;
 
 /**

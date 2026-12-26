@@ -11,11 +11,14 @@ import {
   addVisit,
   CollectionConflict,
   createCollection,
+  deleteCollection,
+  deleteVisit,
   favouritesCollection,
   getOuting,
   listCollections,
   listOutings,
   metadata,
+  renameCollection,
   removeFromCollection,
   snooze,
   matchingIds,
@@ -361,6 +364,9 @@ function knownOuting(db: Db, raw: unknown): number {
   }
   return id;
 }
+
+/** An id out of an address. More digits than SQLite can bind name a row nobody has. */
+const rowId = (digits: string): number => (Number.isSafeInteger(Number(digits)) ? Number(digits) : 0);
 
 /** A whole number from `lo` to `hi`, or the sentence that says what is allowed. */
 function wholeNumber(raw: unknown, lo: number, hi: number, otherwise: string): number {
@@ -2180,6 +2186,22 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       return;
     }
 
+    const listMatch = /^\/api\/collections\/(\d+)$/.exec(path);
+    if (listMatch?.[1]) {
+      const id = rowId(listMatch[1]);
+      const { name: wanted } = await readJsonBody(req);
+      const name = typeof wanted === "string" ? wanted.trim() : "";
+      if (!name) throw new HttpError(400, "Bitte einen Namen für die Liste angeben.");
+      try {
+        if (!renameCollection(db, userId, id, name)) throw new HttpError(404, "Diese Liste gibt es nicht.");
+      } catch (err) {
+        if (!(err instanceof CollectionConflict)) throw err;
+        throw new HttpError(409, err.message);
+      }
+      json(res, 200, { id, name });
+      return;
+    }
+
     const personMatch = /^\/api\/people\/(\d+)$/.exec(path);
     if (personMatch?.[1]) {
       const body = await readJsonBody(req);
@@ -2213,6 +2235,20 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   }
 
   if (req.method === "DELETE") {
+    const visitMatch = /^\/api\/visits\/(\d+)$/.exec(path);
+    if (visitMatch?.[1]) {
+      if (!deleteVisit(db, userId, rowId(visitMatch[1]))) throw new HttpError(404, "Diesen Besuch gibt es nicht.");
+      json(res, 200, { ok: true });
+      return;
+    }
+
+    const listMatch = /^\/api\/collections\/(\d+)$/.exec(path);
+    if (listMatch?.[1]) {
+      if (!deleteCollection(db, userId, rowId(listMatch[1]))) throw new HttpError(404, "Diese Liste gibt es nicht.");
+      json(res, 200, { ok: true });
+      return;
+    }
+
     const bookmarkMatch = /^\/api\/events\/(\d+)\/bookmark$/.exec(path);
     if (bookmarkMatch?.[1]) {
       json(res, removeBookmark(db, userId, Number(bookmarkMatch[1])) ? 200 : 404, { bookmarked: false });
