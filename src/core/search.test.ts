@@ -65,6 +65,8 @@ const PLACES: Record<string, Place> = {
   "Alte Autobahn": { summary: "Ein verlassenes Stück in Baden und Württemberg." },
   "Haus der Geschichte Baden-Württemberg": { kind: "museum" },
   "Gartencafé": { town: "Kuchen" },
+  "Lichtung am Zaun": { summary: "Ein Platz ohne Zaun.", facts: { toilets: 1 } },
+  "Feuerstelle am Hang": { kind: "firepit", town: "Bad Urach" },
 };
 
 test("everyday words and whole questions find what they ask for, and claim no more", () => {
@@ -82,7 +84,7 @@ test("everyday words and whole questions find what they ask for, and claim no mo
     ["Regen", ["Heimatmuseum"]],
     ["Wo kann man bei Regen hin?", ["Heimatmuseum"]],
     ["Was machen wir bei schlechtem Wetter mit den Enkeln?", ["Heimatmuseum"]],
-    ["Schatten", ["Waldspielplatz", "Wasserspielplatz Graben"]],
+    ["schattig", ["Waldspielplatz", "Wasserspielplatz Graben"]],
     ["Kinderwagen", ["Freibad Ost"]],
     ["etwas für Oma mit Rollator", ["Freibad Ost"]],
     ["kostenlos", ["Heimatmuseum"]],
@@ -92,6 +94,8 @@ test("everyday words and whole questions find what they ask for, and claim no mo
     ["Was kann man mit kleinen Kindern machen?", []],
     // A word that changes the question is not dropped.
     ["Spielplatz ohne Schatten", []],
+    ["ohne Toilette", []],
+    ["Museum ohne Eintritt", ["Heimatmuseum"]],
     // Names stay findable, whatever their words mean elsewhere.
     ["Baden-Württemberg", ["Haus der Geschichte Baden-Württemberg"]],
     ["Haus Geschichte Baden-Württemberg", ["Haus der Geschichte Baden-Württemberg"]],
@@ -102,6 +106,14 @@ test("everyday words and whole questions find what they ask for, and claim no mo
     assert.equal(countOutings(db, HOUSEHOLD_USER_ID, { q }), want.length, `${q}: the count agrees`);
     assert.deepEqual(publicPlaces(db, { q }).items.map((p) => p.name).sort(), got, `${q}: the open data agrees`);
   }
+});
+
+test("the answer names only the readings that brought something in", () => {
+  const { db } = corpus(PLACES);
+  assert.deepEqual(publicPlaces(db, { q: "Lagerfeuer Bad Urach" }).search, {
+    matched: "synonym",
+    read_as: [{ word: "lagerfeuer", as: "Grillstelle" }],
+  });
 });
 
 test("the order is the exact name, the name, the text, the everyday word", () => {

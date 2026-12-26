@@ -576,6 +576,13 @@ export function countOutings(db: Db, userId: number, filter: OutingFilter = {}):
   return row.n;
 }
 
+/** The ids of everything the filter finds, for a question about the whole answer and not a page. */
+export function matchingIds(db: Db, userId: number, filter: OutingFilter): Set<number> {
+  const { sql, params } = buildWhere(db, userId, filter);
+  const rows = db.prepare(`SELECT o.id FROM outing o WHERE ${sql}`).all({ viewer: userId }, ...params) as Array<{ id: number }>;
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
  * Which text search answered `filter.q`, by its weakest hit: `name` when every one matched on its
  * name or municipality, `text` when a tag or a summary brought one in, `synonym` when an everyday

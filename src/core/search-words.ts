@@ -45,7 +45,7 @@ export const MEANINGS: readonly Meaning[] = [
   { words: ["kinderwagen", "buggy", "rollator"], as: "als kinderwagentauglich erfasst", fact: "stroller_ok" },
   { words: ["schatten", "schattig", "schattige", "schattigen", "schattiger", "schattiges"], as: "Schatten erfasst", fact: "shade" },
   { words: ["toilette", "toiletten", "wc", "klo"], as: "Toilette am Ort oder in der Nähe erfasst", fact: "toilets" },
-  { words: ["kostenlos", "kostenlose", "kostenloser", "kostenfrei", "gratis", "umsonst"], as: "als kostenlos erfasst", fact: "free" },
+  { words: ["kostenlos", "kostenlose", "kostenloser", "kostenfrei", "gratis", "umsonst", "ohne eintritt", "eintritt frei", "freier eintritt", "kein eintritt"], as: "als kostenlos erfasst", fact: "free" },
   { words: ["picknick", "picknicken", "picknickplatz"], as: "Picknickplatz am Ort oder in der Nähe erfasst", fact: "picnic_ok" },
   {
     words: ["einkehr", "einkehren", "gasthaus", "gaststaette", "wirtschaft", "restaurant", "biergarten", "essen", "kaffee", "kuchen", "cafe"],
@@ -129,3 +129,6 @@ export const FILLER_WORDS: ReadonlySet<string> = new Set(
    ausflug ausfluege ausflugsziel ausflugsziele ort orte orten platz idee ideen tipp tipps
    naehe umgebung hier rund`.split(/\s+/),
 );
+
+/** With one of these a condition is asked the other way round, and only "yes" is recorded. */
+export const NEGATIONS: ReadonlySet<string> = new Set(["ohne", "nicht", "kein", "keine", "keinen", "keinem", "keiner"]);

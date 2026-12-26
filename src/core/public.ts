@@ -12,7 +12,7 @@ import {
 } from "./events.ts";
 import { localDay } from "./time.ts";
 import { namesTown, townValues } from "./town.ts";
-import { countOutings, listOutings, textSearchMode, type OutingFilter } from "./outings.ts";
+import { countOutings, listOutings, matchingIds, textSearchMode, type OutingFilter } from "./outings.ts";
 import { queryWords, readingsOf, type Reading, type SearchMode } from "./search.ts";
 import { normalizeName } from "../lib/geo.ts";
 import type {
@@ -472,7 +472,8 @@ export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext 
 
 function howMatched(db: Db, q: string, filter: OutingFilter): { matched: SearchMode; read_as?: Reading[] } {
   const matched = textSearchMode(db, PUBLIC_VIEWER, filter);
-  return matched === "synonym" ? { matched, read_as: readingsOf(q) } : { matched };
+  if (matched !== "synonym") return { matched };
+  return { matched, read_as: readingsOf(db, PUBLIC_VIEWER, q, matchingIds(db, PUBLIC_VIEWER, filter)) };
 }
 
 /** A caller's own words inside a hint: enough to recognise them, never a page of them. */

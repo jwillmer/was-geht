@@ -2,7 +2,7 @@ import type { Db } from "../db/index.ts";
 import { normalizeName } from "../lib/geo.ts";
 import { ADMISSION_EVIDENCE_SQL, admissionOf, type AdmissionInput } from "./admission.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
-import { FILLER_WORDS, MEANINGS, type AskedFact, type Meaning } from "./search-words.ts";
+import { FILLER_WORDS, MEANINGS, NEGATIONS, type AskedFact, type Meaning } from "./search-words.ts";
 
 /**
  * The text search over the places: what the app, the open data API and the MCP tools use when no
@@ -52,10 +52,6 @@ function termsOf(q: string): Term[] {
   for (const p of phrases) rest = rest.replaceAll(` ${p} `, " ");
   return [...phrases, ...new Set(queryWords(rest))].map((text) => ({ text, meaning: BY_WORD.get(text) ?? null }));
 }
-
-/** What the everyday words in a query were read as, for the answer to say so. */
-export const readingsOf = (q: string): Reading[] =>
-  termsOf(q).flatMap(({ text, meaning }) => (meaning ? [{ word: text, as: meaning.as }] : []));
 
 type Row = AdmissionInput & {
   id: number;
@@ -184,9 +180,23 @@ export function searchPlaces(db: Db, userId: number, q: string): Map<number, Sea
   const whole = normalizeName(q);
   if (whole === "") return found;
   const terms = termsOf(q);
+  // "Ohne Schatten" must not find the shady places, wherever else "ohne" occurs in their texts.
+  if (terms.some((t) => NEGATIONS.has(t.text)) && terms.some((t) => t.meaning?.fact)) return found;
   for (const d of documents(db, userId, terms)) {
     const tier = tierOf(d, whole, terms);
     if (tier !== null) found.set(d.row.id, tier);
   }
   return found;
+}
+
+/**
+ * What the everyday words in a query were read as, for the answer to say so. Only words that
+ * brought in one of `ids` by their reading: the "Bad" of Bad Urach is no swimming pool.
+ */
+export function readingsOf(db: Db, userId: number, q: string, ids: ReadonlySet<number>): Reading[] {
+  const terms = termsOf(q);
+  const docs = documents(db, userId, terms).filter((d) => ids.has(d.row.id));
+  return terms.flatMap((term) =>
+    term.meaning && docs.some((d) => (termTier(d, term) ?? 0) >= 3) ? [{ word: term.text, as: term.meaning.as }] : [],
+  );
 }
