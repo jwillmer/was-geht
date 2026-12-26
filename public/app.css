@@ -1429,9 +1429,9 @@ section > .spread:first-child > .mono.dim { flex-shrink: 0; max-width: 100%; }
   .sheet.wide > .sheet-body > .appline { column-span: all; margin-bottom: 0; }
 
   :root {
-    --fs-kicker: max(12px, calc(12rem / 16)); --fs-mono: 12.5px; --fs-info: calc(13.5rem / 16); --fs-num: 13.5px; --fs-num-lg: calc(13.5rem / 16);
-    --fs-xs: calc(14rem / 16); --fs-note: 15px; --fs-sm: calc(15.5rem / 16); --fs-md: 16px; --fs-base: calc(17rem / 16);
-    --fs-lede: calc(17.5rem / 16); --fs-action: 18px; --fs-row: calc(19rem / 16); --fs-card: 20px; --fs-card-lg: calc(21rem / 16);
+    --fs-kicker: max(12px, calc(12rem / 16)); --fs-mono: max(12px, calc(12.5rem / 16)); --fs-info: calc(13.5rem / 16); --fs-num: calc(13.5rem / 16); --fs-num-lg: calc(13.5rem / 16);
+    --fs-xs: calc(14rem / 16); --fs-note: calc(15rem / 16); --fs-sm: calc(15.5rem / 16); --fs-md: 1rem; --fs-base: calc(17rem / 16);
+    --fs-lede: calc(17.5rem / 16); --fs-action: calc(18rem / 16); --fs-row: calc(19rem / 16); --fs-card: calc(20rem / 16); --fs-card-lg: calc(21rem / 16);
     --rail: 112px;
     /* No bottom tab bar any more, so a toast has nothing to clear. */
     --tabh: 0px;
