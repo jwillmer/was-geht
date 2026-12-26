@@ -90,8 +90,9 @@ Fields that are easy to misread:
 
 Base path `/api/public/v1`. GET only. No authentication; cookies and bearer tokens are ignored.
 CORS: `Access-Control-Allow-Origin: *`. Responses are cacheable for five minutes
-(`Cache-Control: public, max-age=300`). There are no rate limits; please be reasonable, and use
-the dumps for bulk reads.
+(`Cache-Control: public, max-age=300`), compressed for a client that accepts gzip, and carry an
+`ETag`: ask again with `If-None-Match`, and an unchanged answer is an empty 304. There are no rate
+limits; please be reasonable, and use the dumps for bulk reads.
 
 | Path | What it returns |
 |------|-----------------|

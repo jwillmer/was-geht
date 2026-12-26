@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +23,7 @@ import {
   type PlaceQuery,
 } from "../core/public.ts";
 import { ADMISSIONS } from "../core/admission.ts";
+import { etagMatches, GZIP_FLOOR_BYTES } from "./http.ts";
 import { LICENCE, MEMORIAL_NOTE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE, type PublicPlace } from "../core/public-types.ts";
 
 /**
@@ -98,15 +101,30 @@ function send(
   // chunk's encoding, which would send the "©" in X-Attribution as UTF-8 here and as Latin-1 on
   // every bodiless response. As a Buffer the head always goes out Latin-1.
   const bytes = Buffer.from(JSON.stringify(body), "utf8");
-  res.writeHead(status, {
+  // Weak, because the packed and the plain copy carry the same one.
+  const etag = status === 200 ? `W/"${createHash("sha256").update(bytes).digest("base64url")}"` : null;
+  const headers = {
     ...baseHeaders(origin),
     // A failure on our side is transient; a shared cache must not keep it for five minutes.
     ...(status >= 500 ? { "cache-control": "no-store" } : {}),
-    "content-type": contentType,
-    "content-length": String(bytes.length),
+    vary: "Accept-Encoding",
+    ...(etag === null ? {} : { etag }),
     ...extra,
+  };
+  if (etag !== null && etagMatches(req.headers["if-none-match"], etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  const packed = bytes.length >= GZIP_FLOOR_BYTES && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
+  const sent = packed ? gzipSync(bytes) : bytes;
+  res.writeHead(status, {
+    ...headers,
+    "content-type": contentType,
+    "content-length": String(sent.length),
+    ...(packed ? { "content-encoding": "gzip" } : {}),
   });
-  res.end(req.method === "HEAD" ? undefined : bytes);
+  res.end(req.method === "HEAD" ? undefined : sent);
 }
 
 /**
@@ -239,15 +257,6 @@ function readManifest(dir: string): Manifest | null {
   }
 }
 
-/** Does an `If-None-Match` header name this ETag (or `*`)? Weak validators compare equal here. */
-function matches(header: string | undefined, etag: string): boolean {
-  if (!header) return false;
-  return header.split(",").some((t) => {
-    const v = t.trim().replace(/^W\//, "");
-    return v === "*" || v === etag;
-  });
-}
-
 function serveDump(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext, kind: "places" | "events"): void {
   const manifest = readManifest(ctx.dumpsDir);
   const name = manifest?.latest[kind];
@@ -281,7 +290,7 @@ function serveDump(req: IncomingMessage, res: ServerResponse, ctx: PublicApiCont
     "content-type": "application/gzip",
     "content-disposition": `attachment; filename="${entry.name}"`,
   };
-  if (matches(req.headers["if-none-match"], etag)) {
+  if (etagMatches(req.headers["if-none-match"], etag)) {
     closeSync(fd);
     res.writeHead(304, headers);
     res.end();
