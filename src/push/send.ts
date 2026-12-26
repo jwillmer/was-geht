@@ -12,6 +12,7 @@ import {
   isPushService,
   MAX_FAILURES,
   recordFailure,
+  recordRefusal,
   recordSuccess,
   type Subscription,
 } from "./subscriptions.ts";
@@ -73,6 +74,13 @@ const CONCURRENCY = 8;
 const isGone = (status: number): boolean => status === 404 || status === 410;
 
 /**
+ * An answer that is about this address. Not 401 or 403 (our key), 408 or 429 (our pace), a 5xx or
+ * no answer at all (their trouble, or our network): those hit every phone at once, and would sign
+ * the whole house off for good over something the operator can repair.
+ */
+const isRefused = (status: number): boolean => status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+
+/**
  * Sends one payload to one subscription.
  *
  * Deletes the subscription on a 404 or 410 rather than reporting it upward for someone else
@@ -116,7 +124,7 @@ export async function sendTo(
       auth: unb64u(subscription.auth),
     });
   } catch (err) {
-    return failed(db, subscription, 0, (err as Error).message);
+    return refused(db, subscription, 0, (err as Error).message);
   }
 
   let res: Response;
@@ -137,7 +145,8 @@ export async function sendTo(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
-    return failed(db, subscription, 0, (err as Error).message);
+    recordFailure(db, subscription.id);
+    return { ok: false, gone: false, status: 0, error: (err as Error).message };
   }
 
   if (isGone(res.status)) {
@@ -153,13 +162,17 @@ export async function sendTo(
   // The body is the only place a push service explains itself, and it is short. Reading it
   // is what turns "410" into "the subscription expired" in the log.
   const detail = await res.text().catch(() => "");
-  return failed(db, subscription, res.status, detail.slice(0, 200) || `HTTP ${res.status}`);
+  const error = detail.slice(0, 200) || `HTTP ${res.status}`;
+  if (isRefused(res.status)) return refused(db, subscription, res.status, error);
+  recordFailure(db, subscription.id);
+  return { ok: false, gone: false, status: res.status, error };
 }
 
-/** Counts the failure, and says so when it was the one that cost the subscription its row. */
-function failed(db: Db, subscription: Subscription, status: number, error: string): SendOutcome {
-  return recordFailure(db, subscription.id)
-    ? { ok: false, gone: true, status, why: `${MAX_FAILURES} failures in a row, last: ${error}` }
+/** Counts the refusal, and says so when it was the one that cost the subscription its row. */
+function refused(db: Db, subscription: Subscription, status: number, error: string): SendOutcome {
+  recordFailure(db, subscription.id);
+  return recordRefusal(db, subscription.id)
+    ? { ok: false, gone: true, status, why: `refused ${MAX_FAILURES} times in a row, last: ${error}` }
     : { ok: false, gone: false, status, error };
 }
 
@@ -172,7 +185,7 @@ export type FanOutResult = { sent: number; failed: number; removed: number };
  * in the list. Not all at once either, because the push services rate-limit. One failure never
  * stops the others; each outcome is counted for itself.
  *
- * A subscription that has failed `MAX_FAILURES` times in a row is dropped (see `recordFailure`).
+ * A subscription refused on `MAX_FAILURES` occasions in a row is dropped (see `recordRefusal`).
  */
 export async function fanOut(
   db: Db,

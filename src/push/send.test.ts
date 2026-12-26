@@ -13,7 +13,7 @@ import {
   listSubscriptions,
   MAX_FAILURES,
   MAX_SUBSCRIPTIONS,
-  recordFailure,
+  recordRefusal,
   recordSuccess,
   subscribe,
   SubscriptionError,
@@ -352,15 +352,45 @@ test("a subscription is dropped after failing on many occasions, never over one 
   const rows = () => (db.prepare("SELECT count(*) n FROM push_subscription").get() as { n: number }).n;
 
   // A push service down for five hours, retried every minute, is one occasion.
-  for (let minute = 0; minute < 300; minute++) assert.equal(recordFailure(db, id, minute * 60_000), false);
+  for (let minute = 0; minute < 300; minute++) assert.equal(recordRefusal(db, id, minute * 60_000), false);
   assert.equal(rows(), 1);
 
   // One success starts the count again.
   recordSuccess(db, id);
-  for (let i = 1; i < MAX_FAILURES; i++) assert.equal(recordFailure(db, id, i * 24 * HOUR), false);
+  for (let i = 1; i < MAX_FAILURES; i++) assert.equal(recordRefusal(db, id, i * 24 * HOUR), false);
   assert.equal(rows(), 1);
-  assert.equal(recordFailure(db, id, MAX_FAILURES * 24 * HOUR), true);
+  assert.equal(recordRefusal(db, id, MAX_FAILURES * 24 * HOUR), true);
   assert.equal(rows(), 0);
+});
+
+test("only a refusal of the address itself counts against a phone, whatever an old row had counted", async (t) => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const sub = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: b.p256dh, auth: b.auth,
+  });
+  db.prepare("UPDATE push_subscription SET fail_count = 300").run();
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(console, "log", () => {});
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-09-01T10:00:00Z") });
+  /** The next `times` days' reminders, each answered with `status` (0: no answer at all). */
+  const days = async (status: number, times: number): Promise<number> => {
+    let removed = 0;
+    for (let i = 0; i < times; i++) {
+      t.mock.timers.tick(24 * 60 * 60 * 1000);
+      const impl = (async () => {
+        if (status === 0) throw new Error("no network");
+        return new Response("no", { status });
+      }) as unknown as typeof fetch;
+      removed += (await fanOut(db, [sub], { title: "x", body: "y", kind: "test" }, VAPID, impl)).removed;
+    }
+    return removed;
+  };
+
+  for (const ours of [0, 401, 403, 429, 503]) assert.equal(await days(ours, MAX_FAILURES + 1), 0, String(ours));
+  assert.equal(await days(400, MAX_FAILURES - 1), 0);
+  assert.equal(await days(400, 1), 1);
+  assert.equal(listSubscriptions(db, HOUSEHOLD_USER_ID).length, 0);
 });
 
 test("only the browsers' own push services can be registered", () => {

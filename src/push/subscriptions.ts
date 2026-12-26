@@ -331,7 +331,7 @@ export function forget(db: Db, id: number): void {
 
 export function recordSuccess(db: Db, id: number): void {
   const now = nowIso();
-  countedAt.get(db)?.delete(id);
+  occasions.get(db)?.delete(id);
   db.prepare(
     "UPDATE push_subscription SET last_ok_at = ?, last_seen_at = ?, fail_count = 0 WHERE id = ?",
   ).run(now, now, id);
@@ -349,25 +349,32 @@ export const MAX_FAILURES = 10;
  */
 const FAILURE_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-/** When each subscription's last failure was counted. In memory: a restart costs one extra count. */
-const countedAt = new WeakMap<Db, Map<number, number>>();
+/**
+ * The occasions of each subscription, and when the last one was. In memory, not `fail_count`: that
+ * column went up once a minute before occasions existed, so an old row may hold any number. A
+ * restart only means a bad address is tried for some days longer.
+ */
+const occasions = new WeakMap<Db, Map<number, { count: number; at: number }>>();
+
+/** Counts any failed attempt since the last success, for whoever looks into the table. */
+export function recordFailure(db: Db, id: number): void {
+  db.prepare("UPDATE push_subscription SET fail_count = fail_count + 1 WHERE id = ?").run(id);
+}
 
 /**
- * Counts a failure that is not a verdict (a timeout, a 5xx), and drops the subscription at
- * `MAX_FAILURES`. Returns true when it did. A phone that comes back registers itself again.
+ * Counts an occasion on which the push service refused this address, and drops the subscription at
+ * `MAX_FAILURES`. Returns true when it did. `sendTo` decides what counts: the phone's owner has to
+ * switch notifications on again after this, so our own fault must never lead here.
  */
-export function recordFailure(db: Db, id: number, now: number = Date.now()): boolean {
-  let counted = countedAt.get(db);
-  if (counted === undefined) countedAt.set(db, (counted = new Map()));
-  const last = counted.get(id);
-  if (last !== undefined && now - last < FAILURE_WINDOW_MS) return false;
-  counted.set(id, now);
-
-  const row = db
-    .prepare("UPDATE push_subscription SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count")
-    .get(id) as { fail_count: number } | undefined;
-  if (row === undefined || row.fail_count < MAX_FAILURES) return false;
-  counted.delete(id);
+export function recordRefusal(db: Db, id: number, now: number = Date.now()): boolean {
+  let known = occasions.get(db);
+  if (known === undefined) occasions.set(db, (known = new Map()));
+  const last = known.get(id);
+  if (last !== undefined && now - last.at < FAILURE_WINDOW_MS) return false;
+  const count = (last?.count ?? 0) + 1;
+  known.set(id, { count, at: now });
+  if (count < MAX_FAILURES) return false;
+  known.delete(id);
   forget(db, id);
   return true;
 }
