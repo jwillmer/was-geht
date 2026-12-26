@@ -19,6 +19,7 @@
     "db:export": "node --disable-warning=ExperimentalWarning src/db/export.ts",
     "db:seed": "node --disable-warning=ExperimentalWarning src/db/seed.ts",
     "db:household-activate": "node --disable-warning=ExperimentalWarning src/db/household-activate.ts",
+    "db:account-delete": "node --disable-warning=ExperimentalWarning src/db/account-delete.ts",
     "cache:report": "node --disable-warning=ExperimentalWarning src/db/cache.ts",
     "cache:prune": "node --disable-warning=ExperimentalWarning src/db/cache.ts"
   },

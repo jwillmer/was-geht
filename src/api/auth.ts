@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Db } from "../db/index.ts";
 import { nowIso, tx } from "../db/index.ts";
+import { emailList } from "../core/email-list.ts";
 import { DEVICE_COOKIE, deviceCookie, deviceViewer } from "./devices.ts";
 import { createHouseholdOfOne } from "../core/household.ts";
 
@@ -91,9 +92,6 @@ export const SESSION_COOKIE = "wg_session";
 const DEFAULT_SESSION_DAYS = 90;
 /** A round trip through Google that takes longer than this was abandoned. */
 const FLOW_TTL_MINUTES = 15;
-
-/** The most sign-ins that may be in flight at once. See the ceiling in `beginFlow`. */
-const MAX_PENDING_FLOWS = 64;
 
 /** How stale a session row's `last_seen_at` may get before the sliding expiry writes again. */
 const REFRESH_AFTER_MS = 5 * 60_000;
@@ -234,28 +232,7 @@ export function publicModeFrom(raw: string | undefined): boolean {
  * to be clever.
  */
 export function allowedEmailsFrom(raw: string | undefined): ReadonlySet<string> | null {
-  // Commas are what the documentation asks for, but a semicolon and a pasted-in newline are
-  // what people type, and splitting on the comma alone turns either of those into ONE entry
-  // that matches nobody — locking the whole household out with a boot line that reads
-  // "1 address(es) allowed" and looks perfectly correct. Whitespace is a separator too, since
-  // no address contains any.
-  const entries = (raw ?? "")
-    .split(/[,;\s]+/)
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length > 0);
-
-  // A word with no @ in it is not an address, and the count alone cannot show that: the
-  // addresses are deliberately never logged, so this is the only place a typo can be caught.
-  // Named, so it is greppable, and NOT thrown — one bad entry should not stop the app when
-  // the good ones still name the family.
-  for (const entry of entries) {
-    if (entry.split("@").length !== 2) {
-      console.warn(
-        `[auth] WASGEHT_ALLOWED_EMAILS entry ${JSON.stringify(entry)} is not an address. ` +
-          "It will match nobody. Separate addresses with commas.",
-      );
-    }
-  }
+  const entries = emailList("WASGEHT_ALLOWED_EMAILS", raw);
   return entries.length > 0 ? new Set(entries) : null;
 }
 
@@ -272,47 +249,76 @@ const sha256hex = (s: string): string => createHash("sha256").update(s).digest("
 const challengeFor = (verifier: string): string =>
   b64url(createHash("sha256").update(verifier).digest());
 
+/** Holds one sign-in in progress, in the browser that started it. See `beginFlow`. */
+export const FLOW_COOKIE = "wg_login";
+
+/** The longest path remembered across the sign-in: a cookie holds 4 KB at most. */
+const MAX_REDIRECT_LENGTH = 1_000;
+
+type Flow = { state: string; verifier: string; redirectTo: string | null; expires: number };
+
 /**
- * Where to send the browser, and what we must remember until it comes back.
- *
- * The `state` is stored server-side rather than mirrored into a cookie: the callback's job is to
- * refuse a state this server never issued, and a value the caller also controls cannot do that.
+ * The signature on the flow cookie. Keyed off the Google client secret, so there is no further
+ * setting and a restart in the middle of a sign-in does not break it.
  */
-export function beginFlow(
-  db: Db,
-  cfg: AuthConfig,
-  redirectTo: string | null,
-): { url: string; state: string } {
+const flowMac = (cfg: AuthConfig, payload: string): Buffer =>
+  createHmac("sha256", `was-geht sign-in flow\n${cfg.clientSecret}`).update(payload).digest();
+
+/** The flow a cookie value carries, or null when this server did not write it. */
+function readFlow(cfg: AuthConfig, value: string | null): Flow | null {
+  const [payload, mac, ...rest] = (value ?? "").split(".");
+  if (!payload || !mac || rest.length > 0) return null;
+  const given = Buffer.from(mac, "base64url");
+  const wanted = flowMac(cfg, payload);
+  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return null;
+  return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Flow;
+}
+
+/**
+ * The Set-Cookie for a flow, or the one that clears it (`null`).
+ *
+ * HttpOnly, because no script needs it. SameSite=Lax, because Google sends the browser back with
+ * a top-level navigation from its own site, and Strict would withhold the cookie on exactly that
+ * request. Sent to the callback only, and gone after the flow's own lifetime.
+ */
+export function flowCookie(cfg: AuthConfig, value: string | null): string {
+  const attrs = [
+    `${FLOW_COOKIE}=${value ?? ""}`,
+    "Path=/auth/google/callback",
+    "HttpOnly",
+    "SameSite=Lax",
+    value === null ? "Max-Age=0" : `Max-Age=${FLOW_TTL_MINUTES * 60}`,
+  ];
+  if (cfg.secureCookie) attrs.push("Secure");
+  return attrs.join("; ");
+}
+
+/**
+ * Where to send the browser, and the cookie that remembers the sign-in until it comes back.
+ *
+ * IN THE BROWSER THAT STARTED IT, NOT ON THE SERVER. The `state` used to be stored in `auth_flow`
+ * and accepted from any browser. So somebody could start a sign-in with their own account, stop
+ * before the callback and send that link to somebody else, who was then signed in to the sender's
+ * account and would have put their own children and visits into it. Now the callback has to come
+ * from the browser holding this cookie. And as `/auth/google/start` is open to everybody, the
+ * table needed a ceiling, which let anybody push everybody else's sign-in out of it; with nothing
+ * stored there is nothing to fill.
+ *
+ * The cookie is signed so that nothing but this server's own flows is accepted: neither another
+ * page to land on nor a longer life. A second sign-in started in the same browser replaces the
+ * first, whose callback then asks for another try. (`auth_flow` is still in the schema, unused.)
+ */
+export function beginFlow(cfg: AuthConfig, redirectTo: string | null): { url: string; cookie: string } {
   const state = b64url(randomBytes(24));
   const verifier = b64url(randomBytes(32));
-  const now = new Date();
-  const expires = new Date(now.getTime() + FLOW_TTL_MINUTES * 60_000);
-
-  // Retire the expired rows BEFORE inserting, so the cap below is judged on what is still live.
-  db.prepare("DELETE FROM auth_flow WHERE expires_at < ?").run(now.toISOString());
-
-  db.prepare(
-    `INSERT INTO auth_flow (state, code_verifier, redirect_to, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  ).run(state, verifier, redirectTo, now.toISOString(), expires.toISOString());
-
-  // AND A HARD CEILING, because the TTL alone is not a bound.
-  //
-  // `/auth/google/start` is public by necessity — it is the door — so anyone who can reach the
-  // household's hostname can insert here, unauthenticated, as fast as they can open connections.
-  // Expiry retires a row after fifteen minutes; a loop inserts far faster than that, and SQLite
-  // does not hand deleted pages back to the filesystem without a VACUUM, so the file would stay
-  // large after the flood stopped. On a box where the database and the family's pictures share
-  // one volume, that is somebody else filling the household's disk.
-  //
-  // Sixty-four in flight is far past anything real: a flow lives fifteen minutes and a household
-  // has a handful of phones. Under a flood the oldest pending logins are evicted and those
-  // sign-ins fail — a retry, against an app that still works, which is the better half of the
-  // trade against an unbounded file.
-  db.prepare(
-    `DELETE FROM auth_flow
-      WHERE state NOT IN (SELECT state FROM auth_flow ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
-  ).run(MAX_PENDING_FLOWS);
+  const flow: Flow = {
+    state,
+    verifier,
+    redirectTo: redirectTo !== null && redirectTo.length <= MAX_REDIRECT_LENGTH ? redirectTo : null,
+    expires: Date.now() + FLOW_TTL_MINUTES * 60_000,
+  };
+  const payload = b64url(Buffer.from(JSON.stringify(flow), "utf8"));
+  const cookie = flowCookie(cfg, `${payload}.${b64url(flowMac(cfg, payload))}`);
 
   const q = new URLSearchParams({
     client_id: cfg.clientId,
@@ -327,7 +333,7 @@ export function beginFlow(
     access_type: "online",
     prompt: "select_account",
   });
-  return { url: `${AUTH_ENDPOINT}?${q.toString()}`, state };
+  return { url: `${AUTH_ENDPOINT}?${q.toString()}`, cookie };
 }
 
 export type Claims = {
@@ -395,21 +401,26 @@ export function admit(cfg: AuthConfig, claims: Claims): void {
   }
 }
 
-/** Exchange the one-time code. Consumes the flow row, so a replayed code finds nothing. */
+/**
+ * Exchange the one-time code, for the browser that started this sign-in and no other.
+ *
+ * `cookieHeader` is the callback request's own. Google accepts a code once, so a replayed callback
+ * gets no second session.
+ */
 export async function completeFlow(
-  db: Db,
   cfg: AuthConfig,
   code: string,
   state: string,
+  cookieHeader: string | undefined,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ claims: Claims; redirectTo: string | null }> {
-  const flow = db
-    .prepare("SELECT code_verifier, redirect_to, expires_at FROM auth_flow WHERE state = ?")
-    .get(state) as { code_verifier: string; redirect_to: string | null; expires_at: string } | undefined;
-  db.prepare("DELETE FROM auth_flow WHERE state = ?").run(state);
-  if (flow === undefined) throw new SignInError("abgelaufen", "unknown sign-in attempt");
-  if (flow.expires_at < nowIso()) throw new SignInError("abgelaufen", "sign-in took too long");
+  const flow = readFlow(cfg, cookieFrom(cookieHeader, FLOW_COOKIE));
+  if (flow === null || flow.state !== state) {
+    throw new SignInError("abgelaufen", "this browser did not start that sign-in, or started another since");
+  }
+  if (flow.expires < Date.now()) throw new SignInError("abgelaufen", "sign-in took too long");
 
-  const res = await fetch(TOKEN_ENDPOINT, {
+  const res = await fetchImpl(TOKEN_ENDPOINT, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -418,7 +429,7 @@ export async function completeFlow(
       client_secret: cfg.clientSecret,
       redirect_uri: cfg.redirectUri,
       grant_type: "authorization_code",
-      code_verifier: flow.code_verifier,
+      code_verifier: flow.verifier,
     }),
     signal: AbortSignal.timeout(20_000),
   });
@@ -430,7 +441,7 @@ export async function completeFlow(
 
   admit(cfg, claims);
 
-  return { claims, redirectTo: flow.redirect_to };
+  return { claims, redirectTo: flow.redirectTo };
 }
 
 /**
@@ -751,8 +762,8 @@ export function deniedCookie(cfg: AuthConfig, email: string | null): string {
   return attrs.join("; ");
 }
 
-export function redirect(res: ServerResponse, to: string, cookie?: string): void {
-  const headers: Record<string, string> = { location: to };
+export function redirect(res: ServerResponse, to: string, cookie?: string | string[]): void {
+  const headers: Record<string, string | string[]> = { location: to };
   if (cookie !== undefined) headers["set-cookie"] = cookie;
   res.writeHead(302, headers);
   res.end();

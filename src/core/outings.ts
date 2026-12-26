@@ -5,7 +5,21 @@ import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
 import { localDay } from "./time.ts";
 import { inList, townValues } from "./town.ts";
-import { HOUSEHOLD_OF } from "./household.ts";
+import { HOUSEHOLD_OF, householdOf } from "./household.ts";
+import {
+  checkText,
+  isCalendarDay,
+  LimitError,
+  listItemRows,
+  MAX_LIST_ITEMS,
+  MAX_LIST_NAME,
+  MAX_LISTS,
+  MAX_NOTE_LENGTH,
+  MAX_PEOPLE,
+  MAX_SHORT_TEXT,
+  MAX_VISITS,
+  recordedRows,
+} from "./limits.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
 
 type DeviceNamer = ReturnType<typeof deviceNamer>;
@@ -836,6 +850,26 @@ export function findFallback(
 }
 
 /**
+ * What the phone sent for a visit, before it goes into the one table nothing can rebuild. Refuses
+ * only what the app never sends: a visit made offline and refused here is lost (`js/api.js`).
+ */
+function checkVisit(v: Parameters<typeof addVisit>[2]): void {
+  if (v.visitedOn != null && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
+  if (v.rating != null && !(Number.isInteger(v.rating) && v.rating >= 1 && v.rating <= 5)) {
+    throw new LimitError(400, "Die Bewertung geht von 1 bis 5.");
+  }
+  // A child in the roster without a birth year comes as null, and the visit still counts.
+  const ages = v.kidsAges as unknown;
+  const isAge = (a: unknown): boolean => a === null || (Number.isInteger(a) && Math.abs(a as number) <= 130);
+  if (ages != null && !(Array.isArray(ages) && ages.length <= MAX_PEOPLE && ages.every(isAge))) {
+    throw new LimitError(400, "Das Alter der Kinder ist ungültig.");
+  }
+  checkText("Notiz", v.note, MAX_NOTE_LENGTH);
+  checkText("Wetter", v.weather, MAX_NOTE_LENGTH);
+  checkText("Kennung", v.clientRef, MAX_SHORT_TEXT);
+}
+
+/**
  * Log a visit.
  *
  * `clientRef` makes the write idempotent: the phone mints one id per tap, and a retry after
@@ -865,6 +899,11 @@ export function addVisit(
       .prepare(`SELECT id FROM visit WHERE household_id = ${HOUSEHOLD_OF} AND user_id = ? AND client_ref = ?`)
       .get(userId, userId, input.clientRef) as { id: number } | undefined;
     if (existing) return { id: existing.id, duplicate: true };
+  }
+
+  checkVisit(input);
+  if (recordedRows(db, "visit", userId) >= MAX_VISITS) {
+    throw new LimitError(409, `Es sind schon ${MAX_VISITS} Besuche eingetragen. Mehr geht nicht.`);
   }
 
   const res = db
@@ -906,6 +945,7 @@ export function snooze(
   /** Who wrote it: NULL is the app, `assist` the voice assistant (migration 0026). */
   via?: string,
 ): string {
+  checkText("Grund", reason, MAX_SHORT_TEXT);
   const until = new Date(Date.now() + days * 86_400_000).toISOString();
   db.prepare(
     `INSERT INTO snooze (user_id, household_id, outing_id, until, reason, created_at, via)
@@ -1090,10 +1130,15 @@ export function addToCollection(
   via?: string,
 ): boolean {
   const owned = db
-    .prepare(`SELECT 1 FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
-    .get(collectionId, userId);
+    .prepare(`SELECT kind FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+    .get(collectionId, userId) as { kind: string } | undefined;
   if (owned === undefined) return false;
 
+  if (db.prepare("SELECT 1 FROM collection_item WHERE collection_id = ? AND outing_id = ?").get(collectionId, outingId)) return true;
+  // Never the favourites: the star has to work whatever else is full.
+  if (owned.kind !== "favourites" && listItemRows(db, householdOf(db, userId)) >= MAX_LIST_ITEMS) {
+    throw new LimitError(409, `In euren Listen sind schon ${MAX_LIST_ITEMS} Orte. Mehr geht nicht.`);
+  }
   db.prepare(
     `INSERT INTO collection_item (collection_id, outing_id, added_at, via, added_by) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT DO NOTHING`,
@@ -1131,7 +1176,12 @@ export function createCollection(
   name: string,
   kind: "list" | "favourites" = "list",
 ): number {
+  checkText("Name der Liste", name, MAX_LIST_NAME);
   return tx(db, () => {
+    // Never the favourites: the star has to work whatever else is full.
+    if (kind === "list" && recordedRows(db, "collection", userId) >= MAX_LISTS) {
+      throw new LimitError(409, `Du hast schon ${MAX_LISTS} Listen angelegt. Mehr geht nicht.`);
+    }
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     // Checked here rather than left to the 0028 unique indexes, so the caller gets a sentence
     // instead of a constraint failure.

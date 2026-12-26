@@ -89,6 +89,7 @@ import {
   beginFlow,
   completeFlow,
   endSession,
+  flowCookie,
   openSession,
   SignInError,
   deniedCookie,
@@ -124,6 +125,8 @@ import {
   withHousehold,
 } from "./assist.ts";
 import { assistScope, memberCount } from "../core/household.ts";
+import { checkText, LimitError, MAX_NOTE_LENGTH } from "../core/limits.ts";
+import { writeLimiter } from "./write-limit.ts";
 import { sha256hex } from "./codes.ts";
 import { parseSelection, selection } from "./auswahl.ts";
 import { createDevice, DeviceError, listDevices, newPairing, revoke } from "./devices.ts";
@@ -281,30 +284,14 @@ const PHOTO_UPLOADS = (process.env["WASGEHT_PHOTO_UPLOADS"] ?? "").trim().toLowe
 
 /**
  * The Google accounts that run this deployment, from `WASGEHT_ADMIN_EMAILS` (the same list that
- * gets the pipeline's attention pushes, `attention.ts`): comma-separated,
- * compared trimmed and lowercased, read the way `allowedEmailsFrom` (`auth.ts`) reads its list.
+ * gets the pipeline's attention pushes, `attention.ts`).
  * Read once at boot. Empty when unset.
  *
  * Needed because `is_owner` sits only on the `local:household` row, which no Google account ever
  * becomes (`openSession`): with sign-in on, without this list, nobody is in the owner household.
  * The addresses are never logged, only their count.
  */
-const OWNER_EMAILS: readonly string[] = [
-  ...new Set(
-    (process.env["WASGEHT_ADMIN_EMAILS"] ?? "")
-      .split(/[,;\s]+/)
-      .map((e) => e.trim().toLowerCase())
-      .filter((e) => e.length > 0),
-  ),
-];
-for (const entry of OWNER_EMAILS) {
-  if (entry.split("@").length !== 2) {
-    console.warn(
-      `[auth] WASGEHT_ADMIN_EMAILS entry ${JSON.stringify(entry)} is not an address. ` +
-        "It will match nobody. Separate addresses with commas.",
-    );
-  }
-}
+const OWNER_EMAILS: readonly string[] = adminEmailsFromEnv();
 
 /**
  * Whether this household is the owner's: the one the `is_owner` account belongs to, or one with
@@ -342,6 +329,11 @@ const assistKeyLimit = keyedRateLimiter(ASSIST_WRITES_PER_HOUR, 3_600_000);
 const redeemFailureLimit = pairingFailureLimit();
 /** Wrong household invite codes (preview and join together), the same limits, counted apart. */
 const inviteFailureLimit = pairingFailureLimit();
+/** Everything a signed-in account or its devices write, and apart from it what the pages report by themselves. */
+const accountWrites = writeLimiter();
+const accountReports = writeLimiter();
+/** Test notifications: 5 in ten minutes for each account. */
+const pushTestLimit = keyedRateLimiter(5, 600_000);
 
 const assistBootLine = (): string => {
   if (assistGate.on && auth.mode !== "off") {
@@ -1104,8 +1096,8 @@ async function routeAuth(
   if (path === "/auth/google/start") {
     // Only a same-site path is remembered, so the callback can never bounce the browser to
     // somewhere a link chose.
-    const { url: googleUrl } = beginFlow(db, auth, sameSitePath(url.searchParams.get("weiter")));
-    redirect(res, googleUrl);
+    const { url: googleUrl, cookie } = beginFlow(auth, sameSitePath(url.searchParams.get("weiter")));
+    redirect(res, googleUrl, cookie);
     return;
   }
 
@@ -1121,9 +1113,9 @@ async function routeAuth(
       return;
     }
     try {
-      const { claims, redirectTo } = await completeFlow(db, auth, code, state);
+      const { claims, redirectTo } = await completeFlow(auth, code, state, req.headers["cookie"]);
       const { cookie } = openSession(db, auth, claims, String(req.headers["user-agent"] ?? "") || null);
-      redirect(res, redirectTo ?? "/", sessionCookie(auth, cookie));
+      redirect(res, redirectTo ?? "/", [sessionCookie(auth, cookie), flowCookie(auth, null)]);
     } catch (err) {
       const why = String((err as Error).message);
       // Carried, not guessed from the message text. See `SignInError`.
@@ -1312,6 +1304,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if ((cookieSession || path.startsWith("/auth/")) && crossSiteWrite(req)) {
     json(res, 403, { error: "Anfrage von einer fremden Seite abgelehnt." });
     return;
+  }
+
+  if (viewer !== null && path.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(req.method ?? "")) {
+    const retryAfterSeconds = (path === "/api/interactions" ? accountReports : accountWrites)(viewer.userId, Date.now());
+    if (retryAfterSeconds > 0) {
+      res.setHeader("retry-after", String(retryAfterSeconds));
+      json(res, 429, { error: "Zu viele Änderungen auf einmal. Bitte kurz warten.", retryAfterSeconds });
+      return;
+    }
   }
 
   // Settled: either sign-in is off and this is the household, or the gate above let a real
@@ -2389,6 +2390,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
        * account carries.
        */
       const curates = curator;
+      if (typeof body["note"] === "string") checkText("Notiz", body["note"], MAX_NOTE_LENGTH);
       // With sign-in off (the owner's own laptop and pipeline install) every discard is the
       // corpus's, whatever the reason, exactly as before: there are no strangers to protect.
       const corpusWide =
@@ -2521,6 +2523,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (path === "/api/push/test") {
       if (!vapid) {
         json(res, 503, { error: "push is not configured: no VAPID keypair in the environment" });
+        return;
+      }
+      const testGate = pushTestLimit(String(userId), Date.now());
+      if (!testGate.ok) {
+        res.setHeader("retry-after", String(testGate.retryAfterSeconds));
+        json(res, 429, { error: "Zu viele Tests. Bitte später noch einmal.", retryAfterSeconds: testGate.retryAfterSeconds });
         return;
       }
       const result = await fanOut(
@@ -2686,6 +2694,10 @@ const server = createServer((req, res) => {
   res.setHeader("content-security-policy", "frame-ancestors 'none'");
   res.setHeader("x-frame-options", "DENY");
   route(req, res).catch((err: unknown) => {
+    if (err instanceof LimitError && !res.headersSent) {
+      json(res, err.status, { error: err.message });
+      return;
+    }
     console.error("request failed", err);
     if (!res.headersSent) json(res, 500, { error: (err as Error).message });
     else res.end();
@@ -2737,9 +2749,8 @@ server.listen(PORT, HOST, () => {
   const backup = backupSettingsFromEnv();
   if (backup.error) console.error(`backup: ${backup.error}`);
   // The night's notice goes to the admins' phones; without VAPID keys it is a log warning.
-  const adminEmails = adminEmailsFromEnv();
   startEventsRefresh(db, refresh.settings, backup.settings, (text) =>
-    notifyAdmins(db, text, { vapid, adminEmails, webhook: ATTENTION_WEBHOOK.url }),
+    notifyAdmins(db, text, { vapid, adminEmails: OWNER_EMAILS, webhook: ATTENTION_WEBHOOK.url }),
   );
   console.log(
     refresh.settings.enabled

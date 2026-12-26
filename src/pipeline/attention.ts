@@ -1,3 +1,4 @@
+import { emailList } from "../core/email-list.ts";
 import type { Db } from "../db/index.ts";
 import type { VapidKeys } from "../push/crypto.ts";
 import { fanOut } from "../push/send.ts";
@@ -134,10 +135,7 @@ export function attentionText(night: NightResult): string | null {
 
 /** `WASGEHT_ADMIN_EMAILS`, lowercased. */
 export function adminEmailsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
-  return (env["WASGEHT_ADMIN_EMAILS"] ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length > 0);
+  return emailList("WASGEHT_ADMIN_EMAILS", env["WASGEHT_ADMIN_EMAILS"]);
 }
 
 /**

@@ -9,7 +9,15 @@ import { HOUSEHOLD_USER_ID } from "../db/index.ts";
 import type { Db } from "../db/index.ts";
 import { b64u, unb64u, type VapidKeys } from "./crypto.ts";
 import { fanOut, sendTo, type PushPayload } from "./send.ts";
-import { subscribe } from "./subscriptions.ts";
+import {
+  listSubscriptions,
+  MAX_FAILURES,
+  MAX_SUBSCRIPTIONS,
+  recordRefusal,
+  recordSuccess,
+  subscribe,
+  SubscriptionError,
+} from "./subscriptions.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
 
@@ -305,4 +313,160 @@ test("one dead phone does not stop the other one being told", async () => {
 
   const result = await fanOut(db, [subA, subB], { title: "x", body: "y", kind: "test" }, VAPID, impl);
   assert.deepEqual(result, { sent: 1, failed: 0, removed: 1 });
+});
+
+test("a hanging phone does not hold up the others, and no more than eight are asked at once", async () => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const one = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/0", p256dh: b.p256dh, auth: b.auth,
+  });
+  const subs = Array.from({ length: 20 }, (_, i) => ({ ...one, endpoint: `https://fcm.googleapis.com/fcm/send/${i}` }));
+  let release = (): void => {};
+  const hanging = new Promise<void>((resolve) => (release = resolve));
+  let open = 0;
+  let most = 0;
+  let done = 0;
+  const impl = (async (url: string | URL) => {
+    most = Math.max(most, ++open);
+    if (String(url).endsWith("/0")) await hanging;
+    else await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    // Everybody else has been served while the first is still hanging: let it go.
+    if (++done === 19) release();
+    return new Response(null, { status: 201 });
+  }) as typeof fetch;
+
+  const result = await fanOut(db, subs, { title: "x", body: "y", kind: "test" }, VAPID, impl);
+  assert.deepEqual(result, { sent: 20, failed: 0, removed: 0 });
+  assert.equal(most, 8);
+});
+
+test("a subscription is dropped after failing on many occasions, never over one outage", () => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const { id } = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/abc", p256dh: b.p256dh, auth: b.auth,
+  });
+  const HOUR = 3_600_000;
+  const rows = () => (db.prepare("SELECT count(*) n FROM push_subscription").get() as { n: number }).n;
+
+  // A push service down for five hours, retried every minute, is one occasion.
+  for (let minute = 0; minute < 300; minute++) assert.equal(recordRefusal(db, id, minute * 60_000), false);
+  assert.equal(rows(), 1);
+
+  // One success starts the count again.
+  recordSuccess(db, id);
+  for (let i = 1; i < MAX_FAILURES; i++) assert.equal(recordRefusal(db, id, i * 24 * HOUR), false);
+  assert.equal(rows(), 1);
+  assert.equal(recordRefusal(db, id, MAX_FAILURES * 24 * HOUR), true);
+  assert.equal(rows(), 0);
+});
+
+test("only a refusal of the address itself counts against a phone, whatever an old row had counted", async (t) => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const sub = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: b.p256dh, auth: b.auth,
+  });
+  db.prepare("UPDATE push_subscription SET fail_count = 300").run();
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(console, "log", () => {});
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-09-01T10:00:00Z") });
+  /** The next `times` days' reminders, each answered with `status` (0: no answer at all). */
+  const days = async (status: number, times: number): Promise<number> => {
+    let removed = 0;
+    for (let i = 0; i < times; i++) {
+      t.mock.timers.tick(24 * 60 * 60 * 1000);
+      const impl = (async () => {
+        if (status === 0) throw new Error("no network");
+        return new Response("no", { status });
+      }) as unknown as typeof fetch;
+      removed += (await fanOut(db, [sub], { title: "x", body: "y", kind: "test" }, VAPID, impl)).removed;
+    }
+    return removed;
+  };
+
+  for (const ours of [0, 401, 403, 429, 503]) assert.equal(await days(ours, MAX_FAILURES + 1), 0, String(ours));
+  assert.equal(await days(400, MAX_FAILURES - 1), 0);
+  assert.equal(await days(400, 1), 1);
+  assert.equal(listSubscriptions(db, HOUSEHOLD_USER_ID).length, 0);
+});
+
+test("only the browsers' own push services can be registered", () => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const register = (endpoint: string) =>
+    subscribe(db, HOUSEHOLD_USER_ID, { endpoint, p256dh: b.p256dh, auth: b.auth });
+
+  for (const endpoint of [
+    "https://fcm.googleapis.com/fcm/send/abc",
+    "https://jmt17.google.com/fcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/abc",
+    "https://db5p.notify.windows.com/w/?token=abc",
+  ]) {
+    assert.equal(register(endpoint).endpoint, endpoint);
+  }
+  for (const endpoint of [
+    "",
+    "not a url",
+    "https://192.168.1.1/admin",
+    "https://[::1]/",
+    "https://localhost/",
+    "https://example.com/push",
+    "http://fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com:8443/fcm/send/abc",
+    "https://fcm.googleapis.com@192.168.1.1/",
+    "https://user:pw@fcm.googleapis.com/",
+    "https://fcm.googleapis.com.example.com/",
+    "https://evilpush.apple.com/",
+    "https://evil-notify.windows.com/",
+  ]) {
+    assert.throws(() => register(endpoint), SubscriptionError, endpoint);
+  }
+});
+
+test("a stored address outside the list is skipped and named by host only; the others are served", async (t) => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const good = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/good", p256dh: b.p256dh, auth: b.auth,
+  });
+  db.prepare(
+    `INSERT INTO push_subscription (user_id, endpoint, p256dh, auth, created_at, last_seen_at)
+     VALUES (?, 'https://192.168.1.1:8443/secret-path', ?, ?, '2026-09-01', '2026-09-01'),
+            (?, 'secret nonsense', ?, ?, '2026-09-01', '2026-09-01')`,
+  ).run(HOUSEHOLD_USER_ID, b.p256dh, b.auth, HOUSEHOLD_USER_ID, b.p256dh, b.auth);
+  const warn = t.mock.method(console, "warn", () => {});
+
+  const asked: string[] = [];
+  const impl = (async (url: string | URL, init: RequestInit) => {
+    asked.push(String(url));
+    assert.equal(init.redirect, "error", "a redirect could point anywhere");
+    return new Response(null, { status: 201 });
+  }) as typeof fetch;
+  const result = await fanOut(
+    db, listSubscriptions(db, HOUSEHOLD_USER_ID), { title: "x", body: "y", kind: "test" }, VAPID, impl,
+  );
+
+  assert.deepEqual(result, { sent: 1, failed: 2, removed: 0 });
+  assert.deepEqual(asked, [good.endpoint]);
+  const log = warn.mock.calls.map((c) => c.arguments.join(" ")).join("\n");
+  assert.match(log, /192\.168\.1\.1:8443 is not a known push service/);
+  assert.doesNotMatch(log, /secret/);
+});
+
+test("an account keeps at most ten phones, and the one just registered is among them", () => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  for (let i = 0; i < MAX_SUBSCRIPTIONS + 5; i++) {
+    subscribe(db, HOUSEHOLD_USER_ID, {
+      endpoint: `https://fcm.googleapis.com/fcm/send/${i}`, p256dh: b.p256dh, auth: b.auth,
+    });
+  }
+  const kept = listSubscriptions(db, HOUSEHOLD_USER_ID).map((s) => s.endpoint);
+  assert.equal(kept.length, MAX_SUBSCRIPTIONS);
+  assert.ok(kept.includes(`https://fcm.googleapis.com/fcm/send/${MAX_SUBSCRIPTIONS + 4}`));
+  assert.ok(!kept.includes("https://fcm.googleapis.com/fcm/send/0"), "the one seen longest ago went");
 });

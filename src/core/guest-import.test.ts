@@ -344,3 +344,20 @@ test("fact answers follow the fact route's rules: ja/nein read, a yes/no outside
   const row = db.prepare("SELECT value FROM user_outing_facts WHERE household_id = ? AND field = 'stroller_ok'").get(hh) as { value: string };
   assert.equal(row.value, "1");
 });
+
+test("importing again and again cannot take an account past what it may hold", () => {
+  const db = freshDb();
+  const me = user(db, "Jens");
+  const lists = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ id: -1, name: `Liste ${from + i}`, items: [] }));
+  const send = (importId: string, from: number, count: number) =>
+    importGuest(db, { userId: me, payload: { version: 1, importId, lists: lists(from, count) }, now: NOW });
+
+  send("one", 0, 150);
+  const before = n(db, "collection WHERE user_id = ?", me);
+  assert.throws(
+    () => send("two", 150, 150),
+    (err: unknown) => err instanceof GuestImportError && err.reason === "too_large",
+  );
+  assert.equal(n(db, "collection WHERE user_id = ?", me), before, "refused whole");
+});

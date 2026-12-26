@@ -1,7 +1,7 @@
 import { backup } from "node:sqlite";
-import { readdirSync, renameSync, rmSync } from "node:fs";
+import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { Db } from "../db/index.ts";
+import { SCHEMA_COPY, type Db } from "../db/index.ts";
 import { localDay, hhmm, TIME_ZONE } from "../core/time.ts";
 
 /**
@@ -86,13 +86,19 @@ export async function runBackup(
 
 /**
  * Delete this app's own backups beyond the newest `keep` (the name sorts by time), and its own
- * partial files left by a process that died mid-copy — never `writing`, the one in hand.
+ * partial files left by a process that died mid-copy — never `writing`, the one in hand. The copies
+ * made before a migration (`openDb`) go once they are older than the oldest nightly one kept.
  */
 export function rotate(dir: string, keep: number, writing?: string): string[] {
   const files = readdirSync(dir);
   const own = files.filter((f) => OWN_NAME.test(f)).sort().reverse();
   const stale = files.filter((f) => OWN_PARTIAL.test(f) && f !== writing);
-  const old = [...own.slice(keep), ...stale];
+  const writtenAt = (f: string): number => statSync(join(dir, f)).mtimeMs;
+  const oldestKept = own[keep - 1];
+  const outlived = own.length > keep && oldestKept !== undefined
+    ? files.filter((f) => SCHEMA_COPY.test(f) && writtenAt(f) < writtenAt(oldestKept))
+    : [];
+  const old = [...own.slice(keep), ...stale, ...outlived];
   for (const f of old) rmSync(join(dir, f));
   return old;
 }
