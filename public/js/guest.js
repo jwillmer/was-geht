@@ -21,7 +21,7 @@
  * document that does not parse is moved aside to `wg.guest.v1.corrupt` and a fresh one begun:
  * a guest's state is worth keeping, but never worth an error on screen.
  */
-import { DISCARD_REASONS, HARD_REASONS } from "./format.js";
+import { answeredAdmission, DISCARD_REASONS, HARD_REASONS } from "./format.js";
 
 export const GUEST_KEY = "wg.guest.v1";
 export const CORRUPT_KEY = "wg.guest.v1.corrupt";
@@ -787,6 +787,8 @@ export function createGuestStore({
       for (const field of ["cost_adult_cents", "cost_child_cents", "cost_note"]) {
         if (field in answers) out[field] = answers[field];
       }
+      // The server judged the price without the guest's own answer.
+      out.admission = answeredAdmission(answers) ?? o.admission;
       if (Object.keys(answers).length) {
         const layers = isObject(o.field_layers) ? { ...o.field_layers } : {};
         for (const field of Object.keys(answers)) layers[field] = "human";

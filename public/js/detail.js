@@ -11,7 +11,7 @@ import * as api from "./api.js";
 import { failText } from "./api.js";
 import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
-  DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
+  answeredAdmission, DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, OPEN_INTRO, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
@@ -108,12 +108,10 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
     fallbackPanel(outing, ctx),
 
     section("Was wir wissen", null,
-      known.length
-        ? h("dl.factgrid", { style: "margin:0" }, ...known.map((k) => h("div",
-          h("dt", k.label),
-          h("dd", k.href ? h("a", { href: k.href, target: "_blank", rel: "noopener noreferrer" }, `${k.value} ↗`) : k.value),
-          k.byUs ? h("div.byus", "von uns geprüft") : null)))
-        : h("p.note", { style: "margin:0" }, "Noch nichts, außer wo der Ort liegt.")),
+      h("dl.factgrid", { style: "margin:0" }, ...known.map((k) => h("div",
+        h("dt", k.label),
+        h("dd", k.href ? h("a", { href: k.href, target: "_blank", rel: "noopener noreferrer" }, `${k.value} ↗`) : k.value),
+        k.byUs ? h("div.byus", "von uns geprüft") : null)))),
 
     section("Wisst ihr mehr?", null,
       // The intro asks for answers; a device has no answer buttons, so it is not asked.
@@ -302,6 +300,8 @@ async function answer(root, outing, def, value, ctx) {
 
 const withFact = (outing, def, value) => ({
   ...outing,
+  // Taken back, nobody here can say what the server would make of the place without it.
+  ...(def.field === "cost_note" ? { admission: answeredAdmission({ cost_note: value }) ?? "unknown" } : {}),
   facts: { ...outing.facts, [def.field]: value },
   field_layers: { ...outing.field_layers, [def.field]: "human" },
 });

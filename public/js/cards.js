@@ -94,16 +94,12 @@ export const tagChips = (outing) => (outing.payoff?.length
   : [h("span.tag.tag--none", "Eher zum Anschauen")]);
 
 /**
- * The coin, in four steps: frei · € · €€ · €€€.
- *
- * A step is a glance; a price is a detail. What decides a Saturday morning is whether the
- * afternoon costs nothing, a little, or enough to think about — the exact figure sits in the
- * tooltip and on the detail sheet. When nobody stated a price at all the coin says so in
- * words rather than showing an empty purse, because "unknown" and "free" are different
- * answers and this app is not allowed to blur them.
+ * What it costs, as the words of `costOf`, or nothing where it has none: most places are open
+ * ground, and a label saying that nobody recorded a price there would only be noise.
  */
 export function coin(item) {
   const c = costOf(item);
+  if (!c.label) return null;
   const cls = c.tier === 0 ? "coin free" : c.tier === null ? "coin open" : "coin";
   return h(`span.${cls.split(" ").join(".")}`, { title: c.title },
     s("svg", { width: 11, height: 11, viewBox: "0 0 12 12", fill: "none", stroke: "currentColor", "stroke-width": 1.3, "aria-hidden": "true" },

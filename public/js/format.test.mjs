@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { creditText, eventOff, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, reminderPhrase, thumb } from "./format.js";
+import {
+  costOf, creditText, eventOff, factRows, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, reminderPhrase, rowMeta, thumb,
+  withinBudget,
+} from "./format.js";
 
 /**
  * The rendition-or-remote decision, which is the one that decides whether a phone shows a
@@ -256,4 +259,52 @@ test("a Termin that is off says so, the certain word before the vague one", () =
     [{ postponed: true }, "Verschoben"],
     [{ postponed: true, withdrawn: true }, "Steht nicht mehr im Kalender des Veranstalters"],
   ]) assert.equal(eventOff(flags)?.title, title, JSON.stringify(flags));
+});
+
+test("a place is called kostenlos only where that is recorded, and „Nur kostenlos“ leaves out what may charge", () => {
+  // admission and what is recorded; the card, the place's own page, „Nur kostenlos“, „bis 10 €“
+  for (const [item, card, page, free, under10] of [
+    [{ admission: "free", cost_adult_cents: 0 }, "kostenlos", "kostenlos", true, true],
+    [{ admission: "price", cost_adult_cents: 600, cost_child_cents: 350 }, "Eintritt 6 €", "6 € · Kind 3,50 €", false, true],
+    [{ admission: "price", cost_adult_cents: 1200, cost_child_cents: 0 }, "Eintritt 12 €", "12 € · Kind kostenlos", false, false],
+    [{ admission: "price", cost_note: "Erwachsene 4,50 €, Kinder 2 €" }, "Eintritt 4,50 €", "Erwachsene 4,50 €, Kinder 2 €", false, true],
+    [{ admission: "price", cost_note: "kostenpflichtig, Betrag unbekannt" }, "Eintritt", "kostet etwas, den Betrag kennen wir nicht", false, false],
+    [{ admission: "open_ground" }, "", "wissen wir nicht", true, true],
+    [{ admission: "usually_charged" }, "Eintritt möglich", "wissen wir nicht. Solche Orte kosten oft etwas.", false, false],
+    [{ admission: "unknown" }, "", "wissen wir nicht", false, false],
+    [{ admission: "unknown", cost_note: "Spende" }, "", "Spende", false, false],
+    // A card this phone stored before the server sent the field.
+    [{}, "", "wissen wir nicht", false, false],
+  ]) {
+    const said = JSON.stringify(item);
+    assert.equal(costOf(item).label, card, said);
+    assert.equal(factRows({ ...item, facts: item }).known.find((k) => k.label === "Eintritt").value, page, said);
+    assert.equal(withinBudget(item, 0), free, said);
+    assert.equal(withinBudget(item, 10), under10, said);
+    assert.doesNotMatch(rowMeta(item), /frei|undefined/, said);
+  }
+});
+
+test("the page asks about admission only while nobody has recorded it", () => {
+  const asks = (detail) => factRows(detail).open.some((q) => q.field === "cost_note");
+  for (const [admission, facts, want] of [
+    ["open_ground", {}, true], ["usually_charged", {}, true], ["unknown", {}, true],
+    ["free", {}, false], ["price", {}, false], ["free", { cost_note: "kostenlos" }, false],
+  ]) assert.equal(asks({ admission, facts }), want, admission);
+});
+
+test("a Termin is kostenlos only when its announcement says that and nothing else", () => {
+  for (const [price, label, free] of [
+    [null, "Preis nicht angegeben", false],
+    ["Eintritt frei", "kostenlos", true],
+    ["kostenlos", "kostenlos", true],
+    ["5 € / Kind 3 €", "€", false],
+    ["70,- € zzgl. Museumseintritt", "€€€", false],
+    ["Museumseintritt", "Museumseintritt", false],
+    ["Freier Eintritt für alle, die beim Ernten mithelfen!", "Preis: siehe Ankündigung", false],
+  ]) {
+    const ev = { kind: "event", price };
+    assert.equal(costOf(ev).label, label, price);
+    assert.equal(withinBudget(ev, 0), free, price);
+  }
 });

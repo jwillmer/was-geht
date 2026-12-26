@@ -181,40 +181,38 @@ export function rowMeta(o) {
 
 // ── what it costs ─────────────────────────────────────────────────────────────────
 
+/** "6 €", "4,50 €". */
+const euro = (cents) => (cents === null || cents === undefined ? null
+  : `${cents % 100 === 0 ? cents / 100 : de(cents / 100, 2)} €`);
+
 /**
  * Admission, as far as anybody has written it down.
  *
- * A PLACE and an EVENT are deliberately not treated alike, and this is the one place in the
- * app where an absent value means two different things.
+ * "Kostenlos" is said only where it is recorded (ADR 0002). For a PLACE the server decides which
+ * case it is (`admission`, src/core/admission.ts) and this only words it:
  *
- *   A place with no admission recorded anywhere is **free**. A forest playground, a gorge, a
- *   ruin on a hill: nobody charges for those and nobody writes "kostenlos" on a website
- *   about them. Marking six hundred of them "Preis unbekannt" would bury the handful that
- *   really do cost money, which is the opposite of informative.
+ *   free             "kostenlos"
+ *   price            "Eintritt", with the amount where one is recorded
+ *   open_ground      nothing: a wood has no till, and nobody recorded that it has none
+ *   usually_charged  "Eintritt möglich": nothing recorded, and this kind of place often charges
+ *   unknown          nothing
  *
- *   An event with no price is **unknown**. A guided cave tour that published no price has
- *   not thereby become free, and a family that asked for "nur kostenlos" and was sent to one
- *   would have been told something untrue. So an unpriced event never passes a budget cap.
+ * An EVENT is read off the announcement's own price line, and says so when there is none.
  *
- * `cost_note` is the third state and belongs to neither: "kostenpflichtig, Betrag unbekannt"
- * is a source stating there IS a charge without saying how much. It is not free, and it
- * cannot be compared against a cap, so it fails every budget filter except "Egal".
- *
- * Returns `{ tier, label, title, cents }`. `tier` is 0 for free, 1–3 for the coin steps, and
- * null when the amount is genuinely not known.
+ * Returns `{ tier, label, title, cents }`. `tier` is 0 for free, 1 to 3 for the coin steps, and
+ * null when the amount is not known. `cents` is what a budget is compared with, null when nothing
+ * can be said; open ground counts as 0 there and is still not labelled. An empty `label` is no label.
  */
-const TIERS = ["frei", "€", "€€", "€€€"];
+const TIERS = ["kostenlos", "€", "€€", "€€€"];
 
 /**
- * Wording that ASSERTS no admission charge. Shared by both branches of `costOf`: the place
- * side had it and the event side did not, which is how an event whose source says "Eintritt
- * frei" came to be excluded from the "Nur kostenlos" filter and badged "Preis offen", with
- * its own tooltip showing the verbatim words that contradict the badge.
- *
- * Deliberately narrow, and it runs AFTER `parseEuroCents`, so any text that names an amount
- * is priced by the amount: "Eintritt frei für Kinder, sonst 5 €" is a 5 € event.
+ * An announcement that says free and nothing else. "Freier Eintritt für alle, die beim Ernten
+ * mithelfen" is free for somebody else, and the list of such conditions is never complete.
  */
-const SAYS_FREE = /kostenlos|kostenfrei|eintritt frei|freier eintritt|gratis|umsonst/i;
+const SAYS_FREE = /^(?:(?:der )?eintritt:? (?:ist )?)?(?:kostenlos|kostenfrei|frei|gratis|umsonst)[.!]?$|^freier eintritt[.!]?$|^kein eintritt[.!]?$/i;
+
+/** A price line without an amount is shown as it is while it fits the coin. */
+const PRICE_WORDS_MAX = 24;
 
 const tierOf = (cents) => {
   const eur = cents / 100;
@@ -223,57 +221,67 @@ const tierOf = (cents) => {
 };
 
 export function costOf(item) {
-  if (item?.kind === "event") {
-    const text = String(item.price || "").trim();
-    if (!text) {
-      return {
-        tier: null, cents: null, label: "Preis offen",
-        title: "Die Ankündigung nennt keinen Preis. Das heißt nicht umsonst — es heißt ungeprüft.",
-      };
-    }
-    const cents = parseEuroCents(text);
-    // A source that SAYS free has asserted a price, and the place branch below has always
-    // read it that way. Reading the same sentence as "unknown" for an event put "Eintritt
-    // frei" behind the "Nur kostenlos" filter — the one budget it obviously belongs in.
-    if (cents === null && SAYS_FREE.test(text)) {
-      return { tier: 0, label: "frei", cents: 0, title: text };
-    }
-    if (cents === null) return { tier: null, cents: null, label: "Preis offen", title: text };
-    const tier = tierOf(cents);
-    return { tier, label: TIERS[tier], cents, title: text };
+  return item?.kind === "event" ? eventCost(item) : placeCost(item);
+}
+
+function eventCost(item) {
+  const text = String(item.price || "").trim();
+  if (!text) {
+    return { tier: null, cents: null, label: "Preis nicht angegeben", title: "Die Ankündigung nennt keinen Preis." };
   }
-
-  const adult = item?.cost_adult_cents;
-  const note = String(item?.cost_note || "").trim();
-
-  if (adult !== null && adult !== undefined) {
-    const tier = tierOf(adult);
-    const child = item.cost_child_cents;
-    const title = [
-      adult === 0 ? "kostenlos" : `${de(adult / 100, 2)} €`,
-      child === null || child === undefined ? null : `Kind ${child === 0 ? "frei" : `${de(child / 100, 2)} €`}`,
-      note || null,
-    ].filter(Boolean).join(" · ");
-    return { tier, label: TIERS[tier], cents: adult, title };
+  const cents = parseEuroCents(text) ?? (SAYS_FREE.test(text) ? 0 : null);
+  if (cents === null) {
+    return { tier: null, cents, label: text.length <= PRICE_WORDS_MAX ? text : "Preis: siehe Ankündigung", title: text };
   }
+  const tier = tierOf(cents);
+  return { tier, label: TIERS[tier], cents, title: text };
+}
 
-  if (note) {
-    const cents = parseEuroCents(note);
-    if (cents !== null) {
-      const tier = tierOf(cents);
-      return { tier, label: TIERS[tier], cents, title: note };
+function placeCost(item) {
+  const nothing = { tier: null, cents: null, label: "", title: "" };
+  switch (item?.admission) {
+    case "free": return { tier: 0, cents: 0, label: "kostenlos", title: "kostenlos" };
+    case "price": {
+      const cents = item.cost_adult_cents ?? (parseEuroCents(String(item.cost_note || "")) || null);
+      return cents === null
+        ? { ...nothing, label: "Eintritt", title: "Kostet Eintritt. Den Betrag kennen wir nicht." }
+        : { tier: tierOf(cents), cents, label: `Eintritt ${euro(cents)}`, title: item.cost_note || `Eintritt ${euro(cents)}` };
     }
-    // A note that says it is free is an assertion, not an absence.
-    if (SAYS_FREE.test(note)) {
-      return { tier: 0, label: "frei", cents: 0, title: note };
-    }
-    return { tier: null, cents: null, label: "kostet", title: note };
+    case "open_ground": return { ...nothing, cents: 0 };
+    case "usually_charged": return { ...nothing, label: "Eintritt möglich", title: "Den Preis kennen wir nicht. Solche Orte kosten oft etwas." };
+    // Also a card stored on this phone before the server sent the field.
+    default: return nothing;
   }
+}
 
-  return {
-    tier: 0, label: "frei", cents: 0, assumed: true,
-    title: "Kein Eintritt erfasst — Wald, Wiese und Weg kosten nichts.",
-  };
+/** The "Eintritt" row on a place's own page: what is recorded, or that nothing is. */
+function admissionText(admission, facts) {
+  const note = String(facts.cost_note || "").trim();
+  const adult = facts.cost_adult_cents ?? null;
+  const child = facts.cost_child_cents ?? null;
+  switch (admission) {
+    case "free": return "kostenlos";
+    case "price": {
+      const amounts = [euro(adult), child === null ? null : `Kind ${child === 0 ? "kostenlos" : euro(child)}`]
+        .filter(Boolean).join(" · ");
+      // The words are worth reading only when they carry an amount of their own.
+      const words = parseEuroCents(note) === null ? null : note;
+      return [amounts, words].filter(Boolean).join("\n") || "kostet etwas, den Betrag kennen wir nicht";
+    }
+    case "usually_charged": return "wissen wir nicht. Solche Orte kosten oft etwas.";
+    default: return note || (child === 0 ? "Kinder kostenlos, sonst wissen wir es nicht" : "wissen wir nicht");
+  }
+}
+
+/**
+ * What the family's own answer to "Kostet es Eintritt?" makes of a place, in the server's terms;
+ * null when they said nothing about it. For the answers the server has not seen.
+ */
+export function answeredAdmission({ cost_adult_cents: adult, cost_note: note }) {
+  if (typeof adult === "number") return adult > 0 ? "price" : "free";
+  if (!note) return null;
+  if (SAYS_FREE.test(note)) return "free";
+  return parseEuroCents(note) > 0 || /kostet/i.test(note) ? "price" : "unknown";
 }
 
 /**
@@ -306,7 +314,10 @@ export const BUDGETS = [
 
 export const budgetCap = (id) => BUDGETS.find((b) => b[0] === id)?.[2] ?? null;
 
-/** True when the item is known to cost no more than the cap. Unknown never counts as under. */
+/**
+ * True when nothing speaks against the item costing no more than the cap: a recorded price under
+ * it, recorded free, or open ground. Unknown never counts as under.
+ */
 export function withinBudget(item, cap) {
   if (cap === null || cap === undefined) return true;
   const c = costOf(item);
@@ -974,8 +985,6 @@ function seasonText(mask) {
   return on.length && on.length < 12 ? on.join(" · ") : null;
 }
 
-const euro = (cents) => (cents === null || cents === undefined ? null : `${de(cents / 100, 2)} €`);
-
 /**
  * Every fact the app can hold, in the order it matters to this family.
  *
@@ -994,7 +1003,7 @@ export const FACTS = [
   { field: "picnic_ok", label: "Picknick", ask: "Kann man picknicken?", options: [["Ja", 1], ["Nein", 0]], render: jaNein },
   { field: "food_onsite", label: "Einkehr", ask: "Gibt es vor Ort etwas zu essen?", options: [["Ja", 1], ["Nein", 0]], render: jaNein },
   { field: "bbq_ok", label: "Grillen", ask: "Darf man grillen?", options: [["Ja", 1], ["Nein", 0]], render: jaNein },
-  { field: "cost_note", label: "Kosten", ask: "Kostet es Eintritt?", options: [["Kostenlos", "kostenlos"], ["Eintritt", "kostet Eintritt"]], render: (v) => (v ? String(v) : null) },
+  { field: "cost_note", label: "Eintritt", ask: "Kostet es Eintritt?", options: [["Kostenlos", "kostenlos"], ["Eintritt", "kostet Eintritt"]], render: (v) => (v ? String(v) : null) },
 ];
 
 const FACT_BY_FIELD = new Map(FACTS.map((f) => [f.field, f]));
@@ -1030,11 +1039,9 @@ export function factRows(detail, skipped = []) {
       : (detail.parking_note || null));
 
   const f = detail.facts || {};
-  for (const def of FACTS) push(def.field, def.label, def.render(f[def.field]));
-
-  const cost = [euro(f.cost_adult_cents), f.cost_child_cents === null || f.cost_child_cents === undefined ? null : `Kind ${euro(f.cost_child_cents)}`]
-    .filter(Boolean).join(" · ");
-  push("cost_adult_cents", "Eintritt", cost || null);
+  for (const def of FACTS) if (def.field !== "cost_note") push(def.field, def.label, def.render(f[def.field]));
+  // Always there: that nobody knows the price is worth knowing before the drive.
+  push(layers.cost_note === "human" ? "cost_note" : "cost_adult_cents", "Eintritt", admissionText(detail.admission, f));
   if (f.opening_hours) {
     // What somebody of the family wrote is words already.
     const said = hoursText(f.opening_hours) ?? (layers.opening_hours === "human" ? f.opening_hours : null);
@@ -1045,6 +1052,7 @@ export function factRows(detail, skipped = []) {
   push("weather", "Wetter", f.weather || null);
 
   const knownFields = new Set(known.map((k) => k.field));
+  if (f.cost_note || detail.admission === "free" || detail.admission === "price") knownFields.add("cost_note");
   const open = FACTS.filter((def) => !knownFields.has(def.field) && !skipped.includes(def.field));
 
   return { known, open };

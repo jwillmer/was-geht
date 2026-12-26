@@ -274,20 +274,14 @@ export async function renderSetup(view, ctx) {
       section("Neu oder bewährt?", "eine Antwort",
         h("div.wrap", ...NOVELTY.map(([id, label]) => chip(label, setup.novelty === id, () => { setSetup({ novelty: id }); redraw(); })))),
 
-      /**
-       * Budget. Free is the normal case and the filter says so.
-       *
-       * A place with no admission recorded anywhere counts as free — a forest playground is
-       * not charging anybody. A place whose source says "kostenpflichtig" without naming an
-       * amount does NOT count as under any cap, because nothing in the corpus says it is.
-       */
       section("Was darf es kosten?", "pro Person",
         h("div.wrap", ...BUDGETS.map(([id, label]) =>
           chip(label, setup.budget === id, () => { setSetup({ budget: id }); redraw(); }))),
-        setup.budget === "frei"
-          ? h("p.note", { style: "margin:0" },
-            "Termine ohne Preisangabe lassen wir weg: Ob sie etwas kosten, wissen wir nicht.")
-          : null),
+        setup.budget === "egal"
+          ? null
+          : h("p.note", { style: "margin:0" },
+            "Orte, bei denen Eintritt üblich ist und wir den Preis nicht kennen, lassen wir weg. "
+            + "Termine ohne Preisangabe auch.")),
 
       // One toggle, not the mock's two. "Kinderwagen" would be the other, and it is left
       // out on purpose: 77 of 926 outings state `stroller_ok`, so switching it on would
@@ -442,8 +436,7 @@ function fetchMore(deckEl, view, ctx) {
  * Built separately rather than by dressing an event up as an outing, because the two differ
  * in exactly the places a card shows. There is no photograph (nobody licensed one), no payoff
  * tags (those are a standing judgement about a permanent place), and no endorsement. The
- * coin is here for the same reason it is on a place — except that for an event an absent
- * price reads "Preis offen", not "frei".
+ * coin is here for the same reason it is on a place, except that an event without a price says so.
  */
 function eventCardEl(ev, depth, view, ctx) {
   const { layer, shot } = picture({ ...ev, slug: `termin-${ev.id}`, name: ev.title });

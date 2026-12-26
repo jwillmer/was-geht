@@ -402,3 +402,15 @@ test("'nur Neues' leaves out the places the guest has visited; other lists keep 
   assert.deepEqual(g.excludedIds(), []);
   assert.deepEqual(g.excludedIds({ unvisitedOnly: true }), [9]);
 });
+
+test("a guest's own answer about admission decides the price label, and taking it back restores the server's", () => {
+  const { g } = store();
+  const label = () => g.overlay({ id: 1, admission: "usually_charged", cost_note: null }).admission;
+  assert.equal(label(), "usually_charged");
+  g.patchFacts(1, { cost_note: "kostenlos" });
+  assert.equal(label(), "free");
+  g.patchFacts(1, { cost_note: "kostet Eintritt" });
+  assert.equal(label(), "price");
+  g.patchFacts(1, { cost_note: null });
+  assert.equal(label(), "usually_charged");
+});

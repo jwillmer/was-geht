@@ -91,7 +91,7 @@ export async function fetchStack() {
   // Standing in front of the stack is not standing outside the filter. The ring is already
   // applied server-side (`maxDriveMinutes` above, and "Zwei Stunden" is folded into it by
   // `stackFilter`), and the budget is applied here for the same reason it is applied to the
-  // places: only this side knows that an event with no fee recorded is UNKNOWN, not free.
+  // places: only this side reads the price line of an announcement.
   //
   // The wishes and "kühle Orte" deliberately do NOT filter events, and that is not an
   // oversight. An event card carries no payoff tags and no shade fact — 25 of the 32 upcoming
@@ -120,10 +120,9 @@ export async function fetchStack() {
  *
  * The budget cap is applied here rather than on the server. `/api/outings` has no price
  * filter, and giving it one would mean deciding server-side what an absent fee means — which
- * is exactly the judgement that differs between a place and an event (see `costOf`). So the
- * rule stays in one place: a place with no fee recorded is free and survives every cap; a
- * place whose source says "kostenpflichtig" without an amount cannot be shown to be under one
- * and does not.
+ * is exactly the judgement that differs between a place and an event (see `costOf`). So a
+ * place stays under a cap when it is recorded as free or under it, or is open ground; one that
+ * charges an amount nobody recorded, or may well charge, does not.
  */
 function arrange(items) {
   const cap = budgetCap(setup.budget);

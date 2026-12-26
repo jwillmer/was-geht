@@ -439,7 +439,7 @@ function drawEvent(view, ev, ctx) {
 
   const facts = [
     ["Wann", [dayHeading(ev.next_occurrence), clock].filter(Boolean).join(" · ")],
-    ["Preis", c.tier === null ? null : c.title],
+    ["Preis", ev.price || null],
     ["Anmeldung", ev.signup || null],
     // The sentence the suitability verdict was formed from. Shown so the family can disagree
     // with the judgement rather than having to trust it.
@@ -458,9 +458,8 @@ function drawEvent(view, ev, ctx) {
       h("span.kicker", off ? null : { style: "color:var(--accent)" },
         [relDay(diff), dayHeading(ev.next_occurrence)].filter(Boolean).join(" · ")),
       h("b", { style: "font-size:var(--fs-action)" }, clock),
-      // Price and signup are the two fields the harvest is still being written for. Absent
-      // is rendered as absent — a tour with no published price is unknown, not free.
-      h("p.note", { style: "margin:0" }, c.tier === null ? c.title : `Preis: ${c.title}`),
+      // A tour with no published price is unknown, not free, and says so.
+      h("p.note", { style: "margin:0" }, ev.price ? `Preis: ${c.title}` : c.title),
       off ? null : h("p.note", { style: "margin:0" },
         ev.signup || "Ob man sich anmelden muss, wissen wir nicht. Schaut vor der Fahrt in die Ankündigung."),
       // Who put it on, and the way to everything else they put on. Inside this panel rather

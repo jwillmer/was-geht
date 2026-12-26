@@ -1126,11 +1126,8 @@ a { color: var(--accent); }
 /* ── what it costs ──────────────────────────────────────────────────────────────── */
 
 /*
- * frei · € · €€ · €€€, and the two honest non-answers.
- *
- * `.open` is "Preis offen" and is dashed on purpose: a place with no fee recorded is free, an
- * event with no published price is UNKNOWN, and the two must not look alike. Hover carries the
- * source's own wording, which is the only place a real amount is ever shown.
+ * The words of `costOf` (format.js). `.open` is a price nobody told us and is dashed on purpose:
+ * it must not look like the recorded ones.
  */
 .coin {
   display: inline-flex; align-items: center; gap: var(--sp-2);
