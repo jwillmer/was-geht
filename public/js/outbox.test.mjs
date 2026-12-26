@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addVisit, flushOutbox, getMeta, patchFacts, pendingWrites, removeBookmark, removeVisit, addBookmark, setDeviceSession,
+  addVisit, createPerson, flushOutbox, getMeta, listPeople, patchFacts, pendingWrites, removeBookmark, removeVisit, addBookmark, setDeviceSession,
   setAccountSession, setGuestSession, snooze, unsnooze,
 } from "./api.js";
 
@@ -372,4 +372,77 @@ test("a visit the server will not let go stays as it was", async (t) => {
   await assert.rejects(removeVisit({ clientRef, outingId: 3 }), { status: 401 });
   net.answer = ({ method }) => (method === "POST" ? 201 : assert.fail("nothing was taken back"));
   assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+});
+
+test("a child whose saving was never confirmed is not added twice", async (t) => {
+  const net = phone(t, offline);
+  const paul = { name: "Paul", role: "kid", bornYear: 2022, guest: 0, likes: ["wasser"], note: null };
+  // A cousin of the same name was there before, and stays as he is.
+  const roster = [{ ...paul, id: 1, guest: 1 }];
+  const server = (cut) => ({ method, url, body }) => {
+    if (method === "GET") return Response.json({ people: roster });
+    if (method === "PATCH") return Response.json(Object.assign(roster.find((p) => url.endsWith(`/${p.id}`)), body));
+    roster.push({ ...body, id: roster.length + 1, age: 4, initial: "P" });
+    if (cut) throw new TypeError("cut off");
+    return Response.json(roster.at(-1), { status: 201 });
+  };
+  const notes = () => roster.map((p) => p.note);
+  net.answer = server(false);
+  await listPeople();
+  net.answer = server(true);
+  await assert.rejects(createPerson(paul), { offline: true });
+  net.answer = server(false);
+  await listPeople(); // the household page, looked at in between
+  assert.equal((await createPerson({ ...paul, note: "kurzer Weg" })).id, 2);
+  assert.deepEqual(notes(), [null, "kurzer Weg"], "with what was changed in the form since");
+
+  // It never arrived: then it is added, and nobody who was there is written over.
+  net.answer = offline;
+  await assert.rejects(createPerson({ ...paul, note: "zu Besuch" }));
+  net.answer = server(false);
+  assert.equal((await createPerson({ ...paul, note: "zu Besuch" })).id, 3);
+  assert.deepEqual(notes(), [null, "kurzer Weg", "zu Besuch"]);
+});
+
+test("the later of two answers wins, whichever of the two is heard of first", async (t) => {
+  const dead = () => { throw new TypeError("dead"); };
+  // [the older, the newer, which of them waits in the outbox afterwards]
+  for (const [first, second, parked] of [
+    [dead, 200, []], [dead, dead, [false]], [200, dead, [false]], [200, 200, []],
+    // The newer one was refused, so the older is the last word after all.
+    [dead, 500, [true]],
+  ]) {
+    for (const firstEndsFirst of [false, true]) {
+      const label = `${first.name || first}, ${second.name || second}, first ends first: ${firstEndsFirst}`;
+      const net = phone(t, offline);
+      let release;
+      const gate = new Promise((done) => { release = done; });
+      net.answer = async ({ body }) => {
+        if (body.toilets !== firstEndsFirst) await gate;
+        const how = body.toilets ? first : second;
+        return typeof how === "function" ? how() : how;
+      };
+      const older = patchFacts(7, { toilets: true });
+      const newer = patchFacts(7, { toilets: false }).catch((err) => err.status);
+      if (firstEndsFirst && first === 200) await older;
+      if (!firstEndsFirst && second !== 500) await newer;
+      const heard = Date.now();
+      release();
+      await Promise.all([older, newer]);
+      assert.deepEqual(net.parked().map((e) => e.body.toilets), parked, label);
+      // Whatever the server may have taken of the older one, the one that waits is newer.
+      for (const e of net.parked()) assert.ok(e.at >= heard, label);
+    }
+  }
+});
+
+test("an answer sent later says how long ago it was given", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-02T10:00:00Z") });
+  const net = phone(t, offline);
+  await patchFacts(7, { toilets: true });
+  t.mock.timers.setTime(Date.parse("2026-09-04T10:00:00Z"));
+  net.answer = () => 200;
+  await flushOutbox();
+  await patchFacts(7, { shade: true });
+  assert.deepEqual(net.sent.map((c) => c.body), [{ toilets: true, ageMs: 2 * 86_400_000 }, { shade: true }]);
 });

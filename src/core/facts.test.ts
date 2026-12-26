@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
 import { getOuting } from "./outings.ts";
-import { setFacts } from "./facts.ts";
+import { setFacts, userFacts } from "./facts.ts";
 import { deriveFacts, parseCharge } from "../pipeline/stages/facts.ts";
 import { createHouseholdOfOne } from "./household.ts";
 
@@ -126,6 +126,28 @@ test("clearing a fact hands the viewer back to what the source says", () => {
     0,
     "clearing deletes the overlay row rather than storing an empty one",
   );
+});
+
+test("an answer that arrives late counts from when it was given, and never from the future", () => {
+  const db = freshDb();
+  const id = makeOuting(db);
+  const read = () => userFacts(db, HOUSEHOLD_USER_ID, id)["toilets"];
+  const answeredAt = () => (db.prepare("SELECT answered_at AS at FROM user_outing_facts WHERE outing_id = ?").get(id) as { at: string }).at;
+
+  const DAY = 86_400_000;
+  setFacts(db, HOUSEHOLD_USER_ID, id, { toilets: true }, DAY);
+  assert.ok(answeredAt() < new Date(Date.now() - DAY / 2).toISOString());
+  setFacts(db, HOUSEHOLD_USER_ID, id, { toilets: false }, 2 * DAY);
+  assert.equal(read(), 1, "an older one does not replace it");
+  setFacts(db, HOUSEHOLD_USER_ID, id, { toilets: null }, 2 * DAY);
+  assert.equal(read(), 1, "nor take it back");
+  for (const wrong of [-DAY, "gestern", null]) {
+    setFacts(db, HOUSEHOLD_USER_ID, id, { toilets: false }, wrong);
+    assert.ok(answeredAt() <= new Date().toISOString(), String(wrong));
+    assert.equal(read(), 0);
+  }
+  setFacts(db, HOUSEHOLD_USER_ID, id, { toilets: true });
+  assert.equal(read(), 1);
 });
 
 test("unknown and malformed fields are rejected, not silently stored", () => {

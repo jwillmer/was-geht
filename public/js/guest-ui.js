@@ -12,7 +12,7 @@
  *
  * AND THE IMPORT. After a Google sign-in, a browser that still holds guest state is asked
  * once per boot whether to carry it into the account's household (POST /api/guest/import).
- * The store is cleared only on the server's 200. A refusal keeps it and says why; no signal or
+ * The store is cleared only on the server's 200, and only if it is still the one that was sent. A refusal keeps it and says why; no signal or
  * a server fault keeps it too, and the next boot asks again. The import is idempotent on the
  * store's `importId`, so asking again after a lost answer cannot import twice.
  *
@@ -152,7 +152,7 @@ export async function runImport(payload, { post = postImport, clear = clearGuest
   }
   const { status, body } = answer;
   if (status === 200) {
-    clear();
+    clear(payload.importId);
     return { kind: "done", result: body };
   }
   if (status >= 400 && status < 500) return { kind: "refused", status, line: refusalLine(status, body) };

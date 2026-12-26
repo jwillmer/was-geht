@@ -279,18 +279,42 @@ async function durableWrite(method, path, body, label, { typed = false } = {}) {
   // nothing to park, and a guest's write must never be replayed to the server later.
   if (guestSession()) return request(method, path, body);
   const item = { id: newClientRef(), method, path, body, label, at: Date.now() };
+  const subject = subjectOf(item);
+  const word = giveWord(subject, item.id);
+  try {
+    const answer = await sendOrPark(item, subject, word, typed);
+    word.settle(true);
+    return answer;
+  } catch (err) {
+    word.settle(false);
+    throw err;
+  }
+}
+
+async function sendOrPark(item, subject, word, typed) {
+  const { method, path, body } = item;
   const signal = hasSignal();
   try {
     const answer = await request(method, path, body, { timeout: WRITE_TIMEOUT });
     const parked = readOutbox();
-    const still = withoutSuperseded(parked, item);
-    if (still.length !== parked.length) writeOutbox(still);
+    if (parked.some((x) => subject !== null && subjectOf(x) === subject)) {
+      // The newer word that waits counts from now, or the server would take it for the older one.
+      writeOutbox(word.overtaken() ? countFromNow(parked, subject) : withoutSuperseded(parked, item));
+    }
     return answer;
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
     const signIn = typed && err.status === 401 && accountSession();
     if (!unreached(err) && !signIn) throw err;
-    if (mayHaveArrived(err, signal)) item.unsure = true;
+    const arrived = mayHaveArrived(err, signal);
+    // The newer word was sent or is parked: this one would only come after it and win.
+    if (await word.replaced()) {
+      if (arrived) writeOutbox(countFromNow(readOutbox(), subject));
+      return { superseded: true };
+    }
+    if (arrived) item.unsure = true;
+    // Not the moment of the tap: an older word may have arrived while this one hung.
+    item.at = Date.now();
     if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
       if (signIn) throw err;
       throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
@@ -334,6 +358,41 @@ const withoutSuperseded = (items, newer) => {
   return subject === null ? items : items.filter((item) => subjectOf(item) !== subject);
 };
 
+/** The parked word on a subject counts from now: the server just may have taken an older one. */
+const countFromNow = (items, subject) =>
+  items.map((x) => (subject !== null && subjectOf(x) === subject ? { ...x, at: Date.now() } : x));
+
+/** The last word this page was given on each subject. */
+const lastWord = new Map();
+
+/**
+ * Notes a word on a subject before it is sent, so an older one still under way can tell that it
+ * was overtaken. `settle(false)` takes a word back that was refused: the one before it counts again.
+ */
+function giveWord(subject, id) {
+  let settled;
+  const word = { id, prev: lastWord.get(subject), ok: null, done: new Promise((resolve) => { settled = resolve; }) };
+  if (subject !== null) lastWord.set(subject, word);
+  const last = () => lastWord.get(subject) ?? word;
+  word.overtaken = () => last() !== word;
+  /** Whether a newer word reached the server or the outbox; waits for one that is under way. */
+  word.replaced = async () => {
+    while (word.overtaken()) if (await last().done) return true;
+    return false;
+  };
+  word.settle = (ok) => {
+    word.ok = ok;
+    if (ok) word.prev = undefined;
+    while (lastWord.get(subject)?.ok === false) lastWord.set(subject, lastWord.get(subject).prev);
+    settled(ok);
+  };
+  return word;
+}
+
+/** An entry as it is sent late: an answer says how long ago it was given. */
+const lateBody = ({ path, body, at }) =>
+  (/\/facts$/.test(path) && at ? { ...body, ageMs: Math.max(0, Date.now() - at) } : body);
+
 let flushing = null;
 
 /**
@@ -370,7 +429,7 @@ async function flushNow() {
     passed.add(item.id);
     const signal = hasSignal();
     try {
-      const answer = await request(item.method, item.path, item.body, { timeout: WRITE_TIMEOUT });
+      const answer = await request(item.method, item.path, lateBody(item), { timeout: WRITE_TIMEOUT });
       // A visit taken back before anybody knew its number (`removeVisit`): this is the number.
       if (item.undone && answer?.id) await deleteVisit(answer.id);
       sent += 1;
@@ -631,7 +690,9 @@ export const removeBookmark = (id) =>
 /** The household roster. */
 export async function listPeople() {
   const body = await request("GET", "/api/people");
-  return body?.people ?? [];
+  const people = body?.people ?? [];
+  knownPeople = new Set(people.map((p) => p.id));
+  return people;
 }
 
 export async function listCollections() {
@@ -767,7 +828,30 @@ export const removeFromCollection = (collectionId, outingId) =>
  * that is worse than being told it did not work. The roster is edited on the sofa on wifi;
  * a rating is the write that has to survive a car park, and it still does.
  */
-export const createPerson = (person) => request("POST", "/api/people", person);
+export async function createPerson(person) {
+  // Saved again after an attempt nobody answered: it may have arrived all the same. What was
+  // changed in the form since is then a change to that person.
+  if (unheard !== null && unheard.sent.name === person.name && unheard.sent.role === person.role) {
+    const { sent, before } = unheard;
+    const there = (await listPeople()).find((p) => !before.has(p.id)
+      && Object.keys(sent).every((key) => JSON.stringify(p[key]) === JSON.stringify(sent[key])));
+    const answer = there && await updatePerson(there.id, person);
+    unheard = null;
+    if (answer) return answer;
+  }
+  try {
+    return await request("POST", "/api/people", person);
+  } catch (err) {
+    if (unreached(err)) unheard = { sent: person, before: knownPeople };
+    throw err;
+  }
+}
+
+/** The person whose saving was cut off, as they were sent, and who was on the roster before. */
+let unheard = null;
+
+/** Everybody on the roster when it was last read: one of them is not who was being added. */
+let knownPeople = new Set();
 
 export const updatePerson = (id, patch) => request("PATCH", `/api/people/${id}`, patch);
 

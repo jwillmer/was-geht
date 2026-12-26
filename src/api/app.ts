@@ -2308,8 +2308,9 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
         json(res, 404, { error: "no such outing" });
         return;
       }
-      const body = await readJsonBody(req);
-      const result = setFacts(db, userId, outingId, body);
+      // `ageMs` comes with an answer that waited in a phone's outbox; see `setFacts`.
+      const { ageMs, ...answers } = await readJsonBody(req);
+      const result = setFacts(db, userId, outingId, answers, ageMs);
       if (result.updated.length === 0 && result.cleared.length === 0) {
         json(res, 400, { error: "nothing writable in that patch", ...result });
         return;

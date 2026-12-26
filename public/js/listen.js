@@ -177,6 +177,7 @@ async function fillSystemLists(slot, open, navigate) {
         run: async () => {
           try {
             const res = await api.unsnooze(outing.id);
+            if (res?.superseded) return;
             placeChanged(outing.id, { kind: "back", queued: res?.queued === true });
             toast(`„${outing.name}“ ist wieder dabei.`);
             renderAgain(slot, open, navigate);

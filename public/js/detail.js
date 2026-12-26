@@ -301,6 +301,8 @@ function questionRow(root, outing, def, ctx) {
 async function answer(root, outing, def, value, ctx) {
   try {
     const res = await api.patchFacts(outing.id, { [def.field]: value });
+    // Another answer was given while this one hung: that one is on the page.
+    if (res?.superseded) return;
     if (Array.isArray(res?.updated) && !res.updated.includes(def.field)) {
       toast(`„${def.label}“ wurde nicht gespeichert.`);
       return;
@@ -350,6 +352,7 @@ async function afterWrite(outing, res, known) {
 async function undoAnswer(root, outing, def, ctx) {
   try {
     const res = await api.patchFacts(outing.id, { [def.field]: null });
+    if (res?.superseded) return;
     placeChanged(outing.id, { kind: "facts", queued: res?.queued === true });
     const fresh = await afterWrite(outing, res, withFact(outing, def, null));
     const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;

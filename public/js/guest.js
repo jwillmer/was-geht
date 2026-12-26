@@ -913,8 +913,13 @@ export function createGuestStore({
       && !doc.discards.length && !doc.people.length && !doc.facts.length && !doc.bookmarks.length;
   };
 
-  /** Forget the guest state (after an import, or on request). The corrupt copy, if any, stays. */
-  const clear = () => {
+  /**
+   * Forget the guest state (after an import, or on request). The corrupt copy, if any, stays.
+   * With `importId` only the store that went out under it: one that was added to meanwhile, in
+   * another tab, has the next id (`change`) and comes again whole.
+   */
+  const clear = (importId = null) => {
+    if (importId !== null && read().importId !== importId) return;
     memo = null;
     try { storage?.removeItem(GUEST_KEY); } catch { /* blocked storage held nothing */ }
   };
@@ -1006,5 +1011,5 @@ export const hasVisits = () => guestStore().hasVisits();
 export const metaFamily = () => guestStore().metaFamily();
 export const exportForImport = () => guestStore().exportForImport();
 export const isEmpty = () => guestStore().isEmpty();
-export const clear = () => guestStore().clear();
+export const clear = (importId) => guestStore().clear(importId);
 export const isUnsaved = () => guestStore().isUnsaved();

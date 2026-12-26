@@ -91,11 +91,17 @@ export function coerceFact(field: string, value: unknown): number | string | nul
   return coerce(kind, value);
 }
 
+/**
+ * `ageMs` is how long ago the person answered, for an answer that waited on a phone without a
+ * signal: it does not replace a later one. An age and not a time, because a phone's clock may be
+ * wrong. What is no age, or would lie in the future, counts as just now.
+ */
 export function setFacts(
   db: Db,
   userId: number,
   outingId: number,
   patch: FactsPatch,
+  ageMs?: unknown,
 ): FactsResult {
   const result: FactsResult = { updated: [], cleared: [], rejected: [] };
   const values: Record<string, number | string | null> = {};
@@ -117,20 +123,24 @@ export function setFacts(
 
   if (result.updated.length === 0 && result.cleared.length === 0) return result;
 
-  const at = nowIso();
+  const now = nowIso();
+  const age = typeof ageMs === "number" && ageMs > 0 ? Math.min(ageMs, Date.parse(now)) : 0;
+  const at = new Date(Date.parse(now) - age).toISOString();
   tx(db, () => {
     const write = db.prepare(
       `INSERT INTO user_outing_facts (user_id, household_id, outing_id, field, value, answered_at)
        VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?)
        ON CONFLICT(household_id, outing_id, field) DO UPDATE SET
-         value = excluded.value, answered_at = excluded.answered_at, user_id = excluded.user_id`,
+         value = excluded.value, answered_at = excluded.answered_at, user_id = excluded.user_id
+       ${at === now ? "" : "WHERE excluded.answered_at >= user_outing_facts.answered_at"}`,
     );
     for (const field of result.updated) write.run(userId, userId, outingId, field, String(values[field]), at);
 
     const forget = db.prepare(
-      `DELETE FROM user_outing_facts WHERE household_id = ${HOUSEHOLD_OF} AND outing_id = ? AND field = ?`,
+      `DELETE FROM user_outing_facts WHERE household_id = ${HOUSEHOLD_OF} AND outing_id = ? AND field = ?
+         ${at === now ? "" : "AND answered_at <= ?"}`,
     );
-    for (const field of result.cleared) forget.run(userId, outingId, field);
+    for (const field of result.cleared) forget.run(userId, outingId, field, ...(at === now ? [] : [at]));
   });
 
   return result;

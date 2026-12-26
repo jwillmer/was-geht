@@ -629,6 +629,8 @@ const SNOOZE_DAYS = 28;
 /** "Nicht heute": four weeks out of the stack. */
 export async function snoozePlace(id) {
   const res = await api.snooze(id, SNOOZE_DAYS, "nicht heute");
+  // Brought back while this one hung.
+  if (res?.superseded) return;
   const until = res?.until ?? new Date(Date.now() + SNOOZE_DAYS * 86_400_000).toISOString();
   placeChanged(id, { kind: "snoozed", until, queued: res?.queued === true });
 }

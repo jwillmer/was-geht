@@ -116,6 +116,12 @@ The pattern this project explicitly forbids, still present in one place:
   **nothing listens for it**.
 - A Termin's Beleg line renders `ev.licence`/`ev.attribution`, which `SELECT_LIST` never selects.
 - One geocoded row flips "Nach Gegend" to a near-empty view (`flecken.js:82` uses `.some()`).
+- **What can still go wrong between guest, account and a lost connection** (random test,
+  2026-12-26; none seen in use). What is deleted while an import is on its way, or after its answer
+  was lost, comes back with it, as does an answer taken back: neither leaves a trace to compare.
+  A visit undone in one tab while another tab is sending it stays. With the browser's storage full:
+  a visit whose answer was cut off is reported as not saved though it was, one undone after such a
+  cut can stay, and an entry a tab holds only in memory overwrites what another tab saved since.
 
 ## Phone performance
 

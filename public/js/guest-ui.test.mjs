@@ -36,7 +36,7 @@ test("what the caps leave out is said before sending; nothing left out says noth
 });
 
 test("a 200 clears the store and hands back the result", async () => {
-  let cleared = 0;
+  const cleared = [];
   // The ImportResult shape of src/core/guest-types.ts: `unknown`/`invalid` are counts per kind.
   const result = {
     importId: "x",
@@ -50,12 +50,12 @@ test("a 200 clears the store and hands back the result", async () => {
       duplicatePeople: 0,
     },
   };
-  const outcome = await runImport({ version: 1 }, {
+  const outcome = await runImport({ version: 1, importId: "x" }, {
     post: async () => ({ status: 200, body: result }),
-    clear: () => { cleared += 1; },
+    clear: (importId) => { cleared.push(importId); },
   });
   assert.equal(outcome.kind, "done");
-  assert.equal(cleared, 1);
+  assert.deepEqual(cleared, ["x"], "that store, and no other");
   assert.equal(importedLine(outcome.result), "Übernommen: 3 Orte auf Listen, 3 Besuche. 4 übersprungen (nicht mehr vorhanden oder schon da). "
     + "Nicht übernommen, weil etwas daran nicht stimmt: 1 Antwort.");
 });

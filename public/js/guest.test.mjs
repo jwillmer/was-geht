@@ -450,3 +450,14 @@ test("a guest's own answer about admission decides the price label, and taking i
   g.patchFacts(1, { cost_note: null });
   assert.equal(label(), "usually_charged");
 });
+
+test("after an import only the store that was sent is cleared", () => {
+  const { g } = store();
+  g.addVisit({ clientRef: "a", outingId: 1 });
+  const sent = g.exportForImport().payload.importId;
+  g.addVisit({ clientRef: "b", outingId: 2 }); // from another tab, while the import runs
+  g.clear(sent);
+  assert.deepEqual(g.exportForImport().payload.visits.map((v) => v.clientRef), ["a", "b"]);
+  g.clear(g.exportForImport().payload.importId);
+  assert.equal(g.isEmpty(), true);
+});
