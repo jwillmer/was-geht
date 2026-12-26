@@ -1524,7 +1524,7 @@ or `fee` is recorded for 58, 29 free and 29 charged. `core/admission.ts` sorts t
 | `price` | 29 | recorded |
 | `open_ground` | 554 | playgrounds, trails, reserves, waterfalls, barbecue places, ruins, deer pens |
 | `usually_charged` | 142 | 66 pools, 28 minigolf, 13 museums, 11 zoos, 6 show caves, others |
-| `unknown` | 315 | 65 of 81 caves, 78 castles, 76 palaces, 37 towers, monasteries, others |
+| `unknown` | 315 | 66 of 81 caves, 78 castles, 76 palaces, 37 towers, monasteries, others |
 
 Under "Nur kostenlos" stay 583 (531 without look-at-only). Every place in `open_ground` and
 `usually_charged` was read by eye. What decided the rules:
@@ -1535,4 +1535,4 @@ Under "Nur kostenlos" stay 583 (531 without look-at-only). Every place in `open_
 - **A cave entrance in OSM says nothing about a ticket desk.** The Olgahöhle and the Hohle Fels
   carry the same tags as a hole in a rock, so caves are never open ground.
 - **Observation towers are mostly unknown**: some take a coin at the top. Only 24/7 counts.
-- **Weak spot:** Burg Hohengundelfingen is privately owned and counts as open ground.
+- **Not checked:** whether a single ruin in `open_ground` has a gate or a money box after all.
