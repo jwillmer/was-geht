@@ -1062,6 +1062,12 @@ export const OPEN_INTRO = "Wart ihr schon hier? Dann wisst ihr mehr als wir.";
 // ── warnings, straight from the flags ─────────────────────────────────────────────
 
 export function warning(o) {
+  if (o.memorial) {
+    return {
+      cls: "look", kicker: "Ort des Gedenkens",
+      text: "Kein Ausflug mit kleinen Kindern. Er steht hier, damit nicht vergessen wird, was geschehen ist.",
+    };
+  }
   if (o.look_at_only) {
     return {
       cls: "look", kicker: "Nur zum Schauen",

@@ -213,7 +213,7 @@ const article = (parts: string[]): string => `<article class="pad" data-server>\
 
 const LICENCE_LINE = `${esc(LICENCE.attribution)}. Die Daten sind offen (<a href="${esc(LICENCE.url)}">${esc(LICENCE.id)}</a>), `
   + `mehr unter <a href="/daten">Offene Daten</a>.`;
-const FOOT = `<p>${LICENCE_LINE} <a href="/">Weitere Ausflüge mit Kindern</a></p>`;
+const FOOT = `<p>${LICENCE_LINE} <a href="/ausfluege">Weitere Ausflüge mit Kindern</a></p>`;
 
 /** The app's own origin without a trailing slash, as `core/public.ts` builds its links. */
 const trimmed = (ctx: PublicContext): string => (ctx.origin ?? "").replace(/\/+$/, "");
@@ -229,7 +229,7 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
   const photo = ownPhoto(p.photos, origin);
   const where = [p.municipality, p.district].filter((s) => s !== null).join(", ");
   const drive = p.drive_minutes_from_eningen === null ? "" : `${p.drive_minutes_from_eningen} Minuten ${FROM}.`;
-  const memorial = p.memorial ? "Eine Gedenkstätte, kein Ausflug mit kleinen Kindern." : "";
+  const memorial = p.memorial ? "Ein Ort des Gedenkens, kein Ausflug mit kleinen Kindern. Er steht hier, damit nicht vergessen wird, was geschehen ist." : "";
   const lookOnly = p.look_at_only && !p.memorial ? "Zum Anschauen: Es ist nicht bekannt, dass Kinder dort etwas machen können." : "";
   const intro = [memorial, where && `${where}.`, drive].filter((s) => s !== "").join(" ");
   const sources = p.sources.slice(0, 8).map((s) => {
@@ -248,9 +248,9 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
       url: p.app_url,
       origin,
       photo: photo && { url: photo.url, alt: `Foto von ${p.name}`, caption: `Foto: ${creditOf(photo)}` },
-      ld: p.memorial ? null : {
+      ld: {
         "@context": "https://schema.org",
-        "@type": "TouristAttraction",
+        "@type": p.memorial ? "LandmarksOrHistoricalBuildings" : "TouristAttraction",
         name: p.name,
         url: p.app_url,
         ...(p.summary === null ? {} : { description: p.summary }),

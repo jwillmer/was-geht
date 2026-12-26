@@ -40,7 +40,7 @@ export type PublicPhoto = {
 };
 
 /** Said wherever a place with `memorial` is given out, because its name alone may not say it. */
-export const MEMORIAL_NOTE = "This is a memorial site that remembers acts of violence, not an outing with small children.";
+export const MEMORIAL_NOTE = "This is a memorial site that remembers acts of violence, not an outing with small children. It is listed so that what happened there is not forgotten.";
 
 /** Where something we say about a place came from. */
 export type PublicSource = {
@@ -68,7 +68,8 @@ export type PublicPlace = {
   look_at_only: boolean;
   /**
    * True: a site that remembers violence, a killing centre or a war memorial. Not an outing with
-   * small children; a list names one only to somebody who searches for it by name.
+   * small children; a list names one only to somebody who searches for it or for places of remembrance,
+   * and otherwise says that there is one (`memorials_not_listed`).
    */
   memorial: boolean;
   /** True: recorded as open for part of the year. False only means that nothing is recorded. */

@@ -228,6 +228,7 @@ function sendGeoJson(
       offset: page.offset,
       ...(page.not_recorded ? { not_recorded: page.not_recorded } : {}),
       ...(page.search ? { search: page.search } : {}),
+      ...(page.memorials_not_listed ? { memorials_not_listed: page.memorials_not_listed } : {}),
       ...remarks,
       features: collection.features,
     },
@@ -371,7 +372,7 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
   look_at_only: { type: "boolean", description: "true: nothing recorded there for a child to do; a place to look at." },
   memorial: {
     type: "boolean",
-    description: `true: ${MEMORIAL_NOTE} Lists hold one only when q names it; the downloads hold all.`,
+    description: `true: ${MEMORIAL_NOTE} Lists hold one only when q names it or asks for places of remembrance (Gedenkstätte), and count the others in memorials_not_listed; the downloads hold all.`,
   },
   seasonal: { type: "boolean", description: "false means nothing is recorded, not that it is open all year." },
   tags: { type: "array", items: str, description: "Tag keys; /tags maps them to labels." },
@@ -522,6 +523,10 @@ const pageOfRef = (ref: string) => ({
               "With indoor or max_drive_minutes: how many places match everything else but have no record of it. They are not in items.",
             properties: { indoor: { type: "integer" }, drive_minutes: { type: "integer" } },
           },
+          memorials_not_listed: {
+            type: "integer",
+            description: "Memorials of violence that match as well and are not in items. Ask with q=Gedenkstätte to see them.",
+          },
           search: {
             type: "object",
             description:
@@ -561,8 +566,9 @@ export function openApi(origin: string): unknown {
       title: "was-geht open data",
       version: "1",
       description:
-        "Unpromoted outdoor places for families around Eningen unter Achalm, and family Termine nearby. " +
-        "Read-only, no key. Every response carries the licence.",
+        "Places for a day out with children and family events (Termine) within about an hour's drive of Eningen unter Achalm " +
+        "(Reutlingen, Tübingen, Schwäbische Alb, Germany). Read-only, no key. null means unknown, never no or free. " +
+        "Use limit=10 when a person will read the answer. Every response carries the licence.",
       license: { name: LICENCE.id, url: LICENCE.url },
     },
     servers: [{ url: `${origin}${BASE}` }],

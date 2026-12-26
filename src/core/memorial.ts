@@ -1,6 +1,7 @@
 import type { Db } from "../db/index.ts";
 import { normalizeName } from "../lib/geo.ts";
 import { queryWords } from "./search.ts";
+import { REMEMBRANCE_WORDS } from "./search-words.ts";
 
 /**
  * A place that remembers violence: a concentration camp, a killing centre, a war memorial.
@@ -70,9 +71,12 @@ const SHORT_WORDS = ["kz", "ns"];
 /**
  * Whether somebody who searches for `q` means this very place: one of the words is in its name, and
  * is neither its town nor a word for any castle or wood. A family that asks what there is in that
- * town, or for a castle, did not ask for it.
+ * town, or for a castle, did not ask for it. Somebody who asks for a place of remembrance did,
+ * whatever it is called.
  */
 export function asksFor(q: string, { names, municipality }: Memorial): boolean {
+  const asked = ` ${normalizeName(q)} `;
+  if (REMEMBRANCE_WORDS.some((w) => asked.includes(` ${w} `))) return true;
   const name = new Set(normalizeName(names).split(" "));
   const town = new Set(normalizeName(municipality ?? "").split(" "));
   const words = [

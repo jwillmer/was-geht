@@ -134,6 +134,8 @@ export type Page<T> = {
    * for something else, and `read_as` says what, so "Regen" is not taken for "suits any rain".
    */
   search?: { matched: SearchMode; read_as?: Reading[] };
+  /** Memorials of violence that match as well and are not in `items`; see `PlaceQuery.memorials`. */
+  memorials_not_listed?: number;
 };
 
 const clampLimit = (n: number | undefined): number =>
@@ -373,7 +375,8 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
         look_at_only: r.look_at_only === 1,
         memorial: memorials.has(id),
         seasonal: r.seasonal === 1,
-        tags: (tags.get(id) ?? []).map((t) => t.key),
+        // A view or a rock to climb is not what a memorial is there for.
+        tags: memorials.has(id) ? [] : (tags.get(id) ?? []).map((t) => t.key),
         endorsement: r.endorsement,
         drive_minutes_from_eningen: r.drive_minutes,
         cost: { adult_cents: r.cost_adult_cents, child_cents: r.cost_child_cents, note: r.cost_note },
@@ -472,6 +475,8 @@ export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext 
     ...(query.maxDriveMinutes !== undefined ? { drive_minutes: countPlaces(db, query, "drive_minutes") } : {}),
   };
   const total = countOutings(db, PUBLIC_VIEWER, filter);
+  // Left out of a list for a day out, but never in silence.
+  const memorials = query.memorials ? 0 : countPlaces(db, { ...query, memorials: true }) - total;
   return {
     total,
     limit,
@@ -479,6 +484,7 @@ export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext 
     items: hydratePlaces(db, page, ctx),
     ...(query.q && total > 0 ? { search: howMatched(db, query.q, filter) } : {}),
     ...(Object.keys(notRecorded).length > 0 ? { not_recorded: notRecorded } : {}),
+    ...(memorials > 0 ? { memorials_not_listed: memorials } : {}),
   };
 }
 
@@ -614,8 +620,11 @@ export function publicPlace(db: Db, idOrSlug: string | number, ctx: PublicContex
 /** A page of the app with an address of its own, for the site map and the home page's links. */
 export type Entry = { name: string; town: string | null; url: string };
 
-/** Every place with a page of its own but the memorials of violence, those that independent sources vouch for most first, then the nearest. */
-export function placeEntries(db: Db, ctx: PublicContext = {}): Entry[] {
+/**
+ * Every place with a page of its own, those that independent sources vouch for most first, then the
+ * nearest. The memorials of violence are apart, for they are no suggestion for a day out.
+ */
+export function placeEntries(db: Db, ctx: PublicContext = {}): { outings: Entry[]; memorials: Entry[] } {
   const origin = trimOrigin(ctx);
   const rows = db
     .prepare(
@@ -624,7 +633,11 @@ export function placeEntries(db: Db, ctx: PublicContext = {}): Entry[] {
     )
     .all() as Array<{ id: number; slug: string; name: string; municipality: string | null }>;
   const memorials = memorialsOfViolence(db);
-  return rows.filter((r) => !memorials.has(r.id)).map((r) => ({ name: r.name, town: r.municipality, url: placeUrl(origin, r.id, r.slug) }));
+  const entry = (r: (typeof rows)[number]): Entry => ({ name: r.name, town: r.municipality, url: placeUrl(origin, r.id, r.slug) });
+  return {
+    outings: rows.filter((r) => !memorials.has(r.id)).map(entry),
+    memorials: rows.filter((r) => memorials.has(r.id)).map(entry),
+  };
 }
 
 /** Every coming Termin with a page of its own, soonest first, with the Berlin day it starts or goes on. */

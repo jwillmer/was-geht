@@ -36,6 +36,12 @@ export type Meaning = {
   ambiguous?: true;
 };
 
+/** What somebody types who looks for a place that remembers violence, without knowing its name. */
+export const REMEMBRANCE_WORDS: readonly string[] = [
+  "gedenkstaette", "gedenkstaetten", "gedenkort", "gedenkorte", "gedenken", "mahnmal", "mahnmale", "erinnerungsort", "erinnerungsorte",
+  "nationalsozialismus", "ns zeit", "ns verbrechen", "holocaust", "euthanasie",
+];
+
 export const MEANINGS: readonly Meaning[] = [
   // Conditions.
   {
@@ -104,6 +110,11 @@ export const MEANINGS: readonly Meaning[] = [
   { words: ["turm", "tuerme", "aussichtsturm"], as: "Turm", kinds: ["obs_tower", "hist_tower"] },
   { words: ["aussicht", "ausblick", "aussichtspunkt"], as: "Aussicht", kinds: ["obs_tower", "viewpoint"], tags: ["aussicht"] },
   { words: ["museum", "museen"], as: "Museum", kinds: ["museum"] },
+  {
+    // Also what opens the memorials of violence in the open lists: `asksFor` in `memorial.ts`.
+    words: REMEMBRANCE_WORDS, as: "Ort des Gedenkens",
+    names: ["gedenkstaette", "toetungsanstalt", "konzentrationslager", "kriegerdenkmal", "euthanasie"],
+  },
   { words: ["zug", "zuege", "eisenbahn", "lok", "dampflok", "lokomotive"], as: "Eisenbahn", names: ["eisenbahn"] },
   {
     words: ["auto", "autos", "motorrad", "motorraeder", "oldtimer", "fahrzeuge"],

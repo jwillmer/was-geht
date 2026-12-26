@@ -61,7 +61,7 @@ async function mcp(origin: string, name: string, args: object): Promise<{ note?:
   return JSON.parse(result.content[0].text);
 }
 
-test("no list for families names a memorial of violence: the app, the open API, the assistants' search, the site map", async () => {
+test("no list for families names a memorial of violence: the app, the open API, the assistants' search, the home page", async () => {
   const app = await setUp();
   for (const path of ["/api/outings?limit=50", "/api/outings?limit=50&maxDriveMinutes=60", "/api/outings?limit=50&payoff=aussicht"]) {
     assert.deepEqual(ids(((await (await fetch(app.origin + path)).json()) as { items: Item[] }).items), OUTINGS, path);
@@ -76,7 +76,25 @@ test("no list for families names a memorial of violence: the app, the open API, 
   }
   const tags = (await mcp(app.origin, "list_tags", {})).data as Array<{ key: string; places: number }>;
   assert.equal(tags.find((t) => t.key === "aussicht")?.places, 2, "the count is what a search for it finds");
-  for (const path of ["/sitemap.xml", "/"]) assert.ok(!/grafeneck|ehrenhain/i.test(await (await fetch(app.origin + path)).text()), path);
+  assert.ok(!/grafeneck|ehrenhain/i.test(await (await fetch(app.origin)).text()));
+});
+
+test("it is not left out in silence: the lists count it, a search for places of remembrance and the site map have it", async () => {
+  const app = await setUp();
+  const { data } = await mcp(app.origin, "search_places", { town: "Hayingen" });
+  assert.equal(data.memorials_not_listed, 4);
+  assert.equal((await mcp(app.origin, "search_places", { q: "Spielplatz" })).data.memorials_not_listed, undefined);
+  for (const q of ["Gedenkstätte", "Gedenkstätten Nationalsozialismus", "Euthanasie"]) {
+    const found = await mcp(app.origin, "search_places", { q });
+    assert.ok(ids(found.data.items).includes(9001), q);
+    assert.equal(found.data.memorials_not_listed, undefined, q);
+    assert.deepEqual(found.data.items.find((i: Item) => i.id === 9001).tags, [], "nothing to climb and no view");
+  }
+  const inApp = (await (await fetch(`${app.origin}/api/outings?q=${encodeURIComponent("Gedenkstätte")}`)).json()) as { items: Item[] };
+  assert.equal(inApp.items.find((i) => i.id === 9001)?.memorial, true);
+  const own = (await (await fetch(`${app.origin}/api/outings/grafeneck`)).json()) as Item;
+  assert.equal(own.memorial, true, "the app's page must not call it a place for an evening for two");
+  assert.match(await (await fetch(`${app.origin}/sitemap.xml`)).text(), /\/ort\/grafeneck</);
 });
 
 test("asked for by name, it is found and said to be a memorial and not an outing with small children", async () => {
@@ -113,7 +131,7 @@ test("asked for by name, it is found and said to be a memorial and not an outing
   const page = await fetch(`${app.origin}/ort/grafeneck`);
   const html = await page.text();
   assert.equal(page.status, 200);
-  assert.match(html, /Eine Gedenkstätte, kein Ausflug mit kleinen Kindern\./);
+  assert.match(html, /Ein Ort des Gedenkens, kein Ausflug mit kleinen Kindern\./);
   assert.ok(!html.includes("TouristAttraction") && !html.includes("Weitere Ausflüge"));
 });
 

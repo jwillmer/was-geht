@@ -251,7 +251,7 @@ test("a memorial of violence gets no payoff, theme or view at all", () => {
 
 // ------------------------------------------------------------- the text search meets the themes
 
-test("q=Burg finds a ruin by the burg theme the repair wrote; a look-at-only memorial stays hidden", () => {
+test("q=Burg finds a ruin by the burg theme the repair wrote; a memorial is found by its name and never suggested", () => {
   seedOuting(30, poi("ruin", "Hohenurach", 0), [], ["klettern"]);
   seedOuting(31, poi("castle", "Tötungsanstalt Grafeneck", 0), [], ["klettern", "aussicht"]);
   repairTags(db, { apply: true });
@@ -262,7 +262,7 @@ test("q=Burg finds a ruin by the burg theme the repair wrote; a look-at-only mem
   assert.deepEqual(found({ q: "Burg" }), ["Hohenurach"], "a tag match, not a name match");
   assert.deepEqual(found({ q: "Ruine" }), ["Hohenurach"]);
   assert.equal(countOutings(db, HOUSEHOLD_USER_ID, { q: "Burg" }), 1, "the count agrees");
-  assert.deepEqual(found({ q: "Grafeneck" }), [], "look-at-only stays off the deck by default");
+  assert.deepEqual(found({ q: "Grafeneck" }), ["Tötungsanstalt Grafeneck"], "whoever asks for it finds it");
   for (const stack of [{}, { maxDriveMinutes: 60 }, { payoff: ["klettern"] }, { payoff: ["aussicht"] }]) {
     assert.ok(!found(stack).includes("Tötungsanstalt Grafeneck"), JSON.stringify(stack));
   }

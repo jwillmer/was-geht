@@ -49,6 +49,18 @@ export type PublicMcpContext = {
 export const MCP_PATH = "/mcp";
 
 /**
+ * How the server is called in the MCP registry (`server.json`) and on its server card. The version
+ * goes up with every change to the tools: a registry entry cannot be changed, only followed by a
+ * newer one. `src/api/well-known.test.ts` holds `server.json` to this.
+ */
+export const SERVER_INFO = {
+  name: "io.github.jwillmer/was-geht",
+  title: "Wohin heute?",
+  version: "1.2.0",
+  description: "Outings and family events around Reutlingen, Germany: caves, castles, playgrounds, pools.",
+} as const;
+
+/**
  * A search answers with a short list for a model to choose from, not a download: a hundred full
  * records were 190 000 characters, more than Claude accepts. The API pages up to 500.
  */
@@ -242,7 +254,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
   const { db } = ctx;
   const pub: PublicContext = { origin: ctx.origin, ...(ctx.now ? { now: ctx.now } : {}) };
   const server = new McpServer(
-    { name: "was-geht", title: "Wohin heute?", version: "1.1.0" },
+    { name: "was-geht", title: SERVER_INFO.title, version: SERVER_INFO.version },
     { instructions: INSTRUCTIONS },
   );
 
@@ -263,7 +275,8 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         MISSING + " Cost: 0 is free, amounts are in cents.",
         ADMISSION,
         "look_at_only true: nothing is recorded for a child to do there.",
-        "Memorials of violence are left out unless q names one; memorial true marks it.",
+        "Memorials of violence are not listed unless q names one or asks for places of remembrance",
+        "(q: 'Gedenkstätte'); memorial true marks them, memorials_not_listed counts those left out.",
       ].join("\n"),
       inputSchema: args({
         q: z.string().optional().describe("one or two nouns, e.g. 'Höhle' or 'Burg Hohenneuffen'; every word must match the name, town, tags or summary, or be an everyday word we know (Schwimmbad, Rollator)"),
@@ -536,7 +549,12 @@ export async function handlePublicMcp(req: IncomingMessage, res: ServerResponse,
     return true;
   }
   if (req.method !== "POST") {
-    rpcError(res, 405, -32000, "Method not allowed.", { allow: "POST, OPTIONS" });
+    const at = ctx.origin.replace(/\/+$/, "");
+    rpcError(
+      res, 405, -32000,
+      `Method not allowed. This is an MCP server: connect to it with an MCP client (Streamable HTTP, POST). How: ${at}/ki. Without MCP: ${at}/llms.txt`,
+      { allow: "POST, OPTIONS" },
+    );
     return true;
   }
 

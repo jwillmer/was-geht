@@ -89,7 +89,8 @@ export function creditLine(shot) {
   return h("div.photocredit", { title: creditText(shot.credit) }, ...out);
 }
 
-export const tagChips = (outing) => (outing.payoff?.length
+/** Not for a memorial: nobody goes there for the view. */
+export const tagChips = (outing) => (outing.memorial ? [] : outing.payoff?.length
   ? outing.payoff.slice(0, 3).map((k) => h(`span.tag.tag--${k}`, payoffLabel(k)))
   : [h("span.tag.tag--none", "Eher zum Anschauen")]);
 

@@ -52,10 +52,12 @@ whose calendars we read, listed under `/hosts`, and no others: an empty answer d
 nothing is on.
 
 **Memorials of violence** (a former killing centre, a war memorial) are in the data and marked
-`memorial: true`. The lists of the API and the MCP server leave them out, whatever the filter,
-unless `q` names one, because those lists are read out to families looking for a day out. A lookup by
-id, slug or name finds them, with a `note` that says what the place is, and the dumps hold them all.
-The site map leaves them out.
+`memorial: true`, so that what happened there is not forgotten. The lists of the API and the MCP server
+are read out to families looking for a day out, so they do not put a memorial among the outings. They
+say that there is one (`memorials_not_listed`), and list it when `q` names it or asks for places of
+remembrance (`Gedenkstätte`, `Mahnmal`, `Nationalsozialismus`). A lookup by id, slug or name finds them,
+with a `note` that says what the place is, and carries no tags. The dumps and the site map hold them
+all, and `/ausfluege/orte-des-gedenkens` lists them.
 
 **Hosts and tags** — the event sources and the payoff taxonomy, so filters can be built.
 
@@ -125,7 +127,7 @@ and not every place that would do. This API and the MCP server share the search 
 (`src/core/search-words.ts`), and so does the app, unless its server runs the local model: then the
 app searches by meaning and may order or choose differently.
 
-An answer can carry four remarks:
+An answer can carry these remarks:
 
 - `ignored`, beside `data`: query parameters this route does not have. The answer is **not**
   filtered by them.
@@ -134,11 +136,12 @@ An answer can carry four remarks:
 - `data.not_recorded`, with `indoor` or `max_drive_minutes`: how many places match everything else
   but have no record of that fact. They are not in the list, and they are not a "no".
 
+- `data.memorials_not_listed`: how many memorials match as well and are not in the list; see above.
 - `data.search`, with `q`: `matched` is how the weakest item matched (`name`, `text` or `synonym`),
   and with `synonym`, `read_as` lists each everyday word and its reading, in German:
   `{"word": "regen", "as": "als drinnen erfasst"}`. Show the reading with the results.
 
-With `format=geojson` all four are members of the collection.
+With `format=geojson` all of them are members of the collection.
 
 ## Dumps
 
@@ -192,6 +195,8 @@ running the app:
 | `/ort/<slug>` | One place: title, preview picture with credit, facts, what is not known, schema.org `TouristAttraction`. |
 | `/termine/<id>` | One event: the same with schema.org `Event`. |
 | `/termine/<id>.ics` | The event for a calendar, with a reminder at 18:00 the day before. |
+| `/ausfluege`, `/ausfluege/<kind>` | Places by kind (caves, castles, playgrounds, …), for searches like "Höhlen bei Reutlingen". A place is listed for what it is, not for what is near it. |
+| `/ausfluege/termine` | The family events of the next 60 days. |
 | `/sitemap.xml` | Every place and every coming event; `robots.txt` names it. |
 
 They are read through the same functions as the API. An address the API answers with 404 gets the
@@ -199,8 +204,20 @@ app's own page with status 404 and `noindex`. The structured data holds recorded
 `isAccessibleForFree` appears only when the place is recorded as free, and `endDate` only when the
 announcement has a usable end. With guest mode off, a stranger gets the sign-in page instead.
 
-`/llms.txt` answers in every mode. It tells an AI assistant where the MCP server and the API are,
-and that unknown means unknown.
+## How a program finds its way in
+
+These answer in every mode, to anybody. `src/api/well-known.test.ts` follows every address in them.
+
+| Address | What it is |
+|---------|------------|
+| `/llms.txt` | For an AI assistant: what the data covers, how to read it, whole addresses to open for one that cannot speak MCP. Every page links to it. |
+| `/.well-known/api-catalog` | RFC 9727: where the API, its description and the MCP server are. |
+| `/mcp/server-card`, `/.well-known/ai-catalog.json` | MCP Server Cards (SEP-2127): name, version and address of the MCP server. |
+| `/openapi.json` | Leads to `/api/public/v1/openapi.json`. |
+
+`server.json` in the repository is the entry for the [MCP registry](https://registry.modelcontextprotocol.io).
+A published version cannot be changed: raise `SERVER_INFO.version` (`src/mcp/public.ts`) and
+`server.json` together, then `mcp-publisher login github` and `mcp-publisher publish`.
 
 ## How to cite
 

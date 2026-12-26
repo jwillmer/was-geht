@@ -39,7 +39,7 @@ test("the site map lists every page there is, and every address in it answers", 
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type")!, /^application\/xml/);
   const urls = [...(await res.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]!);
-  assert.deepEqual(urls, ["/", "/daten", ...(existsSync(KI) ? ["/ki"] : []), "/ort/wasserfall", "/ort/9003", "/termine/71"].map((p) => ORIGIN + p));
+  assert.deepEqual(urls, ["/", "/daten", ...(existsSync(KI) ? ["/ki"] : []), "/ausfluege", "/ausfluege/termine", "/ort/wasserfall", "/ort/9003", "/termine/71"].map((p) => ORIGIN + p));
   for (const url of urls) {
     assert.equal((await fetch(url.replace(ORIGIN, app.origin))).status, 200, url);
   }
@@ -75,5 +75,5 @@ test("without guests there is no site map and no list, and /llms.txt still names
   assert.match(text, /\/mcp\)/);
   assert.match(text, /\/api\/public\/v1\/openapi\.json/);
   assert.match(text, /Unknown is unknown/);
-  assert.ok(!text.includes("sitemap.xml"));
+  assert.ok(!/sitemap\.xml|ausfluege/.test(text));
 });

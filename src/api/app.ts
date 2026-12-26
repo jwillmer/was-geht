@@ -145,6 +145,8 @@ import {
 } from "./http.ts";
 import { llmsTxt, robotsLine, sitemapXml, withHomeText } from "./discovery.ts";
 import { eventIcs } from "./ics.ts";
+import { overviewPage } from "./overview.ts";
+import { handleWellKnown } from "./well-known.ts";
 import { entryPage, withPage } from "./pages.ts";
 import { LEGAL_CLEAN_URLS, LEGAL_PAGES } from "./legal.ts";
 import { createStaticFiles, serveMedia, type StaticFiles } from "./static.ts";
@@ -720,6 +722,7 @@ async function routeAboveGate(app: App, req: IncomingMessage, res: ServerRespons
    * Host header: these answers are cached publicly for five minutes and handed on to others,
    * so their addresses must be the canonical ones and not whatever a caller wrote.
    */
+  if (handleWellKnown(req, res, config.appOrigin)) return true;
   if (await handlePublicMcp(req, res, { db: app.publicDb, origin: config.appOrigin })) return true;
   if (handlePublic(req, res, { db: app.publicDb, origin: config.appOrigin, dumpsDir: config.dumpDir })) return true;
 
@@ -1124,6 +1127,15 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     if (path === "/robots.txt" && listed) {
       const robots = `${(await app.files.page("robots.txt")).trimEnd()}\n\n${robotsLine(config.appOrigin)}\n`;
       await app.files.answer(req, res, robots, { type: "text/plain; charset=utf-8" });
+      return;
+    }
+    const overview = listed && !signedOut ? overviewPage(app.publicDb, path, config.appOrigin) : null;
+    if (overview !== null) {
+      await app.files.answer(req, res, overview);
+      return;
+    }
+    if (/^\/ausfluege(\/|$)/.test(path) && listed && !signedOut) {
+      json(res, 404, { error: "not found" });
       return;
     }
     if (path === "/" && listed && !signedOut) {

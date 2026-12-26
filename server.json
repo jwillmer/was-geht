@@ -1,0 +1,10 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jwillmer/was-geht",
+  "title": "Wohin heute?",
+  "description": "Outings and family events around Reutlingen, Germany: caves, castles, playgrounds, pools.",
+  "version": "1.2.0",
+  "websiteUrl": "https://wohin.jwillmer.de/ki",
+  "repository": { "url": "https://github.com/jwillmer/was-geht", "source": "github" },
+  "remotes": [{ "type": "streamable-http", "url": "https://wohin.jwillmer.de/mcp" }]
+}

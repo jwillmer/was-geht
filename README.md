@@ -25,7 +25,8 @@ nothing promotes and no tourism site lists. This project finds those.
   account. A guest's lists stay in their own browser.
 - **Publishes its data** as open data: JSON API, daily GeoJSON download, MCP server.
 - **Can be asked through an AI assistant**, for whoever wants that: `/ki` explains how, and
-  the app works the same without.
+  the app works the same without. Assistants start at <https://wohin.jwillmer.de/llms.txt>; the
+  MCP server is `https://wohin.jwillmer.de/mcp` (read-only, no sign-in).
 
 ## Getting started
 

@@ -22,6 +22,7 @@ import {
   MAX_VISITS,
   recordedRows,
 } from "./limits.ts";
+import { asksFor, memorialsOfViolence } from "./memorial.ts";
 import { modeOf, searchPlaces, type SearchMode } from "./search.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
 
@@ -90,6 +91,8 @@ export type OutingFilter = {
 };
 
 export type OutingSummary = {
+  /** Only there when it is one: a place that remembers violence (`core/memorial.ts`). */
+  memorial?: true;
   id: number;
   slug: string;
   name: string;
@@ -161,7 +164,7 @@ export type OutingSummary = {
   admission: Admission;
 };
 
-type Row = Omit<OutingSummary, "payoff" | "field_layers" | "snoozed_via_name" | "admission"> & {
+type Row = Omit<OutingSummary, "memorial" | "payoff" | "field_layers" | "snoozed_via_name" | "admission"> & {
   admission_evidence: string | null;
   payoff_csv: string | null;
   field_layers: string;
@@ -392,7 +395,13 @@ function buildWhere(
     where.push("o.proximity_ring = ?");
     params.push(filter.ring);
   }
-  if (!filter.includeLookAtOnly) where.push("o.look_at_only = 0");
+  if (!filter.includeLookAtOnly) {
+    // A memorial is never suggested, but whoever searches for it finds it.
+    const { q } = filter;
+    const asked = q ? [...memorialsOfViolence(db)].filter(([, m]) => asksFor(q, m)).map(([id]) => id) : [];
+    where.push(asked.length > 0 ? `(o.look_at_only = 0 OR o.id IN (${asked.map(() => "?").join(", ")}))` : "o.look_at_only = 0");
+    params.push(...asked);
+  }
   if (filter.unvisitedOnly) {
     where.push(
       `NOT EXISTS (SELECT 1 FROM visit v
@@ -547,7 +556,8 @@ export function listOutings(db: Db, userId: number, filter: OutingFilter = {}): 
     .all({ viewer: userId }, ...params, ...orderParams, limit, offset) as Row[];
 
   const viaName = deviceNamer(db, userId);
-  return rows.map((r) => hydrate(r, viaName));
+  const memorials = memorialsOfViolence(db);
+  return rows.map((r) => ({ ...hydrate(r, viaName), ...(memorials.has(r.id) ? { memorial: true as const } : {}) }));
 }
 
 /**
@@ -652,7 +662,7 @@ export function getOuting(
   if (!row) return null;
 
   const viaName = deviceNamer(db, userId);
-  const base = hydrate(row, viaName);
+  const base: OutingSummary = { ...hydrate(row, viaName), ...(memorialsOfViolence(db, [row.id]).size > 0 ? { memorial: true as const } : {}) };
 
   // The corpus's evidence first, then this viewer's own answers over the top of it. Fields
   // nobody has answered stay NULL, which is the correct value and not a gap (ADR 0002).
