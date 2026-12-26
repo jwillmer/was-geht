@@ -281,8 +281,8 @@ export async function renderSetup(view, ctx) {
         setup.budget === "egal"
           ? null
           : h("p.note", { style: "margin:0" },
-            "Orte, bei denen Eintritt üblich ist und wir den Preis nicht kennen, lassen wir weg. "
-            + "Termine ohne Preisangabe auch.")),
+            "Dabei sind auch Wälder, Spielplätze und Ruinen, bei denen kein Eintritt eingetragen ist. "
+            + "Andere Orte und Termine ohne Preisangabe lassen wir weg.")),
 
       // One toggle, not the mock's two. "Kinderwagen" would be the other, and it is left
       // out on purpose: 77 of 926 outings state `stroller_ok`, so switching it on would
