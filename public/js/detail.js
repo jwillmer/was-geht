@@ -20,7 +20,7 @@ import { listPickerSheet } from "./listen.js";
 import { placeUrl, shareButton } from "./share.js";
 import { photoButton } from "./upload.js";
 import {
-  detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
+  detail as loadDetail, deviceMayUi, isDevice, isFavourite, meta, people, placeChanged, setFavourite, setup, skipFact,
   skippedFacts,
 } from "./state.js";
 import { armedButton, clear, failBlock, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
@@ -146,7 +146,8 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
         style: "align-self:flex-start;text-decoration:underline",
         onclick: () => discardSheet(root, outing, ctx),
       }, "Für immer ausblenden …")
-      : null);
+      : null,
+    mistakeLink(outing));
 
   const page = h("div.detail",
     hero(outing, ctx),
@@ -156,6 +157,27 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
   clear(root).append(page);
   root.scrollTop = keepScroll ? scrollTop : 0;
 }
+
+/**
+ * "Stimmt etwas nicht?": a mail to whoever runs this server, where they gave an address for it. It
+ * says which place and nothing else. The address comes in two parts and is put together only in
+ * the tap, so that nothing collecting addresses from pages finds it.
+ */
+function mistakeLink(outing) {
+  if (isDevice()) return null;
+  const link = h("button.btn.quiet", {
+    type: "button", hidden: true, style: "align-self:flex-start;text-decoration:underline",
+  }, "Stimmt etwas nicht?");
+  meta().then(({ contact }) => {
+    if (!Array.isArray(contact) || contact.length !== 2) return;
+    link.hidden = false;
+    link.addEventListener("click", () => { location.href = mailAbout(outing, contact); });
+  }, () => {});
+  return link;
+}
+
+const mailAbout = (outing, contact) =>
+  `mailto:${contact.join("@")}?subject=${encodeURIComponent(`${outing.name} ${placeUrl(outing)}`)}`;
 
 // ── hero ──────────────────────────────────────────────────────────────────────────
 
