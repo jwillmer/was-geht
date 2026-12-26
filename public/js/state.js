@@ -905,8 +905,8 @@ const NOTIF_PREFS_KEY = "wg.notifs.v1";
  */
 export const NOTIF_PREFS = [
   ["vorgemerkt", "Vorgemerkte Termine", "Ab dem Vortag hier, auf dem Sperrbildschirm um 18 Uhr."],
-  ["tagesueberblick", "Was heute läuft", "Ein Überblick, nur wenn im Umkreis etwas ist."],
-  ["neu", "Neue Termine in eurem Umkreis", "Sobald ein Verein oder eine Gemeinde etwas einträgt."],
+  ["tagesueberblick", "Was heute läuft", "Ein Überblick, nur wenn in der Nähe etwas ist."],
+  ["neu", "Neue Termine in der Nähe", "Sobald ein Verein oder eine Gemeinde etwas einträgt."],
 ];
 
 export const notifPrefs = {

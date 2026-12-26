@@ -41,7 +41,7 @@ export function markText(entry) {
 
 /** The one line after a household change threw away writes still waiting for a signal. */
 export const droppedLine = (count) =>
-  count > 0 ? "Nicht gesendete Einträge aus dem alten Haushalt wurden verworfen." : null;
+  count > 0 ? "Einträge aus dem alten Haushalt, die noch nicht gespeichert waren, sind verloren." : null;
 
 const REASONS = {
   code: "Der Code ist abgelaufen, schon benutzt oder falsch.",
@@ -51,17 +51,17 @@ const REASONS = {
   sole_member: "Du bist allein in deinem Haushalt. Verlassen geht nur, wenn noch jemand dabei ist.",
   not_owner: "Nur die Besitzerin oder der Besitzer des Haushalts kann jemanden entfernen.",
   self: "Dich selbst kannst du nicht entfernen. Nimm dafür „Haushalt verlassen“.",
-  not_member: "Diese Person ist nicht mehr im Haushalt. Die Liste ist neu geladen.",
+  not_member: "Diese Person ist nicht mehr im Haushalt.",
   name: "Bitte gib dem Schlüssel einen Namen (höchstens 40 Zeichen).",
 };
 
 /** A refusal from `/api/household…` as a German sentence. `err` is an `ApiError` from api.js. */
 export function householdError(err, what = "Das") {
-  if (err?.offline) return "Ohne Verbindung geht das nicht.";
+  if (err?.offline) return "Ohne Internet geht das gerade nicht.";
   if (err?.status === 429) return "Zu viele Versuche. Bitte später noch einmal.";
   if (err?.reason && REASONS[err.reason]) return REASONS[err.reason];
   if (err?.status === 403) return "Das geht nur, wenn du mit deinem eigenen Konto angemeldet bist.";
-  return `${what} ging nicht — der Server hat abgelehnt.`;
+  return `${what} hat nicht geklappt. Versuch es in ein paar Minuten noch einmal.`;
 }
 
 const BRINGS = [
@@ -71,7 +71,7 @@ const BRINGS = [
   ["snoozes", "weggelegter Ort", "weggelegte Orte"],
   ["bookmarks", "gemerkter Termin", "gemerkte Termine"],
   ["roster", "Person", "Personen"],
-  ["discards", "verworfener Ort", "verworfene Orte"],
+  ["discards", "ausgeblendeter Ort", "ausgeblendete Orte"],
   ["answers", "Antwort", "Antworten"],
 ];
 
@@ -89,7 +89,7 @@ export function bringsLine(brings) {
  * Joining cannot be taken back: leaving later takes nothing along (`leave` in household.ts), so
  * what the joiner brings stays with the household. The preview says so as its own sentence.
  */
-export const JOIN_IS_FINAL = "Beim Verlassen bleibt alles im Haushalt.";
+export const JOIN_IS_FINAL = "Wichtig: Was du mitbringst, bleibt im Haushalt, auch wenn du ihn später verlässt.";
 
 /** The stored name when it is only the default ("Haushalt" or the owner's first name). */
 const firstName = (name) => (typeof name === "string" ? name.trim().split(/\s+/)[0] : "") || null;

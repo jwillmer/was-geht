@@ -29,7 +29,7 @@ import {
 import { markLine, outingRow } from "./cards.js";
 import { CALENDAR_DAYS, eventRow } from "./termine.js";
 import { invalidateNotifs } from "./notifs.js";
-import { clear, fill, h, loadingBlock, openSheet, stateBlock, toast } from "./ui.js";
+import { clear, failBlock, fill, h, loadingBlock, openSheet, toast } from "./ui.js";
 
 export async function renderListen(root, { navigate }) {
   clear(root).append(loadingBlock(3));
@@ -56,16 +56,12 @@ export async function renderListen(root, { navigate }) {
   }
 
   if (listsError) {
-    pad.append(stateBlock(
-      listsError.offline ? "Kein Netz." : "Listen konnten nicht geladen werden.",
-      listsError.offline
-        ? "Ohne Internet können wir eure Listen gerade nicht laden."
-        : listsError.message,
+    pad.append(failBlock(listsError, "Ohne Internet können wir eure Listen gerade nicht laden.",
       h("button.btn", { type: "button", onclick: redraw }, "Nochmal")));
   } else if (!lists.length) {
     pad.append(h("p.note", { style: "margin:0" },
-      "Noch keine Liste. „Für Regentage“, „wenn Oma dabei ist“, „nächsten Sommer“ — "
-      + "Listen sind der schnellste Weg, etwas einmal Gefundenes wiederzufinden."));
+      "Noch keine Liste. „Für Regentage“, „wenn Oma dabei ist“, „nächsten Sommer“: "
+      + "So findet ihr einen Ort später wieder."));
   }
 
   for (const collection of lists) {
@@ -168,7 +164,7 @@ async function fillSystemLists(slot, open, navigate) {
     systemCard(
       "Nicht heute",
       snoozedRes.reason ? "" : places(snoozed.length),
-      "Weggelegt, nicht verworfen. Kommen nach vier Wochen von allein in den Stapel zurück.",
+      "Kommt nach vier Wochen von allein wieder.",
       snoozed, open,
       snoozedRes.reason ? NOT_LOADED : "Gerade liegt nichts weg.",
       (outing) => ({
@@ -177,10 +173,10 @@ async function fillSystemLists(slot, open, navigate) {
           try {
             const res = await api.unsnooze(outing.id);
             placeChanged(outing.id, { kind: "back", queued: res?.queued === true });
-            toast(`„${outing.name}“ ist wieder im Stapel.`);
+            toast(`„${outing.name}“ ist wieder dabei.`);
             renderAgain(slot, open, navigate);
           } catch (err) {
-            toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+            toast(err.offline ? "Ohne Internet geht das gerade nicht." : failText(err));
           }
         },
       }),
@@ -194,12 +190,12 @@ async function fillSystemLists(slot, open, navigate) {
             const { cleared } = await api.unsnoozeAll();
             placeChanged(null, { kind: "back" });
             toast(cleared
-              ? `${cleared} ${cleared === 1 ? "Ort ist" : "Orte sind"} wieder im Stapel.`
+              ? `${cleared} ${cleared === 1 ? "Ort ist" : "Orte sind"} wieder dabei.`
               : "Es lag nichts mehr weg.");
             renderAgain(slot, open, navigate);
           } catch (err) {
             toast(err.offline
-              ? "Ohne Verbindung geht das nicht — das hier lässt sich nicht für später merken."
+              ? "Ohne Internet geht das gerade nicht."
               : failText(err));
           }
         },
@@ -246,12 +242,12 @@ async function fillSystemLists(slot, open, navigate) {
             const { removed, failed: refused } = await unmarkAll();
             invalidateNotifs();
             toast(refused
-              ? `${removed} aufgehoben, ${refused} nicht — was noch vorgemerkt ist, steht hier.`
+              ? `${removed} aufgehoben, ${refused} nicht. Was noch vorgemerkt ist, steht hier.`
               : removed === 1
                 ? "Die Vormerkung ist aufgehoben."
                 : `${removed} Vormerkungen aufgehoben.`);
           } catch (err) {
-            toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+            toast(err.offline ? "Ohne Internet geht das gerade nicht." : failText(err));
           }
           renderAgain(slot, open, navigate);
         },
@@ -279,7 +275,7 @@ async function fillSystemLists(slot, open, navigate) {
             // reopens — that is the point of the distinction, so say so rather than
             // reporting the server's English.
             if (err.status === 409) {
-              toast(`„${entry.name}“ wurde mit einem endgültigen Grund verworfen und kommt nicht zurück.`);
+              toast(`„${entry.name}“ ist für immer ausgeblendet und kommt nicht zurück.`);
             } else {
               toast(failText(err));
             }
@@ -407,14 +403,14 @@ export function newListSheet(onDone, outingToAdd = null) {
         }
         cache.collections = null;
         close();
-        toast(`Liste „${name}“ angelegt${outingToAdd ? " — Ort ist drin." : "."}`);
+        toast(`Liste „${name}“ angelegt${outingToAdd ? ". Der Ort ist drin." : "."}`);
         onDone?.();
       } catch (err) {
         // The server stores a slug per list and it has to be unique, so "Für Regentage" and
         // "für regentage!" collide — as a raw SQL error, which is nobody's idea of an answer.
         const clash = /UNIQUE|slug/i.test(err.message || "");
         toast(err.offline
-          ? "Ohne Verbindung lässt sich keine Liste anlegen."
+          ? "Ohne Internet lässt sich keine Liste anlegen."
           : clash
             ? `Eine Liste mit fast diesem Namen gibt es schon. Nimm einen anderen.`
             : failText(err));
@@ -467,7 +463,7 @@ export function listPickerSheet(outing, onDone) {
             } catch (err) {
               row.setAttribute("aria-pressed", now ? "true" : "false");
               row.querySelector(".box").textContent = now ? "✓" : "";
-              toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+              toast(err.offline ? "Ohne Internet geht das gerade nicht." : failText(err));
             }
           },
         },
@@ -477,7 +473,7 @@ export function listPickerSheet(outing, onDone) {
       }));
     }).catch((err) => {
       clear(rows).append(h("p.note", { style: "margin:0" },
-        err.offline ? "Ohne Verbindung nicht abrufbar." : "Listen konnten nicht geladen werden."));
+        err.offline ? "Ohne Internet gerade nicht zu sehen." : "Listen konnten nicht geladen werden."));
     });
 
     return [

@@ -41,7 +41,7 @@ test("a snoozed card is marked from its snooze fields", () => {
 
 test("dropped writes from the old household are said once, in one line", () => {
   assert.equal(droppedLine(0), null);
-  assert.equal(droppedLine(3), "Nicht gesendete Einträge aus dem alten Haushalt wurden verworfen.");
+  assert.equal(droppedLine(3), "Einträge aus dem alten Haushalt, die noch nicht gespeichert waren, sind verloren.");
 });
 
 test("refusals from the household API come out as German sentences", () => {
@@ -49,10 +49,10 @@ test("refusals from the household API come out as German sentences", () => {
   assert.match(householdError({ status: 404, reason: "code" }), /abgelaufen/);
   assert.match(householdError({ status: 409, reason: "not_alone" }), /Verlass zuerst/);
   assert.match(householdError({ status: 409, reason: "sole_member" }), /allein/);
-  assert.equal(householdError({ offline: true }), "Ohne Verbindung geht das nicht.");
+  assert.equal(householdError({ offline: true }), "Ohne Internet geht das gerade nicht.");
   // An unknown reason never shows the server's own words.
   assert.equal(householdError({ status: 500, reason: "boom", message: "SQLITE_BUSY" }, "Beitreten"),
-    "Beitreten ging nicht — der Server hat abgelehnt.");
+    "Beitreten hat nicht geklappt. Versuch es in ein paar Minuten noch einmal.");
 });
 
 test("the preview says whom you join and what you bring, line by line, without the zeros", () => {
@@ -63,7 +63,7 @@ test("the preview says whom you join and what you bring, line by line, without t
     {
       title: "Haushalt von Anna",
       lines: ["Mitglieder: Anna, Ben", "Eingeladen von Anna", "Du bringst mit: 12 Besuche, 2 Listen", "Ab dann seht ihr alles gemeinsam."],
-      warning: "Beim Verlassen bleibt alles im Haushalt.",
+      warning: JOIN_IS_FINAL,
     },
   );
 });
@@ -72,7 +72,7 @@ test("the preview says, as its own sentence, that joining cannot be taken back",
   const { lines, warning } = previewLines({ householdName: "Haushalt", owner: null, members: [], inviter: null, brings: {} });
   assert.deepEqual(lines, ["Ab dann seht ihr alles gemeinsam."]);
   assert.equal(warning, JOIN_IS_FINAL);
-  assert.equal(JOIN_IS_FINAL, "Beim Verlassen bleibt alles im Haushalt.");
+  assert.equal(JOIN_IS_FINAL, "Wichtig: Was du mitbringst, bleibt im Haushalt, auch wenn du ihn später verlässt.");
 });
 
 test("a household is titled by its owner, not by a default name", () => {

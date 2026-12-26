@@ -5,7 +5,7 @@
  */
 
 import * as api from "./api.js";
-import { budgetCap, budgetLabel, withinBudget } from "./format.js";
+import { budgetCap, withinBudget } from "./format.js";
 import { onPlaceChanged, setup, stackFilter } from "./state.js";
 
 /**
@@ -32,6 +32,8 @@ export const deck = {
   /** The same settings, but the cards may be out of date: ask again before the next look. */
   stale: false,
   total: 0,
+  /** How many of the decided ones no longer match ("weg"), and so left `total`. */
+  removed: 0,
   /** The server has matches that are not in hand yet. */
   more: false,
   /** The events could not be asked for: said on the deck, or it would read as "keine". */
@@ -86,13 +88,10 @@ export async function fetchStack() {
     count: (capped ? list.length : total) + front.length,
     more: total > items.length,
     eventsFailed,
-    note: capped
-      ? `Budget „${budgetLabel(setup.budget)}“ gilt für die ${items.length} geladenen Orte`
-      + (total > items.length ? ` von ${total} im Umkreis` : "")
-      + (events.length > front.length
-        ? ` — und blendet ${events.length - front.length} Termin${events.length - front.length === 1 ? "" : "e"} ohne Preisangabe aus`
-        : "")
-      : null,
+    note: [
+      capped && total > items.length ? `Auf den Preis geprüft sind erst ${items.length} von ${total} Orten.` : null,
+      capped && events.length > front.length ? "Termine ohne Preisangabe fehlen hier." : null,
+    ].filter(Boolean).join(" ") || null,
   };
 }
 
@@ -129,12 +128,14 @@ export async function ensureDeck() {
   }
   if (!same) {
     deck.seen = 0;
+    deck.removed = 0;
     deck.decided.clear();
   }
   deck.key = key;
   deck.stale = false;
   deck.list = page.list.filter((card) => !deck.decided.has(refOf(card)));
-  deck.total = page.count;
+  // A place laid aside is not in the server's count any more; a Termin laid aside still is.
+  deck.total = page.count - page.list.filter((card) => deck.decided.get(refOf(card)) === "weg").length;
   deck.more = page.more;
   deck.eventsFailed = page.eventsFailed;
 }
@@ -155,7 +156,20 @@ export function decide(card, how) {
   deck.decided.set(refOf(card), how);
   deck.seen += 1;
   // Laid aside, it no longer matches; taken, it still does.
-  if (how === "weg") deck.total = Math.max(0, deck.total - 1);
+  if (how === "weg") {
+    deck.total = Math.max(0, deck.total - 1);
+    deck.removed += 1;
+  }
+}
+
+/**
+ * "Vorschlag 3 von 180", over the whole stack and not only the page in hand. With a budget the
+ * end is not known until every page has been priced, so then it is only "Vorschlag 3".
+ */
+export function position() {
+  const at = `Vorschlag ${deck.seen + 1}`;
+  if (!deck.more) return `${at} von ${deck.seen + deck.list.length}`;
+  return budgetCap(setup.budget) === null ? `${at} von ${deck.total + deck.removed}` : at;
 }
 
 let loading = null;

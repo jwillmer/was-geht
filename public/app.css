@@ -825,6 +825,7 @@ a { color: var(--accent); }
 .hhcode { font-size: 2rem; letter-spacing: .12em; text-align: center; user-select: all; }
 .hhkey { font-size: var(--fs-sm); word-break: break-all; user-select: all; padding: 12px 14px;
   border: 1px solid var(--line2); border-radius: 12px; background: var(--card); }
+.fold > summary { cursor: pointer; padding: 10px 0; font-size: var(--fs-xs); color: var(--ink2); }
 .hhsection .row > input { flex: 1; min-width: 0; min-height: 48px; }
 .hhtitle {
   margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700;

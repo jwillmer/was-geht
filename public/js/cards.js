@@ -91,7 +91,7 @@ export function creditLine(shot) {
 
 export const tagChips = (outing) => (outing.payoff?.length
   ? outing.payoff.slice(0, 3).map((k) => h(`span.tag.tag--${k}`, payoffLabel(k)))
-  : [h("span.tag.tag--none", "Nichts zu tun")]);
+  : [h("span.tag.tag--none", "Eher zum Anschauen")]);
 
 /**
  * The coin, in four steps: frei · € · €€ · €€€.
@@ -123,7 +123,7 @@ export function outingRow(outing, onOpen) {
     h("span.txt",
       h("b", outing.name),
       h("span", rowMeta(outing))),
-    h("span.min", min === null ? "—" : `${min} Min`));
+    h("span.min", min === null ? "" : `${min} Min`));
 }
 
 export function miniCard(outing, onOpen) {

@@ -271,6 +271,12 @@ export function stateBlock(heading, body, ...actions) {
     actions.length ? h("div.wrap", ...actions) : null);
 }
 
+/** A screen that could not be loaded: no connection, or the server's own fault. */
+export const failBlock = (err, offlineText, ...actions) => stateBlock(
+  err?.offline ? "Keine Verbindung." : "Das hat gerade nicht geklappt.",
+  err?.offline ? offlineText : "Versucht es in ein paar Minuten noch einmal.",
+  ...actions);
+
 export function loadingBlock(rows = 3) {
   return h("div.state", { "aria-busy": "true", "aria-label": "Lädt" },
     Array.from({ length: rows }, (_, i) =>

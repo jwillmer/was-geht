@@ -15,7 +15,7 @@ import * as api from "./api.js";
 import { outingRow } from "./cards.js";
 import { dayHeading } from "./format.js";
 import { eventRow } from "./termine.js";
-import { clear, h, loadingBlock, stateBlock } from "./ui.js";
+import { clear, failBlock, h, loadingBlock, stateBlock } from "./ui.js";
 
 /** The server's limit, mirrored so a link it would refuse is not sent at all. */
 export const MAX_SELECTION = 20;
@@ -56,9 +56,7 @@ export async function renderAuswahl(root, arg, { navigate }) {
   try {
     ({ items } = await api.getSelection(refs));
   } catch (err) {
-    clear(root).append(stateBlock(
-      err.offline ? "Kein Netz." : "Die Auswahl konnte nicht geladen werden.",
-      err.offline ? "Die Auswahl liegt auf dem Server. Ohne Verbindung geht das nicht." : err.message,
+    clear(root).append(failBlock(err, "Für diese Auswahl braucht ihr Internet.",
       h("button.btn", { type: "button", onclick: () => renderAuswahl(root, arg, { navigate }) }, "Nochmal")));
     return;
   }

@@ -62,8 +62,8 @@ test("a 200 clears the store and hands back the result", async () => {
 test("a 4xx keeps the store and says why", async () => {
   for (const [status, body, expect] of [
     [413, { reason: "too_large" }, /zu viel/],
-    [400, { error: "unknown version", reason: "version" }, /App-Version/],
-    [400, { error: "favourites must be a list", reason: "payload" }, /abgelehnt \(400\)/],
+    [400, { error: "unknown version", reason: "version" }, /nicht mehr aktuell/],
+    [400, { error: "favourites must be a list", reason: "payload" }, /nicht geklappt \(400\)/],
   ]) {
     let cleared = 0;
     const outcome = await runImport({}, { post: async () => ({ status, body }), clear: () => { cleared += 1; } });

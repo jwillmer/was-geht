@@ -72,7 +72,7 @@ async function build() {
       items.push({
         key: `mark-${ev.id}`,
         kicker: d === 0 ? "vorgemerkt · heute" : "vorgemerkt · morgen",
-        title: `${ev.title} — ${d === 0 ? "heute" : "morgen"}, ${clock}`,
+        title: `${ev.title}: ${d === 0 ? "heute" : "morgen"}, ${clock}`,
         body: [ev.signup, eventPlace(ev)].filter(Boolean).join(" · "),
         open: `#/termin/${ev.id}`,
       });
@@ -84,8 +84,8 @@ async function build() {
     if (today.length) {
       items.push({
         key: "digest",
-        kicker: "heute im Umkreis",
-        title: today.length === 1 ? "Ein Termin heute im Umkreis" : `${today.length} Termine heute im Umkreis`,
+        kicker: "heute in der Nähe",
+        title: today.length === 1 ? "Ein Termin heute" : `${today.length} Termine heute`,
         body: today.slice(0, 4).map((e) => e.title).join(" · ")
           + (today.length > 4 ? ` · und ${today.length - 4} weitere` : ""),
         open: "#/termine",
@@ -255,6 +255,24 @@ function bindDismissSwipe(card, remove) {
   card.addEventListener("pointercancel", end);
 }
 
+const IOS_HINT = "Auf dem iPhone klappt das erst, wenn die App auf dem Home-Bildschirm liegt: "
+  + "Teilen antippen, dann „Zum Home-Bildschirm“.";
+
+/** An iPhone or iPad in the browser: Apple gives push only to an app on the home screen. */
+const iosWithoutApp = () =>
+  /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches;
+
+/** Why the switch went back, for somebody who has never heard of push; push-client.js's words are not. */
+export function pushMessage(err, ios = false) {
+  const why = err?.message ?? "";
+  if (ios) return IOS_HINT;
+  if (/Dieser Browser/.test(why)) return "Dieser Browser kann keine Erinnerungen anzeigen.";
+  if (/https/.test(why)) return "Erinnerungen gehen nur über die sichere Adresse, die mit https beginnt.";
+  if (/nicht erlaubt/.test(why)) return "Dieses Telefon erlaubt der App keine Mitteilungen. Das ändert ihr in seinen Einstellungen.";
+  if (/Push-Schlüssel/.test(why)) return "Erinnerungen sind hier noch nicht eingerichtet.";
+  return "Das hat gerade nicht geklappt. Versucht es in ein paar Minuten noch einmal.";
+}
+
 function prefRow(key, name, note, after) {
   const row = h("button.prefrow", { type: "button" });
   const draw = () => {
@@ -273,7 +291,7 @@ function prefRow(key, name, note, after) {
     setNotifPref(key, want).catch((err) => {
       setNotifPref(key, !want).catch(() => {});
       draw();
-      toast(err?.message || "Benachrichtigungen ließen sich nicht einschalten.");
+      toast(pushMessage(err, iosWithoutApp()));
     });
     draw();
     after?.();

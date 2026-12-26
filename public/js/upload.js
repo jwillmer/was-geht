@@ -18,7 +18,7 @@
  */
 
 import * as api from "./api.js";
-import { guestSession } from "./api.js";
+import { failText, guestSession } from "./api.js";
 import { isDevice } from "./state.js";
 import { clear, h, openSheet } from "./ui.js";
 
@@ -36,12 +36,12 @@ export const AUTHOR_MAX = 60;
 export const LICENCES = [
   {
     value: "CC-BY-SA-4.0", label: "CC BY-SA 4.0",
-    text: "Alle dürfen das Foto nutzen und bearbeiten, auch gewerblich — mit deinem Namen, "
+    text: "Alle dürfen das Foto nutzen und bearbeiten, auch gewerblich, mit deinem Namen, "
       + "und Bearbeitungen nur unter derselben Lizenz.",
   },
   {
     value: "CC-BY-4.0", label: "CC BY 4.0",
-    text: "Alle dürfen das Foto nutzen und bearbeiten, auch gewerblich — solange dein Name dabeisteht.",
+    text: "Alle dürfen das Foto nutzen und bearbeiten, auch gewerblich, solange dein Name dabeisteht.",
   },
   {
     value: "CC0-1.0", label: "CC0",
@@ -75,8 +75,8 @@ export const REFUSALS = {
   outing: "Diesen Ort gibt es nicht mehr, oder er ist nicht veröffentlicht.",
   guest: "Fotos beitragen geht nur mit Google-Anmeldung.",
   // Beyond the contract list: the routes add these, the last three for review and withdraw.
-  busy: "Gerade läuft schon ein Upload — bitte kurz warten und nochmal versuchen.",
-  not_pending: "Über dieses Foto ist schon entschieden — freigegeben, abgelehnt oder zurückgezogen.",
+  busy: "Gerade lädt schon ein Foto hoch. Bitte kurz warten und nochmal versuchen.",
+  not_pending: "Über dieses Foto ist schon entschieden.",
   not_owner: "Fotos prüfen darf nur der Betreiber.",
   not_yours: "Das ist nicht dein Foto.",
 };
@@ -94,7 +94,7 @@ export function refusalText(err, prefix = "Hochladen ging nicht") {
   if (err?.refused || err?.status === 403) return "Von diesem Gerät aus kann man keine Fotos beitragen.";
   if (err?.status === 413) return REFUSALS.too_large;
   if (err?.status === 429) return REFUSALS.too_many;
-  return `${prefix}: ${err?.message || err}`;
+  return failText(err, prefix);
 }
 
 /** `/auth/me` says a Google account is signed in here; not a guest, not a paired tablet. */
@@ -277,7 +277,7 @@ export function uploadSheet(outing, me) {
     const showCredit = () => {
       creditPreview.textContent = form.author.trim()
         ? `Unter dem Foto steht: „Foto von ${form.author.trim()}“`
-        : "Unter dem Foto steht dein Name — bitte eintragen.";
+        : "Unter dem Foto steht dein Name. Bitte eintragen.";
     };
     author.addEventListener("input", () => { form.author = author.value; showCredit(); refresh(); });
     showCredit();

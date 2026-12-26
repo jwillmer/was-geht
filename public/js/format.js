@@ -106,7 +106,7 @@ export const de = (n, digits = 1) =>
 
 export const driveMinutes = (o) => (o.drive_minutes === null || o.drive_minutes === undefined ? null : o.drive_minutes);
 
-export const ringLabel = (o) => (o.proximity_ring ? `${o.proximity_ring}-Minuten-Ring` : null);
+export const ringLabel = (o) => (o.proximity_ring ? `bis ${o.proximity_ring} Min Fahrt` : null);
 
 /**
  * Where the place is, using only fields that are actually filled.
@@ -126,11 +126,10 @@ export function placeLine(o) {
  */
 export function evidence(o) {
   const e = Number(o.endorsement) || 0;
-  if (o.gem_candidate) return { text: "0 Belege · unbeschrieben", tone: "warn" };
-  if (e >= 8) return { text: `gut belegt · ${e}/10`, tone: "calm" };
-  if (e >= 5) return { text: `belegt · ${e}/10`, tone: "calm" };
-  if (e >= 1) return { text: `kaum belegt · ${e}/10`, tone: "warn" };
-  return { text: "0 Belege", tone: "warn" };
+  if (o.gem_candidate || e < 1) return { text: "Noch kaum beschrieben", tone: "warn" };
+  if (e >= 8) return { text: "Gut beschrieben", tone: "calm" };
+  if (e >= 5) return { text: "Etwas beschrieben", tone: "calm" };
+  return { text: "Kaum beschrieben", tone: "warn" };
 }
 
 /**
@@ -174,7 +173,7 @@ export function rowMeta(o) {
     costOf(o).label,
     visitsLine(o),
     placeLine(o),
-    o.payoff?.length ? o.payoff.map(payoffLabel).join(" · ") : "kein Payoff",
+    o.payoff?.length ? o.payoff.map(payoffLabel).join(" · ") : "eher zum Anschauen",
   ].filter(Boolean).join(" · ");
 }
 
@@ -909,7 +908,7 @@ export function pictures(o, width = 1080) {
       borrowed: false,
       generated: false,
       rights: "free",
-      notice: "Kein Bild vorhanden · Grafik aus Name und Payoff",
+      notice: "Noch kein Foto",
       credit: null,
     });
   }
@@ -1041,15 +1040,8 @@ export function factRows(detail, skipped = []) {
   return { known, open };
 }
 
-/**
- * The honest framing for the open questions, sized to how little is known.
- *
- * "Nobody has checked this yet" is a true statement about the place, and the wording says
- * that outright rather than apologising for a loading failure that did not happen.
- */
-export const openIntro = (count) => (count > 5
-  ? "Über diesen Ort ist fast nichts bekannt. Das ist kein Ladefehler — es hat nur noch niemand nachgesehen. Beantwortet, was ihr vor Ort seht."
-  : "Niemand hat das geprüft. Ein Tipp genügt, wenn ihr da wart.");
+/** Above the open questions: why we ask, not how little we know. */
+export const OPEN_INTRO = "Wart ihr schon hier? Dann wisst ihr mehr als wir.";
 
 // ── warnings, straight from the flags ─────────────────────────────────────────────
 
@@ -1057,21 +1049,21 @@ export function warning(o) {
   if (o.look_at_only) {
     return {
       cls: "look", kicker: "Nur zum Schauen",
-      text: "Für Kinder ist hier nichts zu tun. Steht deshalb nicht im Samstagsstapel — eher für einen Abend zu zweit.",
+      text: "Für Kinder ist hier nichts zu tun. Steht deshalb nicht bei den Vorschlägen, eher etwas für einen Abend zu zweit.",
     };
   }
   if (o.gem_candidate) {
     return {
-      cls: "gem", kicker: "Unbeschrieben",
-      text: "Null Belege. Gefunden durch Dichte-Analyse von Geodaten — niemand hat je darüber geschrieben. Das ist die Wette, für die diese App gebaut wurde.",
+      cls: "gem", kicker: "Noch ohne Beschreibung",
+      text: "Diesen Ort kennen wir nur von der Landkarte. Beschrieben hat ihn noch niemand. Schaut euch vorher die Fotos bei Google Maps an.",
     };
   }
   if (o.seasonal || o.weather_dependent) {
     return {
       cls: "season", kicker: o.seasonal ? "Saison" : "Wetterabhängig",
       text: o.seasonal
-        ? "Als saisonal erfasst — außerhalb der Saison geht es womöglich nicht. Vor der Fahrt prüfen."
-        : "Als wetterabhängig erfasst. Bei Regen vor der Fahrt prüfen.",
+        ? "Außerhalb der Saison geht es hier womöglich nicht. Schaut vor der Fahrt nach."
+        : "Hängt vom Wetter ab. Schaut bei Regen vor der Fahrt nach.",
     };
   }
   return null;
@@ -1199,9 +1191,7 @@ export function navTarget(o) {
   return {
     url: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`,
     short: hasParking ? "Navi zum Parkplatz" : "Navi zum Ort",
-    note: hasParking
-      ? "Navi zielt auf den Parkplatz, nicht auf den Punkt"
-      : "Kein Parkplatz erfasst — Navi zielt auf den Ort",
+    note: hasParking ? null : "einen Parkplatz kennen wir nicht",
   };
 }
 
@@ -1241,12 +1231,12 @@ export function mapillaryAt(o) {
 
 export const DISCARD_REASONS = [
   ["not_an_outing", "Kein Ausflugsziel"],
-  ["dull_for_kids", "Kinder hassen es"],
+  ["dull_for_kids", "Nichts für unsere Kinder"],
   ["no_public_access", "Kein Zutritt"],
   ["gone", "Gibt es nicht mehr"],
   ["too_far", "Zu weit"],
-  ["unverifiable", "Nicht überprüfbar"],
-  ["junk_source", "Müll-Quelle"],
+  ["unverifiable", "Nicht zu finden"],
+  ["junk_source", "Falscher Eintrag"],
 ];
 
 /** Hard reasons never reopen (CONTEXT.md, ADR 0004) — the sheet has to say which is which. */

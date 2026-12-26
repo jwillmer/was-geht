@@ -106,11 +106,11 @@ export function importedLine(result) {
 export function refusalLine(status, body) {
   const reason = typeof body?.reason === "string" ? body.reason : null;
   if (status === 413 || reason === "too_large") {
-    return "Das ist zu viel auf einmal für den Server. Die Einträge bleiben in diesem Browser.";
+    return "Das ist zu viel auf einmal. Die Einträge bleiben in diesem Browser.";
   }
-  if (reason === "version") return "Diese App-Version passt nicht zum Server. Lade die Seite neu und versuch es nochmal.";
+  if (reason === "version") return "Die App ist hier nicht mehr aktuell. Lade die Seite neu und versuch es nochmal.";
   if (status === 401) return "Die Anmeldung ist abgelaufen. Melde dich wieder an, dann kommt die Frage nochmal.";
-  return `Der Server hat die Einträge abgelehnt (${status}). Sie bleiben in diesem Browser.`;
+  return `Das hat nicht geklappt (${status}). Die Einträge bleiben in diesem Browser.`;
 }
 
 // ── the import ────────────────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ export async function runImport(payload, { post = postImport, clear = clearGuest
   try {
     answer = await post(payload);
   } catch {
-    return { kind: "later", line: "Keine Verbindung — beim nächsten Öffnen fragt die App nochmal." };
+    return { kind: "later", line: "Keine Verbindung. Beim nächsten Öffnen fragt die App nochmal." };
   }
   const { status, body } = answer;
   if (status === 200) {
@@ -148,7 +148,7 @@ export async function runImport(payload, { post = postImport, clear = clearGuest
     return { kind: "done", result: body };
   }
   if (status >= 400 && status < 500) return { kind: "refused", status, line: refusalLine(status, body) };
-  return { kind: "later", line: "Der Server hat gerade ein Problem — beim nächsten Öffnen fragt die App nochmal." };
+  return { kind: "later", line: "Das hat gerade nicht geklappt. Beim nächsten Öffnen fragt die App nochmal." };
 }
 
 /**

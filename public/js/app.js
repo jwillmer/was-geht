@@ -40,7 +40,7 @@ import { daylightLine } from "./sun.js";
 import { installSwipeNav } from "./gestures.js";
 import { createNav } from "./nav.js";
 import {
-  closeScreen, closeSheet, closeTopLayer, fill, h, layerCount, pageTitle, stateBlock, toast, watchLayers,
+  closeScreen, closeSheet, closeTopLayer, failBlock, fill, h, layerCount, pageTitle, stateBlock, toast, watchLayers,
 } from "./ui.js";
 import { renderMyPhotos, renderReview } from "./review.js";
 
@@ -82,7 +82,7 @@ const TAB_OF = {
 };
 
 /** The three modes of Umkreis, and the one the tab button returns to. */
-const MODES = [["karte", "Karte"], ["liste", "Liste"], ["flecken", "Weiße Flecken"]];
+const MODES = [["karte", "Karte"], ["liste", "Liste"], ["flecken", "Besucht"]];
 let lastMode = "karte";
 
 /** Routes that were their own tab before the four-surface layout, kept as redirects. */
@@ -123,7 +123,7 @@ const TITLES = {
   "meine-fotos": ["Meine Fotos", null],
   einstellen: ["Wie soll heute sein?", null],
   stapel: ["Wohin heute?", null],
-  termine: ["Termine", "Nächste vier Wochen · 60-Minuten-Ring"],
+  termine: ["Termine", "Nächste vier Wochen, bis 60 Minuten Fahrt"],
   listen: ["Listen", HOME.name],
   umkreis: ["Umkreis", HOME.name],
   auswahl: ["Auswahl", null],
@@ -131,7 +131,7 @@ const TITLES = {
 
 /** What the page is called: in the header, on the browser tab and to a screen reader. */
 const titleOf = (route) => (route.name === "umkreis" && route.arg === "flecken"
-  ? "Weiße Flecken" : (TITLES[route.name] || TITLES.heute)[0]);
+  ? "Besucht" : (TITLES[route.name] || TITLES.heute)[0]);
 
 function drawHeader(route) {
   const now = new Date();
@@ -144,7 +144,7 @@ function drawHeader(route) {
     // The start page shows the daylight window in its own panel, so repeating it in the
     // header directly above would be the same sentence twice on one screen.
     route.name === "einstellen" ? daylightLine(HOME.lat, HOME.lon, now) : null,
-    pending ? `${pending} ${pending === 1 ? "Eintrag wartet" : "Einträge warten"} auf Übertragung` : null,
+    pending ? `${pending} ${pending === 1 ? "Eintrag wird" : "Einträge werden"} gespeichert, sobald ihr Internet habt` : null,
     guestSession() && isUnsaved() ? "Dieser Browser speichert nichts, eure Einträge gehen beim Schließen verloren" : null,
   ].filter(Boolean);
 
@@ -190,11 +190,11 @@ function drawHeader(route) {
         h("button.chip.sm.back", { type: "button", onclick: () => ctx.navigate("#/heute") }, "← Startseite"))
       : null,
 
-    navigator.onLine ? null : h("div.offline-bar", { style: "margin:4px calc(var(--pad) * -1) -10px" }, "Offline — Eingaben werden gemerkt"));
+    navigator.onLine ? null : h("div.offline-bar", { style: "margin:4px calc(var(--pad) * -1) -10px" }, "Ohne Internet: Eingaben werden gemerkt"));
 }
 
 /**
- * Karte · Liste · Weiße Flecken. The first thing in the page, not in the header: every tab's
+ * Karte · Liste · Besucht. The first thing in the page, not in the header: every tab's
  * header is a kicker and a title and nothing else, so it keeps one height from tab to tab. It
  * sticks to the top of the scrolling page, so the switch stays one tap away down a long list.
  */
@@ -320,9 +320,7 @@ async function render() {
       fill(root, stateBlock(DEVICE_GONE, "", h("a.btn", { href: "/koppeln" }, "Neu koppeln")));
       return;
     }
-    fill(root, stateBlock(
-      "Da ist etwas kaputtgegangen.",
-      err?.message || String(err),
+    fill(root, failBlock(err, "Ohne Internet geht das gerade nicht.",
       h("button.btn", { type: "button", onclick: () => render() }, "Nochmal"),
       h("button.btn", { type: "button", onclick: () => ctx.navigate("#/heute") }, "Zum Anfang")));
   }
@@ -370,9 +368,9 @@ async function drain() {
   drawHeader(parseHash());
 
   const parts = [];
-  if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} übertragen`);
+  if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} gespeichert`);
   if (left) parts.push(`${left} noch offen`);
-  if (dropped.length) parts.push(`${dropped.length} vom Server abgelehnt (${[...new Set(dropped)].join(", ")})`);
+  if (dropped.length) parts.push(`${dropped.length} abgelehnt (${[...new Set(dropped)].join(", ")})`);
   toast(`${parts.join(" · ")}.`);
 }
 
@@ -533,7 +531,7 @@ loadViewer().then((viewer) => {
   const expired = takeSessionExpired();
   const line = (viewer?.kind === "user" && !guestSession() && !isReloading() ? takeImportedLine() : null) || takeDroppedLine();
   if (line) toast(line);
-  else if (expired) accountToast("Sitzung abgelaufen — melde dich wieder an");
+  else if (expired) accountToast("Die Anmeldung ist abgelaufen. Melde dich wieder an.");
   // After a sign-in, what this browser gathered as a guest is offered to the account — on the
   // page that stays, not on one `loadViewer` is about to reload.
   if (!isReloading()) offerImport(viewer);

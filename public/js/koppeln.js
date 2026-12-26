@@ -17,7 +17,7 @@
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LENGTH = 10;
 
-const WRONG = "Der Code ist abgelaufen oder falsch. Bitte in den Einstellungen neu koppeln.";
+const WRONG = "Das hat nicht geklappt. Prüf den Code und versuch es noch einmal. Er gilt nur kurze Zeit.";
 const INSECURE = "Koppeln geht nur über die sichere Adresse (https). Öffne den Link aus den Einstellungen.";
 const BUSY = "Zu viele Versuche. Bitte später noch einmal.";
 const BROKEN = "Da ist etwas dazwischengekommen. Versuch es nochmal.";

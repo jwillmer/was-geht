@@ -12,7 +12,7 @@ import { failText } from "./api.js";
 import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
   DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
-  household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, openIntro, placeLine, ringLabel, stars,
+  household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, OPEN_INTRO, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
 import { savedText } from "./guest-ui.js";
@@ -22,7 +22,7 @@ import {
   detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
   skippedFacts,
 } from "./state.js";
-import { clear, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
+import { clear, failBlock, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
 
 const imageIndex = new Map();
 
@@ -36,15 +36,11 @@ export async function renderDetail(root, slug, ctx) {
     // the first call, and it never rejects.
     [outing] = await Promise.all([loadDetail(slug), people()]);
   } catch (err) {
-    clear(root).append(stateBlock(
-      err.status === 404 ? "Diesen Ort gibt es nicht." : err.offline ? "Kein Netz." : "Ging schief.",
-      err.status === 404
-        ? "Vielleicht wurde er verworfen oder umbenannt."
-        : err.offline
-          ? "Das Detailblatt kommt frisch vom Server; im Zwischenspeicher liegen nur die Karten."
-          : err.message,
-      h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück"),
-      h("button.btn", { type: "button", onclick: () => renderDetail(root, slug, ctx) }, "Nochmal")));
+    const back = h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück");
+    clear(root).append(err.status === 404
+      ? stateBlock("Diesen Ort gibt es nicht.", "Vielleicht wurde er ausgeblendet oder umbenannt.", back)
+      : failBlock(err, "Für diese Seite braucht ihr Internet.", back,
+        h("button.btn", { type: "button", onclick: () => renderDetail(root, slug, ctx) }, "Nochmal")));
     return;
   }
 
@@ -75,7 +71,7 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
     h("a.btn", {
       href: nav.url, target: "_blank", rel: "noopener noreferrer",
       style: "display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);text-decoration:none;text-align:center",
-    }, nav.short, h("span.mono.dim", { style: "font-size:var(--fs-kicker);text-transform:uppercase;letter-spacing:.08em" }, nav.note)),
+    }, nav.short, nav.note ? h("span.mono.dim", nav.note) : null),
 
     // Look at the place elsewhere: Google's photographs and reviews, Mapillary's street view.
     // One group, so the two quiet links read as a pair rather than two separate sections.
@@ -104,17 +100,17 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
 
     fallbackPanel(outing, ctx),
 
-    section("Was wir wissen", `${known.length} belegt`,
+    section("Was wir wissen", null,
       known.length
         ? h("dl.factgrid", { style: "margin:0" }, ...known.map((k) => h("div",
           h("dt", k.label),
           h("dd", k.value),
           k.byUs ? h("div.byus", "von uns geprüft") : null)))
-        : h("p.note", { style: "margin:0" }, "Noch kein einziger Fakt. Alles, was man wissen wollte, steht unten als offene Frage.")),
+        : h("p.note", { style: "margin:0" }, "Noch nichts, außer wo der Ort liegt.")),
 
-    section("Offene Fragen", `${open.length} offen`,
+    section("Wisst ihr mehr?", null,
       // The intro asks for answers; a device has no answer buttons, so it is not asked.
-      deviceMayUi("answerFact") ? h("p.note", { style: "margin:0 0 4px" }, openIntro(open.length)) : null,
+      deviceMayUi("answerFact") ? h("p.note", { style: "margin:0 0 4px" }, OPEN_INTRO) : null,
       open.length
         ? h("div.stack-v", { style: "gap:var(--sp-5)" }, ...open.map((def) => questionRow(root, outing, def, ctx)))
         : h("p.note", { style: "margin:0" }, "Nichts mehr offen. Ihr wisst über diesen Ort mehr als das Internet."),
@@ -160,7 +156,7 @@ function hero(outing, ctx) {
   // about the location, so it leads — and it displaces the proximity ring, which is the
   // vaguest and is anyway redundant next to an exact drive time.
   const area = areaName(outing);
-  const meta = [area, placeLine(outing), min === null ? null : `${min} Min`, area ? null : ringLabel(outing)]
+  const meta = [area, placeLine(outing), min === null ? null : `${min} Min`, area || min !== null ? null : ringLabel(outing)]
     .filter(Boolean).join(" · ");
 
   const credit = creditLine(shot);
@@ -218,21 +214,15 @@ function onTap(el, run) {
  * The fallback, given its own panel rather than a line in a table.
  *
  * It is what makes betting on an unknown place cheap: the worst case is a short detour to
- * somewhere the family already rated. When there is none — because nowhere has been rated
- * yet — the panel says exactly that instead of inventing a rescue.
+ * somewhere the family already rated. When there is none, because nowhere has been rated yet,
+ * there is no panel either.
  */
 function fallbackPanel(outing, ctx) {
   const fb = outing.fallback;
-  if (!fb) {
-    return h("div.panel", { style: "display:flex;flex-direction:column;gap:var(--sp-2)" },
-      h("span.kicker", "Netz — falls es nichts ist"),
-      h("p.note", { style: "margin:0" },
-        "Noch keins. Ein Netz ist ein Ort, an dem ihr wart und den ihr gut fandet — sobald ihr den ersten "
-        + "bewertet, steht er hier."));
-  }
+  if (!fb) return null;
   return h("div.panel", { style: "display:flex;gap:var(--sp-10);align-items:center" },
     h("div", { style: "flex:1;min-width:0" },
-      h("div.kicker", { style: "margin-bottom:4px" }, "Netz — falls es nichts ist"),
+      h("div.kicker", { style: "margin-bottom:4px" }, "Plan B in der Nähe"),
       h("div", { style: "font-size:var(--fs-md);font-weight:600" }, fb.name),
       h("div.note", { style: "margin:0" },
         [fb.detour_km ? `${String(fb.detour_km).replace(".", ",")} km Umweg` : null,
@@ -277,7 +267,7 @@ async function answer(root, outing, def, value, ctx) {
   try {
     const res = await api.patchFacts(outing.id, { [def.field]: value });
     if (Array.isArray(res?.updated) && !res.updated.includes(def.field)) {
-      toast(`Der Server hat „${def.label}“ nicht übernommen.`);
+      toast(`„${def.label}“ wurde nicht gespeichert.`);
       return;
     }
 
@@ -286,7 +276,7 @@ async function answer(root, outing, def, value, ctx) {
     draw(root, fresh, ctx, { keepScroll: true });
 
     toast(res?.queued
-      ? `„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`
+      ? "Gemerkt. Wird gespeichert, sobald ihr Internet habt."
       : savedText(), {
       label: "Rückgängig",
       run: () => undoAnswer(root, fresh, def, ctx),
@@ -304,7 +294,7 @@ const withFact = (outing, def, value) => ({
 
 /**
  * The place as it is after a write. The write itself went well, here or into the outbox, so a
- * page that cannot be fetched again right now must not turn into "Kein Netz.": then `known`
+ * page that cannot be fetched again right now must not turn into an error: then `known`
  * stands in, the page as it was plus what was just entered.
  */
 async function afterWrite(outing, res, known) {
@@ -324,7 +314,7 @@ async function undoAnswer(root, outing, def, ctx) {
     const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;
     draw(root, fresh, ctx, { keepScroll: true });
     toast(stillSet
-      ? `„${def.label}“ konnte nicht zurückgenommen werden — der Wert steht noch.`
+      ? `„${def.label}“ konnte nicht zurückgenommen werden.`
       : `„${def.label}“ ist wieder offen.`);
   } catch (err) {
     toast(failText(err, "Zurücknehmen ging nicht"));
@@ -373,17 +363,17 @@ function visitsSection(outing) {
       }))
       : h("div.panel.dashed", { style: "border-radius:12px" },
         h("p.note", { style: "margin:0" },
-          "Noch nie. Wenn ihr hinfahrt, ist eure Bewertung die erste Information, die dieser Ort überhaupt hat.")));
+          "Hier wart ihr noch nicht.")));
 }
 
 function sourcesSection(outing) {
   const sources = outing.sources || [];
   if (!sources.length) {
-    return section("Belege", "0",
+    return section("Quellen", null,
       h("p.note", { style: "margin:0" },
-        "Kein einziger Beleg. Der Ort kommt aus offenen Geodaten — im Netz haben wir nichts über ihn gefunden."));
+        "Diesen Ort kennen wir nur von der Landkarte (OpenStreetMap)."));
   }
-  return section("Belege", String(sources.length),
+  return section("Quellen", null,
     h("div.stack-v", { style: "gap:var(--sp-4)" }, ...sources.slice(0, 8).map((src) => {
       const label = src.title || src.attribution || src.source_kind;
       const licence = [src.licence, src.attribution && src.title ? src.attribution : null].filter(Boolean).join(" · ");
@@ -476,7 +466,7 @@ function ratingSheet(root, outing, ctx) {
           keepFocus(whoRow, drawWho);
         },
       }, typeof k.age === "number" ? `${k.name}, ${k.age}` : k.name)));
-      whoNote.textContent = present.size ? "" : "Ohne Kinder — wird so eingetragen.";
+      whoNote.textContent = present.size ? "" : "Ohne Kinder, wird so eingetragen.";
       whoNote.hidden = present.size > 0;
     };
     drawWho();
@@ -494,8 +484,8 @@ function ratingSheet(root, outing, ctx) {
       },
     }, String(n))));
 
-    const weather = h("input", { type: "text", placeholder: "Wetter (optional) — z. B. 11°, trocken", "aria-label": "Wetter" });
-    const note = h("textarea", { placeholder: "Notiz für später — was ihr wissen wollt, wenn ihr das in zwei Jahren wieder lest", "aria-label": "Notiz" });
+    const weather = h("input", { type: "text", placeholder: "Wetter, z. B. 11°, trocken (muss nicht sein)", "aria-label": "Wetter" });
+    const note = h("textarea", { placeholder: "Notiz für später: was ihr in zwei Jahren noch wissen wollt", "aria-label": "Notiz" });
 
     const saveBtn = h("button.btn.primary", {
       type: "button",
@@ -510,8 +500,8 @@ function ratingSheet(root, outing, ctx) {
           const res = await api.addVisit({ outingId: outing.id, kidsAges: kidsAges(), ...visit });
           close();
           toast(res?.queued
-            ? "Besuch eingetragen. Kein Empfang — wird übertragen, sobald ihr wieder Netz habt."
-            : "Besuch eingetragen. Eure Bewertung ist ab jetzt der beste Beleg, den dieser Ort hat.");
+            ? "Besuch gemerkt. Wird gespeichert, sobald ihr Internet habt."
+            : "Besuch gespeichert.");
           placeChanged(outing.id, { kind: "visited", queued: res?.queued === true });
           const entry = { visited_on: todayKey(), kids_ages: JSON.stringify(kidsAges()), ...visit };
           const fresh = await afterWrite(outing, res, { ...outing, visitLog: [entry, ...(outing.visitLog || [])] });
@@ -530,7 +520,7 @@ function ratingSheet(root, outing, ctx) {
       weather,
       note,
       saveBtn,
-      h("p.kicker", { style: "margin:0;text-align:center;letter-spacing:.06em" }, "Geht auch ohne Netz — wird später übertragen"),
+      h("p.kicker", { style: "margin:0;text-align:center;letter-spacing:.06em" }, "Geht auch ohne Internet, wird dann später gespeichert"),
     ];
   });
 }
@@ -562,8 +552,8 @@ function discardSheet(root, outing, ctx) {
         confirm.textContent = "Endgültig ausblenden";
         confirm.classList.add("danger");
         hint.textContent = HARD_REASONS.has(key)
-          ? "Dieser Grund gilt endgültig — der Ort kommt auch dann nicht zurück, wenn eine Quelle ihn neu meldet."
-          : "Dieser Grund ist weich — taucht der Ort mit neuen Belegen wieder auf, darf er zurückkommen.";
+          ? "Dieser Grund gilt für immer. Der Ort kommt nicht zurück."
+          : "Finden wir später Neues über den Ort, kann er wieder auftauchen.";
       },
     }, label));
 
@@ -584,7 +574,7 @@ function discardSheet(root, outing, ctx) {
 
     return [
       h("p.note", { style: "margin:0" },
-        "Das ist kein „nicht heute“. Der Ort verschwindet aus Stapel, Karte und Suche. "
+        "Das ist kein „Nicht heute“. Der Ort verschwindet aus Vorschlägen, Karte und Suche. "
         + "Ein Grund gehört dazu, damit ihr in drei Jahren noch wisst, warum."),
       h("div.wrap", ...chips),
       hint,
