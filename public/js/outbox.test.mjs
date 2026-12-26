@@ -47,6 +47,11 @@ function phone(t, answer) {
 
 const offline = () => { throw new TypeError("offline"); };
 
+/** The phone itself knows that it has no signal, so nothing it sends now can arrive. */
+const noSignal = (t) => {
+  t.mock.getter(globalThis, "navigator", () => ({ onLine: false }));
+};
+
 for (const status of [401, 408, 429, 500, 502, 503, 504]) {
   test(`a ${status} during the replay keeps the entry, and a later replay sends it`, async (t) => {
     const net = phone(t, offline);
@@ -202,6 +207,7 @@ const said = (status, body) => new Response(JSON.stringify(body), { status });
 
 test("a visit taken back before it left the phone is never sent", async (t) => {
   const net = phone(t, offline);
+  noSignal(t);
   const { clientRef, queued } = await addVisit({ outingId: 3 });
   assert.equal(queued, true);
   await removeVisit({ clientRef, outingId: 3 });
@@ -252,4 +258,60 @@ test("a replay without an answer may have arrived, so the visit is deleted on th
   net.answer = ({ method, url }) => { calls.push(`${method} ${url}`); return said(200, method === "POST" ? { id: 41, duplicate: true } : { ok: true }); };
   await removeVisit({ clientRef, outingId: 3 });
   assert.deepEqual(calls, ["POST /api/visits", "DELETE /api/visits/41"]);
+});
+
+/** A server that keeps visits, reached over a line that can break after a request has arrived. */
+function household(net) {
+  const visits = new Map();
+  let next = 41;
+  const line = { breaks: false };
+  net.answer = ({ method, url, body }) => {
+    let answer;
+    if (method === "POST") {
+      const duplicate = visits.has(body.clientRef);
+      if (!duplicate) visits.set(body.clientRef, next++);
+      answer = said(duplicate ? 200 : 201, { id: visits.get(body.clientRef), duplicate });
+    } else {
+      const ref = [...visits].find(([, id]) => url === `/api/visits/${id}`)?.[0];
+      answer = said(visits.delete(ref) ? 200 : 404, { ok: true });
+    }
+    if (line.breaks) offline();
+    return answer;
+  };
+  return { visits, line };
+}
+
+for (const where of ["the first attempt", "a replay"]) {
+  test(`a visit is deleted on the server too when the connection broke after ${where} arrived`, async (t) => {
+    const net = phone(t, offline);
+    if (where === "a replay") t.mock.getter(globalThis, "navigator", () => ({ onLine: net.signal !== false }));
+    net.signal = where !== "a replay";
+    const first = where === "a replay" ? await addVisit({ outingId: 3 }) : null;
+    const { visits, line } = household(net);
+    net.signal = true;
+    line.breaks = true;
+    const { clientRef } = first ?? await addVisit({ outingId: 3 });
+    if (first) await flushOutbox();
+    assert.equal(visits.size, 1);
+    line.breaks = false;
+    await removeVisit({ clientRef, outingId: 3 });
+    assert.equal(visits.size, 0);
+    assert.equal(pendingWrites(), 0);
+  });
+}
+
+test("a visit that may have arrived can be taken back without a signal, and is gone after the replay", async (t) => {
+  const net = phone(t, offline);
+  const { visits, line } = household(net);
+  line.breaks = true;
+  const { clientRef } = await addVisit({ outingId: 3 });
+  assert.deepEqual(await removeVisit({ clientRef, outingId: 3 }), { queued: true });
+  assert.equal(pendingWrites(), 1);
+
+  // The line breaks again half way through the replay: still both to do.
+  await flushOutbox();
+  assert.equal(pendingWrites(), 1);
+  line.breaks = false;
+  assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+  assert.equal(visits.size, 0);
 });

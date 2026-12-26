@@ -269,6 +269,7 @@ async function durableWrite(method, path, body, label) {
   // nothing to park, and a guest's write must never be replayed to the server later.
   if (guestSession()) return request(method, path, body);
   const item = { id: newClientRef(), method, path, body, label, at: Date.now() };
+  const signal = hasSignal();
   try {
     const answer = await request(method, path, body, { timeout: WRITE_TIMEOUT });
     const parked = readOutbox();
@@ -277,8 +278,7 @@ async function durableWrite(method, path, body, label) {
     return answer;
   } catch (err) {
     if (!(err instanceof ApiError) || !unreached(err)) throw err;
-    // Without an answer in time it may have arrived all the same.
-    if (!err.offline) item.unsure = true;
+    if (mayHaveArrived(err, signal)) item.unsure = true;
     if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
       throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
     }
@@ -288,6 +288,16 @@ async function durableWrite(method, path, body, label) {
 
 /** The app behind the address was not reached: no connection, no answer, or its gateway said so. */
 const unreached = (err) => err.offline || err.timeout || [502, 503, 504].includes(err.status);
+
+/** False only when the phone itself knows that it has no connection at all. */
+const hasSignal = () => globalThis.navigator?.onLine !== false;
+
+/**
+ * Whether the server may have taken an entry although nobody heard it say so. A connection that
+ * breaks looks the same before the request has arrived and after; only a phone that had none to
+ * begin with is sure.
+ */
+const mayHaveArrived = (err, signal) => (err.offline ? signal : ![401, 429].includes(err.status));
 
 /** The server could not deal with it now. Says nothing about the entry, so the entry stays. */
 const keeps = (err) => unreached(err) || [401, 408, 429].includes(err.status) || err.status >= 500;
@@ -345,14 +355,16 @@ async function flushNow() {
     if (!item) break;
     // Whatever becomes of it, once per replay: a browser that cannot write cannot remove either.
     passed.add(item.id);
+    const signal = hasSignal();
     try {
-      await request(item.method, item.path, item.body, { timeout: WRITE_TIMEOUT });
+      const answer = await request(item.method, item.path, item.body, { timeout: WRITE_TIMEOUT });
+      // A visit taken back before anybody knew its number (`removeVisit`): this is the number.
+      if (item.undone && answer?.id) await deleteVisit(answer.id);
       sent += 1;
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
       if (keeps(err)) {
-        // As in durableWrite: without an answer it may have arrived all the same.
-        if (!err.offline) writeOutbox(readOutbox().map((x) => (x.id === item.id ? { ...x, unsure: true } : x)));
+        if (mayHaveArrived(err, signal)) writeOutbox(readOutbox().map((x) => (x.id === item.id ? { ...x, unsure: true } : x)));
         if (err.status >= 500 && !unreached(err)) continue;
         break;
       }
@@ -651,30 +663,41 @@ export async function addVisit(visit) {
 
 /**
  * Takes a visit back, by its number or, while this phone still holds it, by its `clientRef`. One
- * that is gone already is a success: that is what was asked for.
+ * that is gone already is a success: that is what was asked for. Without a signal the removal
+ * waits in the outbox like any other entry.
  */
 export async function removeVisit({ id, clientRef, outingId }) {
-  let known = id;
-  if (!known) {
-    // A replay under way may be sending it right now.
-    await flushing?.catch(() => {});
-    const parked = readOutbox().find((item) => item.body?.clientRef === clientRef);
-    if (parked && !parked.unsure) {
-      removeParked(parked.id);
-      return { ok: true };
-    }
-    // Sent, or perhaps sent: the same visit again answers with its number.
-    ({ id: known } = await request("POST", "/api/visits", parked?.body ?? { clientRef, outingId }, { timeout: WRITE_TIMEOUT }));
-    if (parked) removeParked(parked.id);
-    if (!known) return { ok: true };
+  if (id) return durableWrite("DELETE", `/api/visits/${id}`, undefined, "Besuch gelöscht").catch(goneIsFine);
+  // A replay under way may be sending it right now.
+  await flushing?.catch(() => {});
+  const parked = readOutbox().find((item) => item.body?.clientRef === clientRef);
+  if (parked && !parked.unsure) {
+    removeParked(parked.id);
+    return { ok: true };
   }
+  // Sent, or perhaps sent: the same visit again answers with its number.
+  const body = parked?.body ?? { clientRef, outingId };
   try {
-    return await durableWrite("DELETE", `/api/visits/${known}`, undefined, "Besuch gelöscht");
+    const { id: known } = await request("POST", "/api/visits", body, { timeout: WRITE_TIMEOUT });
+    if (known) await deleteVisit(known);
   } catch (err) {
-    if (err.status === 404) return { ok: true };
-    throw err;
+    if (!(err instanceof ApiError) || !unreached(err)) throw err;
+    const undone = {
+      id: newClientRef(), method: "POST", path: "/api/visits", at: Date.now(), ...parked, body, label: "Besuch gelöscht", undone: true,
+    };
+    if (!writeOutbox([...readOutbox().filter((item) => item.id !== undone.id), undone])) throw err;
+    return { queued: true };
   }
+  if (parked) removeParked(parked.id);
+  return { ok: true };
 }
+
+const goneIsFine = (err) => {
+  if (err.status === 404) return { ok: true };
+  throw err;
+};
+
+const deleteVisit = (id) => request("DELETE", `/api/visits/${id}`, undefined, { timeout: WRITE_TIMEOUT }).catch(goneIsFine);
 
 export const snooze = (id, days, reason) =>
   durableWrite("POST", `/api/outings/${id}/snooze`, { days, reason }, "Nicht heute");
