@@ -1,4 +1,5 @@
 import { normalizeName } from "../../lib/geo.ts";
+import { endOnClock, previousDay } from "../../core/time.ts";
 
 /**
  * Municipal event calendars: seven families, sixty-six towns, one shape out.
@@ -205,14 +206,13 @@ const stripOrtPrefix = (s: string | null): string | null =>
  * The end instant a Contao label states, or null.
  *
  * Only two of the four shapes carry one. `07:00–13:00` gives an end time on the start's own
- * date; `05.09.2026–07.09.2026` gives an end date. Everything else returns null rather than a
+ * date, or on the night after it when the clock runs past midnight (`18:00–01:00`); `05.09.2026–07.09.2026` gives an end date. Everything else returns null rather than a
  * default.
  */
 export function contaoLabelEnd(startsAt: string, label: string): string | null {
   const timeRange = /(\d{2}):(\d{2})\s*[–-]\s*(\d{2}):(\d{2})/.exec(label);
   if (timeRange && startsAt.includes("T")) {
-    const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(startsAt)?.[1] ?? "";
-    return `${startsAt.slice(0, 10)}T${timeRange[3]}:${timeRange[4]}:00${offset}`;
+    return endOnClock(startsAt, `${timeRange[3]}:${timeRange[4]}:00`);
   }
   const dateRange = /(\d{1,2})\.(\d{1,2})\.(\d{4})\s*[–-]\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(label);
   if (dateRange) {
@@ -427,9 +427,9 @@ export function parseHwTypo3(html: string, baseUrl: string): MunicipalEvent[] {
       : startDate;
 
     const endClock = /bis\s+(\d{1,2}):(\d{2})/i.exec(timeText ?? "");
-    const endsAt = endClock
-      ? `${endDate ?? startDate}T${endClock[1]?.padStart(2, "0")}:${endClock[2]}:00`
-      : endDate;
+    const endTime = endClock ? `${endClock[1]?.padStart(2, "0")}:${endClock[2]}:00` : null;
+    const endsAt = endTime === null ? endDate
+      : endDate !== null ? `${endDate}T${endTime}` : endOnClock(startsAt, endTime);
 
     out.push({
       externalId: id,
@@ -636,7 +636,7 @@ export function parseIcs(text: string): MunicipalEvent[] {
       externalId: get("UID") ?? `${title}@${rawStart}`,
       title,
       startsAt,
-      endsAt: rawEnd ? icsInstant(rawEnd) : null,
+      endsAt: rawEnd ? icsEnd(startsAt, rawEnd) : null,
       allDay: rawStart.length === 8,
       summary: unesc(get("DESCRIPTION")),
       venueText: unesc(get("LOCATION")),
@@ -670,6 +670,18 @@ export function icsCategories(body: string): string[] {
     }
   }
   return out;
+}
+
+/**
+ * A DTEND. RFC 5545 makes it EXCLUSIVE, which only shows where it is a date: a market from the
+ * 4th to the 6th carries `DTEND;VALUE=DATE:20261207`. A feed that writes the last day itself for
+ * a one-day Termin keeps that day.
+ */
+function icsEnd(startsAt: string, rawEnd: string): string {
+  const end = icsInstant(rawEnd);
+  if (end.length > 10) return end;
+  const last = previousDay(end);
+  return last < startsAt.slice(0, 10) ? startsAt.slice(0, 10) : last;
 }
 
 /** `20260910T160000Z` -> `2026-09-10T16:00:00Z`; `20260910` -> `2026-09-10`. */

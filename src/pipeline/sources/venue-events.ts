@@ -1,3 +1,4 @@
+import { endOnClock } from "../../core/time.ts";
 import { clean, titleNorm } from "./municipal-events.ts";
 
 /**
@@ -191,7 +192,7 @@ export function parseBeurenListing(html: string, baseUrl: string, today: Date): 
       externalId: `${date}#${href ? slugOf(href) : titleNorm(title)}`,
       title,
       startsAt: start ? `${date}T${start}` : date,
-      endsAt: end ? `${date}T${end}` : null,
+      endsAt: end ? endOnClock(start ? `${date}T${start}` : date, end) : null,
       allDay: start === null,
       // The category the museum files it under — FAMILIEN-FERIEN-PROGRAMM, MITMACHEN,
       // ERLEBEN — followed by the sub-line under the title. Both are the source's own words
@@ -249,7 +250,7 @@ function parseRecurringBlock(block: string, origin: string, today: Date): VenueE
         externalId: `${date}#${href ? slugOf(href) : titleNorm(title)}`,
         title,
         startsAt: start ? `${date}T${start}` : date,
-        endsAt: end ? `${date}T${end}` : null,
+        endsAt: end ? endOnClock(start ? `${date}T${start}` : date, end) : null,
         allDay: start === null,
         // Whatever the source wrote beside this date — a speaker's name, usually — after
         // the block's own sub-line, which describes the series as a whole.

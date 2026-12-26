@@ -11,7 +11,7 @@ import {
   parseHitcomList,
 } from "./sources/hitcom-events.ts";
 import { judgeEvent } from "./event-family.ts";
-import { effectiveEnd } from "./stages/harvest-events.ts";
+import { effectiveEnd } from "../core/time.ts";
 
 /**
  * Metzingen and Pfullingen, the two hitcom "ceasy" towns.

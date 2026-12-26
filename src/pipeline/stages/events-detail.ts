@@ -1,5 +1,7 @@
 import type { Db } from "../../db/index.ts";
 import { nowIso, tx } from "../../db/index.ts";
+import { eventFunctions } from "../../core/events.ts";
+import { localNow } from "../../core/time.ts";
 import { cachedFetch, isCached } from "../../lib/http.ts";
 import { HOST_GAP_MS, mayFetch } from "./harvest-events.ts";
 import { finishRun, startRun } from "../run.ts";
@@ -398,6 +400,7 @@ export async function fetchEventDetails(
     // One page, two answers: a Termin with a picture but no summary is fetched again for the
     // text, and vice versa. `needs_image` keeps the picture half's counters meaning what they
     // meant before the description pass was added.
+    eventFunctions(db);
     const rows = db
       .prepare(
         `SELECT e.id, e.url, e.source_kind, e.title, e.municipality, e.venue_text, e.organizer,
@@ -407,15 +410,14 @@ export async function fetchEventDetails(
           WHERE e.family_ok IN (1, 2)
             AND e.url IS NOT NULL
             AND e.url NOT LIKE '%suche-none%'
-            AND coalesce(e.ends_at, substr(e.starts_at, 1, 10) || 'T23:59:59')
-                >= datetime('now', 'localtime')
+            AND event_end(e.starts_at, e.ends_at) >= ?
             AND (? = 1
                  OR e.summary IS NULL
                  OR NOT EXISTS (SELECT 1 FROM image i WHERE i.event_id = e.id))
           ORDER BY e.starts_at
           LIMIT ?`,
       )
-      .all(opts.force ? 1 : 0, opts.limit ?? 1000) as Array<{
+      .all(localNow(new Date()), opts.force ? 1 : 0, opts.limit ?? 1000) as Array<{
         id: number; url: string; source_kind: string; title: string; municipality: string;
         venue_text: string | null; organizer: string | null; starts_at: string;
         summary: string | null; needs_image: number;

@@ -14,7 +14,8 @@ import {
   parseIcs,
   parseJsonLd,
 } from "./sources/municipal-events.ts";
-import { effectiveEnd, robotsAllows } from "./stages/harvest-events.ts";
+import { effectiveEnd } from "../core/time.ts";
+import { robotsAllows } from "./stages/harvest-events.ts";
 
 /**
  * Every fixture below is markup copied from the real page it names, whitespace and all, not
@@ -422,7 +423,7 @@ test("an event with no stated end is live until the end of its start day", () =>
   // NULL stays NULL in the row; this is the read rule, not a fabricated fact.
   assert.equal(effectiveEnd("2026-09-12T18:00:00", null), "2026-09-12T23:59:59");
   assert.equal(effectiveEnd("2026-09-12", null), "2026-09-12T23:59:59");
-  assert.equal(effectiveEnd("2026-09-12T18:00:00", "2026-09-14"), "2026-09-14");
+  assert.equal(effectiveEnd("2026-09-12T18:00:00", "2026-09-14"), "2026-09-14T23:59:59");
 });
 
 test("robots.txt: every User-agent:* group is merged, so a trailing catch-all still wins", () => {

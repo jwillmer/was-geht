@@ -13,7 +13,8 @@ import {
   type VenueEvent,
   type VenueFamily,
 } from "../sources/venue-events.ts";
-import { effectiveEnd, mayFetch } from "./harvest-events.ts";
+import { effectiveEnd, localNow } from "../../core/time.ts";
+import { mayFetch } from "./harvest-events.ts";
 
 /**
  * Venue calendars into the `event` table: the programme of a place this database publishes.
@@ -121,7 +122,7 @@ export async function harvestVenueEvents(
     stats.venues = venues.length;
 
     const now = new Date();
-    const cutoff = nowIso();
+    const cutoff = localNow(now);
     const lastHit = new Map<string, number>();
 
     const polite = async (host: string): Promise<void> => {

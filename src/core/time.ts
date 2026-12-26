@@ -38,27 +38,36 @@ export function localDay(at: Date, timeZone: string = TIME_ZONE): string {
   }).format(at);
 }
 
+/** One formatter per zone: the event window asks for a wall clock several times per row. */
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
+function wallClock(timeZone: string): Intl.DateTimeFormat {
+  let f = wallClocks.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      hour12: false,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    wallClocks.set(timeZone, f);
+  }
+  return f;
+}
+
 /**
  * `2026-09-02T00:14:00` — the wall clock, with no zone on it.
  *
  * What the live-event window is compared against, because that is the shape the harvest
  * mostly stores: a venue event's `starts_at` is `2026-09-09T14:00:00`, local and unmarked.
  * Comparing those against a UTC instant kept every one of them alive for an extra one or two
- * hours past local midnight. Municipal rows do carry a `Z`, and against those this errs one
- * hour EARLY — which is the right direction to err: dropping a Termin an hour before it truly
- * ends costs nothing, and recommending one that is over costs a wasted drive.
+ * hours past local midnight. A zoned row is brought to the same shape first; see `effectiveEnd`.
  */
 export function localNow(at: Date, timeZone: string = TIME_ZONE): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(at);
+  const parts = wallClock(timeZone).formatToParts(at);
   const f = (t: string): string => parts.find((x) => x.type === t)?.value ?? "00";
   // `hour12: false` renders midnight as 24 in some ICU versions.
   const hh = f("hour") === "24" ? "00" : f("hour");
@@ -211,4 +220,88 @@ export function localTime(day: string, hour: number, timeZone: string = TIME_ZON
   let instant = new Date(naive - zoneOffsetMs(new Date(naive), timeZone));
   instant = new Date(naive - zoneOffsetMs(instant, timeZone));
   return instant;
+}
+
+/** The calendar day after `day`. Date arithmetic at UTC midnight, so no time zone is involved. */
+export const nextDay = (day: string): string => shiftDay(day, 1);
+
+/** The calendar day before `day`. */
+export const previousDay = (day: string): string => shiftDay(day, -1);
+
+const shiftDay = (day: string, by: number): string =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * A stored stamp as a Berlin wall clock: `2026-09-12T18:00:00`, or a bare `2026-09-12` where the
+ * source gave no time. Null when it is neither. A stamp with no zone costs no conversion.
+ */
+function wallStamp(stamp: string): string | null {
+  const raw = stamp.trim();
+  if (hasZone(raw)) {
+    const at = instantOf(raw);
+    return at === null ? null : localNow(at);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?/.exec(raw);
+  return m ? `${m[1]}T${m[2]}${m[3] ?? ":00"}` : null;
+}
+
+/** A night may run this long past its start. Beyond it, an earlier end clock is a typo. */
+const LONGEST_NIGHT_MS = 18 * 60 * 60 * 1000;
+
+/**
+ * The end a source stated as a clock only — `18:00 bis 01:00` — as a stamp in the start's shape.
+ *
+ * An end clock before the start clock means the next day: a Dorffest stored as ending at 01:00
+ * on its own morning was over before it began. Where that would make it run nearly a whole day
+ * (`14:00 bis 12:00`) nobody can say what was meant, so there is no end. `clock` is `HH:MM:SS`,
+ * and a zone on the start is carried over.
+ */
+export function endOnClock(startsAt: string, clock: string): string | null {
+  const day = startsAt.slice(0, 10);
+  const startClock = startsAt.slice(11, 19).padEnd(8, ":00");
+  const zone = ZONE_MARKER.exec(startsAt)?.[0] ?? "";
+  if (!startsAt.includes("T") || clock >= startClock) return `${day}T${clock}${zone}`;
+  const next = `${nextDay(day)}T${clock}`;
+  return Date.parse(`${next}Z`) - Date.parse(`${day}T${startClock}Z`) <= LONGEST_NIGHT_MS ? `${next}${zone}` : null;
+}
+
+/**
+ * When a Termin is over, as a Berlin wall clock to compare with `localNow`.
+ *
+ * THE ONE RULE, for TypeScript and SQL alike: `core/events.ts` registers this very function as
+ * the SQL function `event_end`, so a list, a sheet, a reminder and the harvest cannot disagree.
+ *
+ *   - no stated end: the close of the day it starts on, which is a display rule and not a fact
+ *     about the event (`ends_at` stays NULL);
+ *   - a date without a clock: the close of THAT day. Compared as text the bare date sorts before
+ *     every time on it, and a three-day market vanished on its last morning;
+ *   - an end clock before the start clock on one day: the night after, see `endOnClock`;
+ *   - an end at or before the start otherwise: no usable end, so the start day.
+ */
+export function effectiveEnd(startsAt: string, endsAt: string | null): string {
+  const start = wallStamp(startsAt) ?? startsAt.slice(0, 10);
+  const closeOfStart = `${start.slice(0, 10)}T23:59:59`;
+  const end = endsAt === null ? null : wallStamp(endsAt);
+  if (end === null) return closeOfStart;
+  if (end.length === 10) return end < start.slice(0, 10) ? closeOfStart : `${end}T23:59:59`;
+  if (end > start) return end;
+  if (end === start || end.slice(0, 10) !== start.slice(0, 10)) return closeOfStart;
+  return endOnClock(start, end.slice(11)) ?? closeOfStart;
+}
+
+/**
+ * Where a night stops belonging to the day before it.
+ *
+ * A Dorffest from 18:00 to 01:00 is Saturday's: it is not something to do on Sunday, and it does
+ * not "run until Sunday". Nothing a family drives to is over by six in the morning.
+ */
+export const NIGHT_ENDS = "06:00:00";
+
+/** The day an end belongs to for a reader: the evening's own day when it is over before `NIGHT_ENDS`. */
+export function endDayOf(startsAt: string, endsAt: string): string | null {
+  const day = dayOfStamp(endsAt);
+  const at = wallStamp(endsAt);
+  if (day === null || at === null || at.length === 10) return day;
+  return at.slice(11) < NIGHT_ENDS && day > (dayOfStamp(startsAt) ?? day) ? previousDay(day) : day;
 }

@@ -136,8 +136,7 @@ export function hitcomEndDate(startDay: string, label: string | null): string | 
   const startYear = Number(startDay.slice(0, 4));
   const mmdd = `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   const year = mmdd >= startDay.slice(5, 10) ? startYear : startYear + 1;
-  // The END of that day: `effectiveEnd` compares it as text with now, and a bare date sorts
-  // before any time on the same day, so the Termin vanished on its last day.
+  // The END of that day, which is also what `effectiveEnd` reads a bare date as.
   return `${year}-${mmdd}T23:59:59`;
 }
 

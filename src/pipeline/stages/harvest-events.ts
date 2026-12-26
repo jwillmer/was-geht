@@ -6,7 +6,7 @@ import { nowIso, tx } from "../../db/index.ts";
 import { cachedFetch } from "../../lib/http.ts";
 import { haversineM } from "../../lib/geo.ts";
 import { MAX_RANGE_DAYS } from "../../core/events.ts";
-import { localDay } from "../../core/time.ts";
+import { effectiveEnd, localDay, localNow } from "../../core/time.ts";
 import { finishRun, startRun } from "../run.ts";
 import { deleteOrRetire, RETIRED_VERDICT } from "./events-retire.ts";
 import {
@@ -405,18 +405,6 @@ export function computeMunicipalityGeo(db: Db): number {
 }
 
 /**
- * An event is over when its stated end has passed, or — when the source states no end — at
- * the end of the day it starts on.
- *
- * The fallback is a DISPLAY rule, not a fabricated fact: `ends_at` stays NULL in the row
- * because the municipality never said. Erring toward dropping a card slightly early is the
- * safe direction; showing a family an event that finished this morning is the dud this whole
- * table is shaped to avoid.
- */
-export const effectiveEnd = (startsAt: string, endsAt: string | null): string =>
-  endsAt ?? `${startsAt.slice(0, 10)}T23:59:59`;
-
-/**
  * One occurrence per `hw_typo3` record: the nearest one that is not over.
  *
  * The template prints a recurring Termin once per date under ONE record id — Lichtenstein's
@@ -495,7 +483,7 @@ export async function harvestEvents(
       ).map((g) => [g.municipality, g]),
     );
 
-    const cutoff = nowIso();
+    const cutoff = localNow(new Date());
     // How far ahead a paginated calendar is followed: the widest window the app ever asks for.
     const horizonDay = localDay(new Date(Date.now() + MAX_RANGE_DAYS * 24 * 60 * 60 * 1000));
     const lastHit = new Map<string, number>();

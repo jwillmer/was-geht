@@ -2,7 +2,9 @@ import type { Db } from "../db/index.ts";
 // The household's clock, not the container's. Three callers now ask the same question — this
 // file, `push/schedule.ts` and `core/weather.ts` — so the rule lives in one module rather
 // than being written out again wherever it is needed. See `core/time.ts`.
-import { clockOfStamp, dayOfStamp, localDay, localNow } from "./time.ts";
+import {
+  clockOfStamp, dayOfStamp, effectiveEnd, endDayOf, localDay, localNow, nextDay, NIGHT_ENDS,
+} from "./time.ts";
 import { inList, townValues } from "./town.ts";
 import {
   allHosts,
@@ -255,6 +257,22 @@ type Row = Omit<
 
 const DAY_MS = 86_400_000;
 
+const withFunctions = new WeakSet<Db>();
+
+/**
+ * Teach this connection the event rules that SQL cannot say: `event_end` (when it is over) and
+ * `event_day` (the Berlin day it starts on). The functions ARE the TypeScript ones, so there is
+ * no second copy to drift. Called by every reader, because connections are opened in many places.
+ */
+export function eventFunctions(db: Db): void {
+  if (withFunctions.has(db)) return;
+  const text = (v: unknown): string | null => (v === null ? null : String(v));
+  db.function("event_end", { deterministic: true }, (starts, ends) =>
+    effectiveEnd(text(starts) ?? "", text(ends)));
+  db.function("event_day", { deterministic: true }, (starts) => dayOf(text(starts) ?? ""));
+  withFunctions.add(db);
+}
+
 /**
  * `family_ok` for an event open to everyone — `FAMILY_OPEN` in `pipeline/event-family.ts`, which
  * writes it. Spelled out here because `core` does not import from `pipeline`.
@@ -420,7 +438,7 @@ function card(r: Row, today: string, from?: string): Omit<EventCard, "images"> {
     // A run already under way has no meaningful start time today, only opening hours the
     // source did not publish, so the clock is dropped rather than invented.
     time_label: occurrence === dayOf(r.starts_at) ? timeLabel(r.starts_at, allDay) : null,
-    end_day: r.ends_at === null ? null : dayOf(r.ends_at),
+    end_day: r.ends_at === null ? null : (endDayOf(r.starts_at, r.ends_at) ?? dayOf(r.ends_at)),
     end_time_label: r.ends_at === null ? null : timeLabel(r.ends_at, allDay),
     full: r.is_full === 1,
   };
@@ -436,18 +454,6 @@ function card(r: Row, today: string, from?: string): Omit<EventCard, "images"> {
  * stamp `instantOf` cannot read at all, because a day that is probably right beats no card.
  */
 export const dayOf = (iso: string): string => dayOfStamp(iso) ?? iso.slice(0, 10);
-
-/**
- * The calendar day after `day`.
- *
- * Date arithmetic, not a zone conversion, and deliberately NOT `localDay` of the instant: the
- * question "which date follows 2026-09-12" has one answer everywhere, and running it through
- * a time zone would make it depend on `WASGEHT_TZ` — west of UTC, midnight UTC on the 13th is
- * still the 12th, and `morgen` would silently become `heute`. Anchoring at UTC midnight and
- * adding a day is exact, because UTC has no clock change to fall into.
- */
-const nextDay = (day: string): string =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
 /**
  * The day an event is next on.
@@ -495,9 +501,7 @@ export function timeLabel(starts_at: string, allDay: boolean): string | null {
  * Judged-suitable events that have not finished, soonest first.
  *
  * `ends_at` is nullable — only 47 of Eningen's 134 rows state an end — so an event with no
- * stated end is treated as running to the close of its start day. That is the one assumption
- * in this file and it is the conservative direction: it drops a row at midnight rather than
- * showing a Saturday morning market on Saturday afternoon.
+ * stated end is treated as running to the close of its start day. See `effectiveEnd`.
  */
 /**
  * Every picture reachable from a set of Termine, keyed by event id, in `IMAGE_PREFERENCE` order.
@@ -567,7 +571,7 @@ export function listEvents(db: Db, filter: EventFilter = {}, now: Date = new Dat
   const range = filter.from !== undefined && filter.to !== undefined;
   const first = range && filter.from! > today ? filter.from! : today;
   const order = range
-    ? `CASE WHEN substr(e.starts_at, 1, 10) > ? THEN substr(e.starts_at, 1, 10) ELSE ? END,
+    ? `max(event_day(e.starts_at), ?),
               (e.ends_at IS NOT NULL AND substr(e.ends_at, 1, 10) > substr(e.starts_at, 1, 10)),
               e.starts_at ASC`
     : "e.starts_at ASC";
@@ -581,7 +585,7 @@ export function listEvents(db: Db, filter: EventFilter = {}, now: Date = new Dat
         LIMIT ?`,
     )
     // A range is a question about a stretch of days, and six rows rarely answer one.
-    .all(...params, ...(range ? [first, first] : []), filter.limit ?? (range ? 20 : 6)) as Row[];
+    .all(...params, ...(range ? [first] : []), filter.limit ?? (range ? 20 : 6)) as Row[];
 
   const shots = imagesFor(
     db,
@@ -638,9 +642,12 @@ function liveWindow(
   const horizon = range
     ? filter.to!
     : localDay(new Date(now.getTime() + (filter.withinDays ?? 14) * DAY_MS));
-  // The later of now and the start of `from`: what is over stays over, whatever was asked.
+  // The later of now and the start of `from`: what is over stays over, whatever was asked. A
+  // day asked about starts at `NIGHT_ENDS`, so Saturday's late party is not one of Sunday's.
   const current = localNow(now);
-  const floor = range && `${filter.from}T00:00:00` > current ? `${filter.from}T00:00:00` : current;
+  const from = `${filter.from}T${NIGHT_ENDS}`;
+  const floor = range && from > current ? from : current;
+  eventFunctions(db);
   // A hostId this build cannot resolve matches nothing. Falling through to no filter would
   // put every town's Termine under one organiser's name, which is the wrong-place failure in
   // its calendar form.
@@ -650,8 +657,8 @@ function liveWindow(
 
   return {
     sql: `e.family_ok IN (1, ${FAMILY_OPEN_SQL})
-          AND coalesce(e.ends_at, substr(e.starts_at, 1, 10) || 'T23:59:59') >= ?
-          AND substr(e.starts_at, 1, 10) <= ?
+          AND event_end(e.starts_at, e.ends_at) >= ?
+          AND event_day(e.starts_at) <= ?
           AND (? IS NULL OR e.drive_minutes IS NULL OR e.drive_minutes <= ?)
           AND (? = 1 OR NOT ${FULL_SQL})${hostSql === null ? "" : `\n          AND ${hostSql}`}${
             town === null ? "" : `\n          AND ${town.sql}`}`,
@@ -752,13 +759,14 @@ export function getEvent(
   opts: { freeImagesOnly?: boolean } = {},
 ): EventCard | null {
   const today = localDay(now);
+  eventFunctions(db);
   const row = db
     .prepare(
       `SELECT ${selectList(opts.freeImagesOnly)}
          ${FROM}
         WHERE e.id = ?
           AND e.family_ok IN (1, ${FAMILY_OPEN_SQL})
-          AND coalesce(e.ends_at, substr(e.starts_at, 1, 10) || 'T23:59:59') >= ?`,
+          AND event_end(e.starts_at, e.ends_at) >= ?`,
     )
     .get(id, localNow(now)) as Row | undefined;
 

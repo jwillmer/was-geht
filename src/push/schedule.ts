@@ -2,7 +2,7 @@ import type { Db } from "../db/index.ts";
 import { tx } from "../db/index.ts";
 import { listEvents } from "../core/events.ts";
 import { listBookmarks, usersWithBookmarks } from "../core/bookmarks.ts";
-import { dayOfStamp, localDay, localTime } from "../core/time.ts";
+import { dayOfStamp, instantOf, localDay, localTime } from "../core/time.ts";
 import type { VapidKeys } from "./crypto.ts";
 import { fanOut, type PushPayload } from "./send.ts";
 import { isKind, type Kind, subscribersFor } from "./subscriptions.ts";
@@ -120,7 +120,7 @@ export function dueReminders(db: Db, userId: number, now: Date): Pending[] {
     const due = localTime(dayBefore(startDay), REMINDER_HOUR);
     if (!inWindow(now, due)) continue;
     // Never remind about something that has already begun.
-    if (Date.parse(event.starts_at) <= now.getTime()) continue;
+    if ((instantOf(event.starts_at)?.getTime() ?? 0) <= now.getTime()) continue;
 
     const when = event.time_label ? `morgen um ${event.time_label}` : "morgen";
     const where = event.venue_text ?? event.municipality;
