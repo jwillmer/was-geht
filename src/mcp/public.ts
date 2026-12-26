@@ -155,6 +155,11 @@ function placesNote(first: string, places: PublicPlace[]): string {
   return places.some((p) => p.tags.includes("hoehle")) ? `${first} ${CAVES}` : first;
 }
 
+/** What the one field that is a rule of ours, and not a record, may be used for. */
+const ADMISSION =
+  "admission: free and price are recorded. open_ground (a kind without a till) and usually_charged " +
+  "(often charges) are not: say that no price is recorded, never that it is free.";
+
 const NULLS = "null means unknown, never no, free or open.";
 
 /** Cut at a word, so the last one is not half a name. */
@@ -188,6 +193,7 @@ function shortPlace(p: PublicPlace): Record<string, unknown> {
     tags: p.tags,
     look_at_only: p.look_at_only,
     cost: Object.keys(cost).length > 0 ? cost : null,
+    admission: p.admission === "unknown" ? null : p.admission,
     facts: Object.keys(facts).length > 0 ? facts : null,
     app_url: p.app_url,
   });
@@ -246,13 +252,15 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         "",
         "There is no filter for age, opening hours, price or weather, and the data holds no ages: do",
         "not state a suitable age, and tell the parent it is not recorded. For a rainy day use",
-        "indoor: true. The word \"Regen\" in q finds texts that mention rain, not places for it.",
+        "indoor: true. q knows everyday German words: search.read_as says what one was read as (Regen:",
+        "places recorded as indoors). Tell the parent that, not more.",
         "",
         MISSING + " Cost: 0 is free, amounts are in cents.",
+        ADMISSION,
         "look_at_only true: nothing is recorded for a child to do there.",
       ].join("\n"),
       inputSchema: args({
-        q: z.string().optional().describe("one or two nouns, e.g. 'Höhle' or 'Burg Hohenneuffen'; every word must match the name, town, tags or summary"),
+        q: z.string().optional().describe("one or two nouns, e.g. 'Höhle' or 'Burg Hohenneuffen'; every word must match the name, town, tags or summary, or be an everyday word we know (Schwimmbad, Rollator)"),
         town: z.string().optional().describe("municipality, e.g. 'Tübingen'"),
         tags: z.array(z.string().min(1)).max(10).optional().describe("tag keys from list_tags, e.g. ['spielen', 'wasser']; the place has all of them"),
         max_drive_minutes: z.number().int().min(1).optional().describe("by car from Eningen unter Achalm"),
@@ -302,6 +310,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         "slug or a name; a name that is not exact returns the closest matches to choose from.",
         "",
         "null means unknown, never no, free or open. cost: 0 is free, null is unknown, amounts in cents.",
+        ADMISSION,
         "Flags in facts: 1 yes, 0 no (shade: 2 is yes too). opening_hours: OSM syntax; null means check",
         "first. seasonal false: no season is recorded, not open all year. look_at_only true: nothing is",
         "recorded for a child to do there. endorsement: 0 to 10, how strongly independent sources vouch",

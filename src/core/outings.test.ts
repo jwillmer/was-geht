@@ -18,9 +18,9 @@ import {
   listOutings,
   removeFromCollection,
   snooze,
-  queryWords,
   textSearchMode,
 } from "./outings.ts";
+import { queryWords } from "./search.ts";
 import { normalizeName } from "../lib/geo.ts";
 import { discard, isExcluded } from "../pipeline/exclusions.ts";
 import { createPerson, deletePerson, listPeople } from "./people.ts";
@@ -446,17 +446,16 @@ test("everyday words find the tagged place when the model is off", () => {
     ["Tierpark", ["Gehege am Wald"]],
     ["Wildpark", ["Gehege am Wald"]],
     ["Tiere", ["Gehege am Wald"]],
-    ["Streichelzoo", ["Gehege am Wald"]],
+    ["Streichelzoo", []] /* a deer pen is not one */,
     ["baden", ["Freibad Ost"]],
     ["schwimmen", ["Freibad Ost"]],
     ["planschen", ["Freibad Ost"]],
-    ["Wasserspielplatz", ["Freibad Ost"]],
+    ["Wasserspielplatz", []] /* nor is a pool */,
     ["Höhle", ["Nebelhöhle"]],
     ["Burg", ["Achalm"]],
     ["Ruine", ["Achalm"]],
     ["Aussicht", ["Rossberg"]],
-    ["Aussichtsturm", ["Rossberg"]],
-    ["Turm", ["Rossberg"]],
+    ["Turm", []], /* a view is not a tower */
     ["Rutsche", ["Talrutsche"]],
     ["grillen", ["Lagerstelle", "Waldplatz"]],
     ["Grillplatz", ["Lagerstelle", "Waldplatz"]],
@@ -469,13 +468,13 @@ test("everyday words find the tagged place when the model is off", () => {
   }
 });
 
-test("a name match comes first, then a tag match, then a summary match, each by drive time", () => {
+test("a name match comes first, then a text match, then an everyday word, each by drive time", () => {
   const db = freshDb();
   place(db, "Erwähnt", { summary: "Kleiner Zoo hinter der Scheune", drive: 5 });
   place(db, "Gehege fern", { tags: ["tiere"], drive: 30 });
   place(db, "Gehege nah", { tags: ["tiere"], drive: 10 });
   place(db, "Zoo Weit", { drive: 50 });
-  assert.deepEqual(found(db, { q: "Zoo" }), ["Zoo Weit", "Gehege nah", "Gehege fern", "Erwähnt"]);
+  assert.deepEqual(found(db, { q: "Zoo" }), ["Zoo Weit", "Erwähnt", "Gehege nah", "Gehege fern"]);
 });
 
 test("the summary match ignores case, and a wildcard in the words is just a character", () => {
@@ -513,8 +512,10 @@ test("the search mode says 'name' only when nothing but names matched", () => {
   place(db, "Zoo Weit");
   assert.equal(textSearchMode(db, HOUSEHOLD_USER_ID, { q: "Zoo" }), "name");
   assert.equal(textSearchMode(db, HOUSEHOLD_USER_ID, { q: "Nichts" }), "name");
-  place(db, "Gehege", { tags: ["tiere"] });
+  place(db, "Hof", { summary: "Ein kleiner Zoo" });
   assert.equal(textSearchMode(db, HOUSEHOLD_USER_ID, { q: "Zoo" }), "text");
+  place(db, "Gehege", { tags: ["tiere"] });
+  assert.equal(textSearchMode(db, HOUSEHOLD_USER_ID, { q: "Zoo" }), "synonym");
 });
 
 test("town narrows to one municipality, with or without umlauts", () => {

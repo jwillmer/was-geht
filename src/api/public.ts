@@ -20,6 +20,7 @@ import {
   type Page,
   type PlaceQuery,
 } from "../core/public.ts";
+import { ADMISSIONS } from "../core/admission.ts";
 import { LICENCE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
 
 /**
@@ -202,6 +203,7 @@ function sendGeoJson(
       limit: page.limit,
       offset: page.offset,
       ...(page.not_recorded ? { not_recorded: page.not_recorded } : {}),
+      ...(page.search ? { search: page.search } : {}),
       ...remarks,
       features: collection.features,
     },
@@ -366,6 +368,14 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
     description: "Admission as recorded. 0 is free; null is unknown, not free. note is what is known without an amount.",
     properties: { adult_cents: nullable("integer"), child_cents: nullable("integer"), note: nullable("string") },
   },
+  admission: {
+    type: "string",
+    enum: ADMISSIONS,
+    description:
+      "How to read cost. free and price: recorded for this place. The other three: nothing is recorded, so never call the place free. " +
+      "open_ground: a kind of place without a till (playground, trail, ruin). usually_charged: a kind that often charges " +
+      "(pool, museum, zoo, show cave). unknown: we cannot tell.",
+  },
   facts: {
     type: "object",
     description: "The corpus's facts. null means nobody knows, never no. Flags: 0 no, 1 yes; shade 2 is yes too.",
@@ -492,6 +502,18 @@ const pageOfRef = (ref: string) => ({
               "With indoor or max_drive_minutes: how many places match everything else but have no record of it. They are not in items.",
             properties: { indoor: { type: "integer" }, drive_minutes: { type: "integer" } },
           },
+          search: {
+            type: "object",
+            description:
+              "With q: how the weakest item matched. name: name or town; text: tags or summary; synonym: an everyday German word stood for something else, and read_as says what.",
+            properties: {
+              matched: { type: "string", enum: ["name", "text", "synonym"] },
+              read_as: {
+                type: "array",
+                items: { type: "object", properties: { word: str, as: str } },
+              },
+            },
+          },
         }
       : {}),
     items: { type: "array", items: { $ref: ref } },
@@ -544,7 +566,7 @@ export function openApi(origin: string): unknown {
               type: "boolean",
               enum: [true],
             }),
-            qp("q", "Words in the name, town, tags or summary; every word has to match. One or two nouns work best."),
+            qp("q", "German words in the name, town, tags or summary; every word has to match. Everyday words work too (Schwimmbad, Regen), and data.search says how they were read. One or two nouns work best."),
             ...pageParams,
           ],
           responses: listResponses("#/components/schemas/PublicPlace"),

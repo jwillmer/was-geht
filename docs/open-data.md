@@ -39,7 +39,7 @@ Each response carries the licence twice, so it survives being copied:
 
 **Places** — the published outings: name, slug, short summary, coordinates, municipality and
 district, parking, walking distance and ascent, whether it is look-only or seasonal, payoff
-tags, endorsement, drive time from Eningen, cost, the corpus-level facts that have evidence,
+tags, endorsement, drive time from Eningen, cost and how to read it (`admission`), the corpus-level facts that have evidence,
 `sources[]` (where each fact came from, with its own licence and attribution), the OSM
 elements it is built on, free photos, `updated_at` and a link into the app (`app_url`,
 `/ort/<slug>`).
@@ -68,6 +68,7 @@ Fields that are easy to misread:
 | Field | Meaning |
 |-------|---------|
 | `cost.adult_cents`, `cost.child_cents` | `0` is free. `null` is **unknown, not free**: most places have no record, places with an entrance fee among them. `cost.note` is what is known without an amount. |
+| `admission` | How far `cost` can be read. `free` and `price` are recorded for this place. The other three mean that **nothing is recorded**, and say only what kind of place it is: `open_ground` has no till as a rule (playground, trail, ruin), `usually_charged` often has one (pool, museum, zoo, show cave), `unknown` is neither. Do not show any of these three as "free". |
 | `facts.*` | `null` is unknown, never "no". Flags are `0` no and `1` yes; `shade` also has `2`, which is yes too. No place has an age (`age_min`, `age_max`) today. |
 | `facts.indoor` | `1` recorded as indoors, `0` recorded as outdoors, `null` not looked at, which is most places. |
 | `look_at_only` | `true`: nothing is recorded there for a child to do. |
@@ -105,7 +106,17 @@ the dumps for bulk reads.
 All filters apply together. Several tags (`tag=spielen,wasser`) mean the place has all of them.
 There is no age filter, because no ages are recorded.
 
-An answer can carry three remarks:
+### Words in `q`
+
+`q` takes German words, whole questions included: "Wo kann man bei Regen hin?" comes down to
+"Regen". Every meaningful word has to match, and the best match comes first: the exact name, then
+name and town, then tags and summary, then everyday words that stand for something else in the data
+("Schwimmbad" for pools, "Rollator" for places recorded as fit for a pushchair). A word that names a
+condition is answered from recorded facts only, so "Regen" finds the few places recorded as indoors
+and not every place that would do. The app, this API and the MCP server share the search and its
+word table (`src/core/search-words.ts`).
+
+An answer can carry four remarks:
 
 - `ignored`, beside `data`: query parameters this route does not have. The answer is **not**
   filtered by them.
@@ -114,7 +125,11 @@ An answer can carry three remarks:
 - `data.not_recorded`, with `indoor` or `max_drive_minutes`: how many places match everything else
   but have no record of that fact. They are not in the list, and they are not a "no".
 
-With `format=geojson` all three are members of the collection.
+- `data.search`, with `q`: `matched` is how the weakest item matched (`name`, `text` or `synonym`),
+  and with `synonym`, `read_as` lists each everyday word and its reading, in German:
+  `{"word": "regen", "as": "als drinnen erfasst"}`. Show the reading with the results.
+
+With `format=geojson` all four are members of the collection.
 
 ## Dumps
 
