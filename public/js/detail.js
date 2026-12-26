@@ -397,7 +397,7 @@ function visitsSection(root, outing, ctx) {
         return h("div.visit",
           h("div.spread",
             h("span.mono.muted", humanDate(v.visited_on)),
-            v.rating ? h("span.stars", stars(v.rating)) : h("span.mono.dim", "ohne Note")),
+            v.rating ? h("span.stars", stars(v.rating)) : h("span.mono.dim", "ohne Bewertung")),
           v.note ? h("p", v.note) : null,
           meta ? h("div.kicker", { style: "margin-top:6px" }, meta) : null,
           markLine(v),
@@ -609,7 +609,7 @@ function ratingSheet(root, outing, ctx) {
     return [
       h("p.note", { style: "margin:0" }, outing.name),
       h("div.stack-v", { style: "gap:var(--sp-7)" }, dayRow, other),
-      dots,
+      section("Wie hat es euch gefallen?", "1 = gar nicht, 5 = sehr", dots),
       section("Wer war dabei?", "vorbelegt · antippen, wenn es anders war", whoRow, whoNote),
       weather,
       note,
