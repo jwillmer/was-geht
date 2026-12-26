@@ -672,6 +672,16 @@ test("with public mode off a dead session cookie still goes to the sign-in page,
   assert.equal("expired" in me, false);
 });
 
+test("a guest's wish for a rainy day reaches the filter", async () => {
+  const app = await startApp(PUBLIC);
+  seedOwner(app.dbPath);
+  const db = openTestDb(app.dbPath);
+  db.prepare("INSERT OR REPLACE INTO outing_facts (outing_id, indoor) VALUES (9003, 1)").run();
+  db.close();
+  const { items, total } = (await (await fetch(`${app.origin}/api/outings?indoor=1`)).json()) as { items: Item[]; total: number };
+  assert.deepEqual([items.map((o) => o.id), total], [[9003], 1]);
+});
+
 test("the owner's 'gone' and 'junk source' discards are corpus-wide; 'unverifiable' stays private", async () => {
   const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);

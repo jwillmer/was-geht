@@ -245,6 +245,26 @@ test("a member's private discard is gone for the household, not for a stranger",
   assert.deepEqual(listDiscarded(db, b).map((d) => [d.id, d.own]), [[zoo, true]]);
 });
 
+test("„Bei Regen“ finds what the search word finds: recorded as indoors, the household's answer first", () => {
+  const { db, b, c, a } = family();
+  const [mill, barn, field] = ["Mill", "Barn", "Field"].map((name) => makeOuting(db, name)) as [number, number, number];
+  makeOuting(db, "Nobody knows");
+  const corpus = db.prepare("INSERT INTO outing_facts (outing_id, indoor) VALUES (?, ?)");
+  for (const [id, indoor] of [[mill, 1], [barn, 1], [field, 0]] as const) corpus.run(id, indoor);
+  const answer = db.prepare(
+    `INSERT INTO user_outing_facts (user_id, household_id, outing_id, field, value, answered_at)
+     VALUES (?, ?, ?, 'indoor', ?, '2026-11-01T00:00:00Z')`,
+  );
+  answer.run(a, householdOf(db, a), barn, "0");
+  answer.run(a, householdOf(db, a), field, "1");
+
+  for (const [viewer, found] of [[b, [mill, field]], [c, [mill, barn]]] as const) {
+    const ids = (filter: Parameters<typeof listOutings>[2]) => listOutings(db, viewer, filter).map((o) => o.id).sort((x, y) => x - y);
+    assert.deepEqual(ids({ indoor: true }), found);
+    assert.deepEqual(ids({ q: "Regen" }), found, "the same rule as the search");
+  }
+});
+
 test("an answer one member gave about a place is the household's answer", () => {
   const { db, a, b, c } = family();
   const meadow = makeOuting(db, "Meadow");

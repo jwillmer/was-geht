@@ -98,7 +98,10 @@ export async function fetchStack() {
   // oversight. An event card carries no payoff tags and no shade fact — 25 of the 32 upcoming
   // Termine have no outing behind them to borrow either from. A rule that cannot tell a
   // Wasser-Termin from a Wald-Termin must decline to judge both rather than delete both.
-  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap)).slice(0, EVENT_SLOTS);
+  //
+  // "Bei Regen" does leave them out: nothing says which ones are indoors, and a family that asked
+  // for a dry place must not find a street market on top.
+  const front = setup.novelty === "bekannt" || setup.rain ? [] : events.filter((ev) => withinBudget(ev, cap)).slice(0, EVENT_SLOTS);
 
   return {
     list: [...front, ...list],

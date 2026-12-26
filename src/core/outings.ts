@@ -50,6 +50,8 @@ export type OutingFilter = {
   payoff?: string[];
   /** Somewhere to be on a hot afternoon: cave, water, or recorded shade. */
   cool?: boolean;
+  /** Recorded as indoors: what the search word "Regen" stands for. */
+  indoor?: boolean;
   /** Exclude anything the family has already been to. Novelty is the product. */
   unvisitedOnly?: boolean;
   includeLookAtOnly?: boolean;
@@ -492,17 +494,24 @@ function buildWhere(
     where.push(
       `(EXISTS (SELECT 1 FROM outing_tag ot JOIN tag t ON t.id = ot.tag_id
                  WHERE ot.outing_id = o.id AND t.key IN ('hoehle', 'wasser'))
-        -- The viewer's own answer over the corpus's, the same way the card reads it: somebody
-        -- who stood there and recorded no shade must not be handed the place back as cool.
-        OR coalesce((SELECT CAST(uf.value AS INTEGER) FROM user_outing_facts uf
-                      WHERE uf.outing_id = o.id AND uf.household_id = ${VIEWER_HOUSEHOLD}
-                        AND uf.field = 'shade'),
-                    (SELECT f.shade FROM outing_facts f WHERE f.outing_id = o.id)) > 0)`,
+        OR ${recorded("shade")} > 0)`,
     );
   }
+  // Unknown is not indoors: a dry afternoon must not be promised on a guess.
+  if (filter.indoor) where.push(`${recorded("indoor")} = 1`);
 
   return { sql: where.join(" AND "), params, rank };
 }
+
+/**
+ * What is recorded about `outing o`. The viewer's own answer over the corpus's, the same way the
+ * card reads it: somebody who stood there and recorded no shade must not be handed the place back
+ * as cool.
+ */
+const recorded = (field: "shade" | "indoor"): string =>
+  `coalesce((SELECT CAST(uf.value AS INTEGER) FROM user_outing_facts uf
+              WHERE uf.outing_id = o.id AND uf.household_id = ${VIEWER_HOUSEHOLD} AND uf.field = '${field}'),
+            (SELECT f.${field} FROM outing_facts f WHERE f.outing_id = o.id))`;
 
 /** The most ids `excludeIds` honours: the guest store's own cap on snoozes and discards. */
 export const MAX_EXCLUDE_IDS = 2000;

@@ -1658,6 +1658,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
         ...(n.ring === undefined ? {} : { ring: n.ring }),
         ...(payoff ? { payoff: payoff.split(",").filter(Boolean) } : {}),
         cool: q.get("cool") === "1",
+        indoor: q.get("indoor") === "1",
         unvisitedOnly: q.get("unvisited") === "1",
         includeLookAtOnly: q.get("lookAtOnly") === "1",
         includeSnoozed: q.get("snoozed") === "1",

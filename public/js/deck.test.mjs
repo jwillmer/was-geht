@@ -38,6 +38,7 @@ function server(t, { places = 12, events = [], guest = false } = {}) {
       const exclude = new Set((q.get("exclude") ?? "").split(",").map(Number));
       const hits = world.all.filter((o) => !world.hidden.has(o.id) && !exclude.has(o.id)
         && (q.get("snoozed") === "1" || !world.snoozed.has(o.id))
+        && (q.get("indoor") !== "1" || o.indoor === 1)
         && (q.get("unvisited") !== "1" || !o.visits) && (q.get("visited") !== "1" || o.visits > 0));
       const at = Number(q.get("offset") ?? 0);
       return json({
@@ -212,6 +213,25 @@ test("with a budget the wish page and the stack give one number, and it is the e
       seen += 1;
     }
     assert.equal(seen, count);
+  }
+});
+
+test("„Bei Regen“ asks for recorded facts, and a Termin has none", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-02T10:00:00") });
+  const world = server(t, { events: [{ kind: "event", id: 7, title: "Markt", next_occurrence: "2026-09-02" }] });
+  world.all[3].indoor = 1;
+  state.setSetup({ rain: true });
+  assert.equal((await fetchStack()).count, 1);
+  await ensureDeck();
+  assert.deepEqual(ids(), [4]);
+});
+
+test("„Kühle Orte“, left on in summer, does not narrow a winter day", (t) => {
+  t.after(() => state.resetSetup());
+  state.resetSetup();
+  state.setSetup({ cool: true });
+  for (const [day, cool] of [["2026-05-01", true], ["2026-09-30", true], ["2026-04-30", undefined], ["2026-12-26", undefined]]) {
+    assert.equal(state.stackFilter(new Date(`${day}T12:00:00`)).cool, cool, day);
   }
 });
 

@@ -40,6 +40,7 @@ export const DEFAULT_SETUP = {
   ring: 40,
   novelty: "neu",
   cool: false,
+  rain: false,
   /** One of the ids in `BUDGETS` (format.js). Applied on this side; the API has no cap. */
   budget: "egal",
   // The roster ids the server hands out. Empty until somebody is chosen: `adoptPresent()`
@@ -72,6 +73,10 @@ export function resetSetup() {
   adoptPresent();
 }
 
+/** "Kühle Orte" is a question for May to September; left switched on, it says nothing in winter. */
+export const isSummer = (now = new Date()) => now.getMonth() >= 4 && now.getMonth() <= 8;
+export const wantsCool = (now = new Date()) => setup.cool && isSummer(now);
+
 /**
  * The setup turned into an API filter.
  *
@@ -79,7 +84,7 @@ export function resetSetup() {
  * long a place takes, but an afternoon of two hours cannot start with a 45-minute drive,
  * and that much is derivable from a number we do have.
  */
-export function stackFilter() {
+export function stackFilter(now = new Date()) {
   const cap = setup.hours === "Zwei Stunden" ? Math.min(setup.ring, 20) : setup.ring;
   const tags = [];
   for (const id of setup.wishes) {
@@ -93,7 +98,9 @@ export function stackFilter() {
     visitedOnly: setup.novelty === "bekannt",
     // "Kühle Orte" for a heatwave day: cave, water, or real shade. The server decides what
     // qualifies, because it is the only side that can see the shade fact and the tags at once.
-    cool: setup.cool || undefined,
+    cool: wantsCool(now) || undefined,
+    // Recorded as indoors, nothing guessed: the same answer as typing "Regen" into the search.
+    indoor: setup.rain || undefined,
     limit: 120,
   };
 }

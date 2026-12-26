@@ -22,7 +22,7 @@ import { invalidateNotifs } from "./notifs.js";
 import { markHint, sayMarked } from "./reminders.js";
 import { personSheet } from "./settings.js";
 import {
-  cache, deviceMayUi, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
+  cache, deviceMayUi, isMarked, isSummer, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs, wantsCool,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
 import { eventRow } from "./termine.js";
@@ -39,7 +39,8 @@ export const setupSummary = () => [
   setup.budget === "egal" ? null : budgetLabel(setup.budget).toLowerCase(),
   NOVELTY_LABEL[setup.novelty],
   setup.wishes.length ? setup.wishes.map((id) => WISHES.find((w) => w.id === id)?.label).filter(Boolean).join(" · ") : "alles",
-  setup.cool ? "kühle Orte" : null,
+  setup.rain ? "bei Regen" : null,
+  wantsCool() ? "kühle Orte" : null,
 ].filter(Boolean).join(" · ");
 
 /** Who is coming, and what that means for the walk. */
@@ -284,13 +285,20 @@ export async function renderSetup(view, ctx) {
             "Dabei sind auch Wälder, Spielplätze und Ruinen, bei denen kein Eintritt eingetragen ist. "
             + "Andere Orte und Termine ohne Preisangabe lassen wir weg.")),
 
-      // One toggle, not the mock's two. "Kinderwagen" would be the other, and it is left
+      // Two toggles. "Kinderwagen" would be a third, and it is left
       // out on purpose: 77 of 926 outings state `stroller_ok`, so switching it on would
       // throw away 92% of the deck on the strength of a field almost nobody has filled —
       // which is the same argument the note under "Wer ist dabei?" already makes.
-      section("Sonstiges", "an Hitzetagen",
-        h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); redraw(); })),
-        setup.cool
+      section("Und das Wetter?", null,
+        h("div.wrap",
+          chip("Bei Regen", setup.rain, () => { setSetup({ rain: !setup.rain }); redraw(); }),
+          isSummer() ? chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); redraw(); }) : null),
+        setup.rain
+          ? h("p.note", { style: "margin:0" },
+            "Nur Orte, von denen wir wissen, dass man dort drinnen ist. Termine fehlen, weil bei ihnen "
+            + "selten steht, ob sie drinnen sind.")
+          : null,
+        wantsCool()
           ? h("p.note", { style: "margin:0" },
             "Nur Höhlen, Wasser und Orte, von denen wir wissen, dass sie Schatten haben. Das ist wenig, "
             + "dafür sitzt niemand um zwei Uhr nachmittags auf einer offenen Wiese.")

@@ -433,6 +433,7 @@ export async function listOutings(filter = {}) {
     lookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
     snoozed: filter.includeSnoozed ? 1 : undefined,
     cool: filter.cool ? 1 : undefined,
+    indoor: filter.indoor ? 1 : undefined,
     q: filter.q,
     limit: filter.limit,
     offset: filter.offset,
