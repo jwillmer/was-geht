@@ -224,15 +224,19 @@ export function sessionCookieFor(dbPath: string, userId = 1): string {
   return `${SESSION_COOKIE}=${raw}`;
 }
 
-/** A paired device of `userId`: the `Cookie` header's value. */
-export function deviceCookieFor(dbPath: string, userId = 1): string {
+/** A paired device of `userId`: the `Cookie` header's value and its row. */
+export function pairedDevice(dbPath: string, userId = 1, name = "Tablet"): { cookie: string; id: number } {
   const token = randomBytes(32).toString("base64url");
   const db = openTestDb(dbPath);
   const now = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-     VALUES (?, 'Tablet', ?, ?, ?, ?)`,
-  ).run(userId, hash(token), now, now, now);
+  const id = Number(
+    db.prepare(
+      `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(userId, name, hash(token), now, now, now).lastInsertRowid,
+  );
   db.close();
-  return `${DEVICE_COOKIE}=${token}`;
+  return { cookie: `${DEVICE_COOKIE}=${token}`, id };
 }
+
+export const deviceCookieFor = (dbPath: string, userId = 1): string => pairedDevice(dbPath, userId).cookie;

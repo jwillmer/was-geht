@@ -1,15 +1,13 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { SESSION_COOKIE } from "./auth.ts";
-import { DEVICE_COOKIE } from "./devices.ts";
+import {
+  deviceCookieFor,
+  openTestDb,
+  PUBLIC,
+  READ_TOKEN,
+  sessionCookieFor,
+  startApp,
+} from "./test-server.ts";
 
 /**
  * `POST /api/guest/import` through a real server: a signed-in person only, the usual cross-site
@@ -17,102 +15,9 @@ import { DEVICE_COOKIE } from "./devices.ts";
  * The merge rules themselves are `core/guest-import.test.ts`'s.
  */
 
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/** No upstream in tests. */
-const OFFLINE = `--import=data:text/javascript,${encodeURIComponent(
-  `globalThis.fetch = async () => { throw new Error("offline in tests"); };`,
-)}`;
-
-type Instance = { origin: string; dbPath: string };
-
-async function startServer(env: Record<string, string>): Promise<Instance> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-import-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", OFFLINE, serverPath], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      WASGEHT_DB: dbPath,
-      WASGEHT_TILES_DIR: join(dir, "tiles"),
-      WASGEHT_PUBLIC: "",
-      WASGEHT_ALLOWED_EMAILS: "",
-      WASGEHT_READ_TOKEN: "",
-      WASGEHT_ASSIST_TOKEN: "",
-      ...env,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.push(child);
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    let seen = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-  return { origin: `http://127.0.0.1:${port}`, dbPath };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
-
-const PUBLIC = {
-  WASGEHT_AUTH: "google",
-  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-  APP_ORIGIN: "http://localhost:8735",
-  WASGEHT_PUBLIC: "on",
-};
-/** A string of the shape the token gates demand. Not a credential. */
-const READ_TOKEN = "r".repeat(20) + "e".repeat(20) + "a".repeat(24);
-
-function open(dbPath: string): DatabaseSync {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
-  return db;
-}
-
 /** Account 2 in a household of its own, signed in; and two published places. */
 function seed(dbPath: string): string {
-  const raw = randomBytes(24).toString("base64url");
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery, drive_minutes, created_at, updated_at)
@@ -128,24 +33,8 @@ function seed(dbPath: string): string {
     db.prepare("INSERT INTO household (name, created_at, created_by) VALUES ('Gast', ?, 2)").run(now).lastInsertRowid,
   );
   db.prepare("INSERT INTO household_member (user_id, household_id, role, joined_at) VALUES (2, ?, 'owner', ?)").run(household, now);
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, 2, ?, '2099-01-01T00:00:00Z', ?, NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"), now, now);
   db.close();
-  return `${SESSION_COOKIE}=${raw}`;
-}
-
-function pairDevice(dbPath: string): string {
-  const token = randomBytes(32).toString("base64url");
-  const db = open(dbPath);
-  const now = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-     VALUES (2, 'Tablet', ?, ?, ?, ?)`,
-  ).run(createHash("sha256").update(token).digest("hex"), now, now, now);
-  db.close();
-  return `${DEVICE_COOKIE}=${token}`;
+  return sessionCookieFor(dbPath, 2);
 }
 
 const store = (over: Record<string, unknown> = {}) => ({
@@ -165,7 +54,7 @@ const post = (origin: string, headers: Record<string, string>, body: unknown) =>
   });
 
 function counts(dbPath: string): Record<string, number> {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const out: Record<string, number> = {};
   for (const t of ["visit", "collection_item", "exclusion", "guest_import", "household"]) {
     out[t] = (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
@@ -175,7 +64,7 @@ function counts(dbPath: string): Record<string, number> {
 }
 
 test("a signed-in person imports their guest store once; a replay answers the same and writes nothing", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   const me = seed(app.dbPath);
 
   const first = await post(app.origin, { cookie: me }, store());
@@ -201,7 +90,7 @@ test("a signed-in person imports their guest store once; a replay answers the sa
 });
 
 test("everybody but a signed-in person is refused, and nothing is written", async () => {
-  const app = await startServer({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const app = await startApp({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN });
   const me = seed(app.dbPath);
   const before = counts(app.dbPath);
 
@@ -209,7 +98,7 @@ test("everybody but a signed-in person is refused, and nothing is written", asyn
   assert.equal(guest.status, 401);
   assert.equal(((await guest.json()) as { reason?: string }).reason, "guest");
 
-  const device = await post(app.origin, { cookie: pairDevice(app.dbPath) }, store());
+  const device = await post(app.origin, { cookie: deviceCookieFor(app.dbPath, 2) }, store());
   assert.equal(device.status, 403, "a paired tablet");
 
   const token = await post(app.origin, { authorization: `Bearer ${READ_TOKEN}` }, store());
@@ -221,12 +110,12 @@ test("everybody but a signed-in person is refused, and nothing is written", asyn
   assert.equal((await fetch(`${app.origin}/api/guest/import`, { headers: { cookie: me } })).status, 405);
   assert.deepEqual(counts(app.dbPath), before);
 
-  const off = await startServer({ WASGEHT_AUTH: "off" });
+  const off = await startApp({ WASGEHT_AUTH: "off" });
   assert.equal((await post(off.origin, {}, store())).status, 403, "sign-in off: no account to import into");
 });
 
 test("a bad payload is 400, a too large one 413, with the importer's reason", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   const me = seed(app.dbPath);
   const before = counts(app.dbPath);
 

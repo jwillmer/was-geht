@@ -1,109 +1,20 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { SESSION_COOKIE } from "./auth.ts";
+import { GOOGLE, openTestDb, sessionCookieFor, startApp } from "./test-server.ts";
 
 /**
- * The open data (`/api/public/v1`, `/mcp`) as `server.ts` mounts it: above the sign-in gate,
+ * The open data (`/api/public/v1`, `/mcp`) as `app.ts` mounts it: above the sign-in gate,
  * answering with public mode off as well as on, and the same answer whoever asks — no cookie, a
  * live session, a dead one, or a bearer token. What the handlers return is `public-api.test.ts`'s
  * and `mcp-public.test.ts`'s; this is only about whether the server lets them answer.
  */
 
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/** No upstream in tests. */
-const OFFLINE = `--import=data:text/javascript,${encodeURIComponent(
-  `globalThis.fetch = async () => { throw new Error("offline in tests"); };`,
-)}`;
-
 const APP_ORIGIN = "https://was-geht.example";
-
-async function startServer(env: Record<string, string>): Promise<{ origin: string; dbPath: string }> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-public-mount-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", OFFLINE, serverPath], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      WASGEHT_DB: dbPath,
-      WASGEHT_TILES_DIR: join(dir, "tiles"),
-      WASGEHT_DUMP_DIR: join(dir, "dumps"),
-      WASGEHT_DUMPS: "",
-      WASGEHT_PUBLIC: "",
-      // An https APP_ORIGIN with sign-in on refuses to boot without an allow-list.
-      WASGEHT_ALLOWED_EMAILS: "u2@example.org",
-      WASGEHT_READ_TOKEN: "",
-      WASGEHT_ASSIST_TOKEN: "",
-      WASGEHT_AUTH: "google",
-      GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-      GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-      APP_ORIGIN,
-      ...env,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.push(child);
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    let seen = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-  return { origin: `http://127.0.0.1:${port}`, dbPath };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
 
 /** One published place, and a signed-in account 2; returns that account's cookie. */
 function seed(dbPath: string): string {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery, drive_minutes, created_at, updated_at)
@@ -113,13 +24,8 @@ function seed(dbPath: string): string {
     `INSERT INTO app_user (id, google_sub, email, display_name, is_owner, created_at, last_login_at)
      VALUES (2, 'sub-2', 'u2@example.org', 'Zwei', 0, ?, ?)`,
   ).run(now, now);
-  const raw = randomBytes(24).toString("base64url");
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, 2, ?, '2099-01-01T00:00:00Z', ?, NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"), now, now);
   db.close();
-  return `${SESSION_COOKIE}=${raw}`;
+  return sessionCookieFor(dbPath, 2);
 }
 
 /** Each way of asking that must change nothing. */
@@ -151,7 +57,7 @@ for (const [mode, env] of [
   ["public mode on", { WASGEHT_PUBLIC: "on" }],
 ] as const) {
   test(`${mode}: the open API and the MCP answer anybody, the same way`, async () => {
-    const { origin, dbPath } = await startServer(env);
+    const { origin, dbPath } = await startApp({ ...GOOGLE, APP_ORIGIN, WASGEHT_ALLOWED_EMAILS: "u2@example.org", ...env });
     const cookie = seed(dbPath);
 
     // The gate is still in force around them: a household read is refused to nobody.

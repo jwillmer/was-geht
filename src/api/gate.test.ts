@@ -1,157 +1,34 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { SESSION_COOKIE } from "./auth.ts";
 import { createDevice, DEVICE_COOKIE, newPairing } from "./devices.ts";
 import { ROUTE_CLASSES } from "./routes.ts";
 import { SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER } from "../sync/wire.ts";
 import { createAssistKey, createHouseholdOfOne, revokeAssistKey } from "../core/household.ts";
+import {
+  ASSIST_TOKEN,
+  bearer,
+  deviceCookieFor,
+  GOOGLE,
+  type Instance,
+  openTestDb,
+  pairedDevice,
+  READ_TOKEN,
+  sessionCookieFor,
+  startApp,
+  upstreamCalls,
+} from "./test-server.ts";
 
 /**
- * The gate, driven through a real server rather than around it.
- *
- * `server.ts` reads its configuration at import and starts listening, which is right for a
- * one-file application and means the only honest way to ask "what does an unauthenticated
- * request get" is to start one and ask it. Two are started, one per mode, because the mode is
- * fixed at boot — and because the point of the whole exercise is that the two behave
- * differently in exactly one respect and identically in every other.
+ * The gate, driven through the running app rather than around it: the mode of sign-in is fixed
+ * when it starts, so each test starts the one it is about and asks it. The point of the whole
+ * exercise is that the modes behave differently in exactly one respect and identically in every
+ * other.
  */
-
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
-
-/** A port the operating system has just confirmed is free. */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-type Instance = { origin: string; dbPath: string };
-
-/**
- * Replaces `fetch` in the child before `server.ts` loads, so `/api/weather` never reaches Bright
- * Sky. Weather URLs get a plausible answer — a reading now and every hour from yesterday to the
- * day after tomorrow, which the cache accepts as fresh — and every call is appended to the file
- * named by `WG_FETCH_LOG`, so a test can count what went upstream. Anything else is refused.
- */
-const FAKE_UPSTREAM = `--import=data:text/javascript,${encodeURIComponent(`
-  import { appendFileSync } from "node:fs";
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (!u.includes("brightsky")) throw new Error("offline in tests");
-    if (process.env.WG_FETCH_LOG) appendFileSync(process.env.WG_FETCH_LOG, u + "\\n");
-    const h = 3600000;
-    const base = Math.floor(Date.now() / h) * h;
-    if (u.includes("current_weather")) {
-      return new Response(JSON.stringify({ weather: { timestamp: new Date(base).toISOString(), temperature: 10 } }));
-    }
-    const rows = [];
-    for (let i = -24; i <= 72; i++) rows.push({ timestamp: new Date(base + i * h).toISOString(), temperature: 10 });
-    return new Response(JSON.stringify({ weather: rows }));
-  };
-`)}`;
-
-async function startServer(
-  env: Record<string, string>,
-  opts: { offline?: boolean; fetchLog?: string } = {},
-): Promise<Instance> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-gate-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-
-  const child = spawn(
-    process.execPath,
-    ["--disable-warning=ExperimentalWarning", ...(opts.offline ? [FAKE_UPSTREAM] : []), serverPath],
-    {
-      env: {
-        ...process.env,
-        PORT: String(port),
-        HOST: "127.0.0.1",
-        WASGEHT_DB: dbPath,
-        // Where `putTiles` writes, whatever the developer's shell has set.
-        WASGEHT_TILES_DIR: join(dir, "tiles"),
-        ...(opts.fetchLog === undefined ? {} : { WG_FETCH_LOG: opts.fetchLog }),
-        ...env,
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  running.push(child);
-
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    let seen = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-
-  return { origin: `http://127.0.0.1:${port}`, dbPath };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  // Windows holds the SQLite file for a moment after the process it belonged to is gone, and
-  // a temp directory left behind is not worth failing a suite over.
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
-
-/** A live session for user 1, minted the way `openSession` does. */
-function signIn(dbPath: string): string {
-  const raw = randomBytes(24).toString("base64url");
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, 1, '2026-09-02T00:00:00Z', '2099-01-01T00:00:00Z', '2026-09-02T00:00:00Z', NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"));
-  db.close();
-  return raw;
-}
-
-/**
- * Enough configuration for `authFromEnv` to accept the mode. Nothing here ever talks to
- * Google: every test stops at the gate, which is decided before any round trip.
- */
-const GOOGLE = {
-  WASGEHT_AUTH: "google",
-  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-  APP_ORIGIN: "http://localhost:8735",
-};
 
 /**
  * A long random string, the shape `WASGEHT_SYNC_TOKEN` demands. Not a credential: it exists for
@@ -163,7 +40,7 @@ test("the corpus push answers on its own token, not on a session", async () => {
   // `pnpm pipeline push` is a CLI: no browser, no cookie, no way through an OAuth round trip.
   // Its endpoint therefore sits ABOVE the sign-in gate, and the risk that placement creates is
   // that it inherits the gate's shape — so this pins both halves of what it must NOT do.
-  const app = await startServer({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
 
   // Not a 302 to /login and not the 401 the gate emits: a CLI cannot act on either.
   const noToken = await fetch(`${app.origin}/api/sync/hello`, { redirect: "manual" });
@@ -189,7 +66,7 @@ test("with no token configured the push endpoint does not exist, sign-in off or 
   // The failure this guards against: an endpoint that can rewrite every card the family sees
   // becoming reachable merely because `WASGEHT_AUTH=off` on a laptop. Absence of a token is not
   // "no authentication required" — it is "this endpoint is not here".
-  const open = await startServer({ WASGEHT_AUTH: "off" });
+  const open = await startApp({ WASGEHT_AUTH: "off" });
   const anon = await fetch(`${open.origin}/api/sync/hello`, { redirect: "manual" });
   assert.equal(anon.status, 404, "unconfigured means absent, not open");
 
@@ -200,7 +77,7 @@ test("with no token configured the push endpoint does not exist, sign-in off or 
 });
 
 test("with sign-in on, an unauthenticated API call is 401 JSON and not a page", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
   const res = await fetch(`${app.origin}/api/outings`, { redirect: "manual" });
   assert.equal(res.status, 401, "the front end has to tell logged-out from broken");
@@ -232,7 +109,7 @@ function putTiles(dbPath: string): Buffer {
 }
 
 test("the login page and the assets it needs answer while signed out", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
   // A gated stylesheet does not fail loudly — it renders the sign-in page unstyled.
   for (const path of ["/login", "/app.css", "/js/login.js", "/fonts/plex-sans-400-latin.woff2"]) {
@@ -258,8 +135,8 @@ test("the login page and the assets it needs answer while signed out", async () 
 });
 
 test("no page and no API answer may be framed by another site", async () => {
-  const signedOut = await startServer(GOOGLE);
-  const open = await startServer({ WASGEHT_AUTH: "off" });
+  const signedOut = await startApp(GOOGLE);
+  const open = await startApp({ WASGEHT_AUTH: "off" });
   const cases: Array<[Instance, string]> = [
     [signedOut, "/"], [signedOut, "/haushalt"], [signedOut, "/koppeln"], [signedOut, "/login"],
     [signedOut, "/api/meta"], [open, "/"], [open, "/haushalt"], [open, "/koppeln"], [open, "/api/meta"],
@@ -273,7 +150,7 @@ test("no page and no API answer may be framed by another site", async () => {
 });
 
 test("only a same-site path survives the sign-in round trip", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
   const remembered = async (weiter: string): Promise<string | null> => {
     const res = await fetch(`${app.origin}/auth/google/start?weiter=${encodeURIComponent(weiter)}`, {
@@ -297,10 +174,9 @@ test("only a same-site path survives the sign-in round trip", async () => {
 });
 
 test("no signed-in account can undo a corpus rejection, and is told so", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   const outingId = Number(
     db
       .prepare(
@@ -351,8 +227,8 @@ test("/auth/me carries what the Abmelden row reads, and forgets it on logout", a
   // Einstellungen builds its "Konto" section from this shape: `mode` decides whether the row
   // exists at all, `viewer.email` labels it. A change here silently removes the only way out
   // of the app, so the contract is pinned rather than assumed.
-  const app = await startServer(GOOGLE);
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const app = await startApp(GOOGLE);
+  const cookie = sessionCookieFor(app.dbPath);
 
   const me = (await (await fetch(`${app.origin}/auth/me`, { headers: { cookie } })).json()) as {
     mode: string;
@@ -379,7 +255,7 @@ test("/auth/me carries what the Abmelden row reads, and forgets it on logout", a
 
 test("with sign-in off there is nothing to sign out of, and /auth/me says so", async () => {
   // The section must not render a button that ends on a login page nobody can get past.
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   const me = (await (await fetch(`${app.origin}/auth/me`)).json()) as {
     mode: string;
     viewer: unknown;
@@ -392,7 +268,7 @@ test("the healthcheck answers while gated, and says nothing about the corpus", a
   // Docker's healthcheck carries no cookie. It used to call /api/meta, which the gate answers
   // with 401 — so the container reported itself unhealthy on every probe while serving the
   // family perfectly well, and both Unraid and watchtower act on that.
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
   const res = await fetch(`${app.origin}/healthz`, { redirect: "manual" });
   assert.equal(res.status, 200, "no session, and still answered");
@@ -408,9 +284,9 @@ test("a session in use slides forward in the BROWSER too, not only in the row", 
   // so the phone threw its cookie away exactly ninety days after the login however heavily it
   // had been used — the failure sliding expiry exists to prevent — and the row it left behind
   // was invisible to the expiry sweep.
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   // `signIn` backdates last_seen_at, which is what a phone that has not been touched today is.
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const cookie = sessionCookieFor(app.dbPath);
 
   const first = await fetch(`${app.origin}/api/outings`, { headers: { cookie } });
   assert.equal(first.status, 200);
@@ -428,8 +304,8 @@ test("a session in use slides forward in the BROWSER too, not only in the row", 
 });
 
 test("a session gets through, and a GET cannot end it", async () => {
-  const app = await startServer(GOOGLE);
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const app = await startApp(GOOGLE);
+  const cookie = sessionCookieFor(app.dbPath);
 
   const res = await fetch(`${app.origin}/api/outings`, { headers: { cookie } });
   assert.equal(res.status, 200);
@@ -463,7 +339,7 @@ test("a session gets through, and a GET cannot end it", async () => {
 });
 
 test("with sign-in off nothing is gated, exactly as before accounts existed", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
 
   assert.equal((await fetch(`${app.origin}/api/outings`)).status, 200);
   assert.equal((await fetch(`${app.origin}/api/meta`)).status, 200);
@@ -480,7 +356,7 @@ test("with sign-in off nothing is gated, exactly as before accounts existed", as
 });
 
 test("a shared link has a description and a picture with absolute addresses", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   const html = await (await fetch(`${app.origin}/`)).text();
   assert.doesNotMatch(html, /%APP_ORIGIN%/);
   assert.match(html, /<meta name="description" content="[^"]{50,}"/);
@@ -492,7 +368,7 @@ test("a shared link has a description and a picture with absolute addresses", as
 });
 
 test("what a browser needs before it will offer to install answers while signed out", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
 
   // The failure this pins is silent. A <link rel="manifest"> is fetched with NO cookie unless
   // it says crossorigin="use-credentials", so behind the gate it takes the 302 to /login,
@@ -536,12 +412,11 @@ test("what a browser needs before it will offer to install answers while signed 
 // ---- the read-only token ------------------------------------------------------------------
 
 /**
- * Another service on the home network (the household's voice assistant) reading what is on and
- * where to go. A different string from SYNC_TOKEN on purpose: the two must open different doors.
+ * `READ_TOKEN` is another service on the home network (the household's voice assistant) reading
+ * what is on and where to go. A different string from SYNC_TOKEN on purpose: the two must open
+ * different doors.
  */
-const READ_TOKEN = "a".repeat(20) + "b".repeat(20) + "c".repeat(20);
 const READ_ROUTES = ["/api/events", "/api/outings", "/api/weather"];
-const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
 
 /**
  * Three published places, one of them snoozed and one discarded BY THE HOUSEHOLD (user 1). A
@@ -549,8 +424,7 @@ const bearer = (token: string): Record<string, string> => ({ authorization: `Bea
  * three.
  */
 function seedOutings(dbPath: string): void {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery,
@@ -572,10 +446,7 @@ function seedOutings(dbPath: string): void {
 }
 
 test("the read token opens exactly three GET routes, as the household", async () => {
-  const app = await startServer(
-    { ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN },
-    { offline: true },
-  );
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
 
   for (const path of READ_ROUTES) {
     const res = await fetch(`${app.origin}${path}`, { headers: bearer(READ_TOKEN) });
@@ -632,7 +503,7 @@ test("the read token opens exactly three GET routes, as the household", async ()
 });
 
 test("a wrong, missing or unconfigured read token is refused exactly as before", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
   for (const headers of [{}, bearer("z".repeat(60)), bearer(READ_TOKEN.slice(1)), { authorization: READ_TOKEN }]) {
     const res = await fetch(`${app.origin}/api/events`, { headers });
     assert.equal(res.status, 401);
@@ -640,7 +511,7 @@ test("a wrong, missing or unconfigured read token is refused exactly as before",
     assert.deepEqual(await res.json(), { error: "Bitte anmelden." });
   }
 
-  const none = await startServer(GOOGLE);
+  const none = await startApp(GOOGLE);
   const res = await fetch(`${none.origin}/api/events`, { headers: bearer(READ_TOKEN) });
   assert.equal(res.status, 401, "no token configured: no token works");
   assert.deepEqual(await res.json(), { error: "Bitte anmelden." });
@@ -648,16 +519,16 @@ test("a wrong, missing or unconfigured read token is refused exactly as before",
 
 test("a read token that is too short, or the same as the sync token, opens nothing", async () => {
   const short = "s".repeat(31);
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: short });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: short });
   assert.equal((await fetch(`${app.origin}/api/events`, { headers: bearer(short) })).status, 401);
 
   // One string for both would let the push credential read, and the read credential push.
-  const same = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: SYNC_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
+  const same = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: SYNC_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
   assert.equal((await fetch(`${same.origin}/api/events`, { headers: bearer(SYNC_TOKEN) })).status, 401);
 });
 
 test("/api/events takes an exact from..to range, and refuses a bad one with 400", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   const bad = [
     "from=2026-13-01&to=2026-13-02",
     "from=2026-02-30&to=2026-03-01",
@@ -679,7 +550,7 @@ test("/api/events takes an exact from..to range, and refuses a bad one with 400"
 });
 
 test("HEAD and OPTIONS with the read token are refused like any other method", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
   for (const path of READ_ROUTES) {
     for (const method of ["HEAD", "OPTIONS"]) {
       const res = await fetch(`${app.origin}${path}`, { method, headers: bearer(READ_TOKEN) });
@@ -689,19 +560,9 @@ test("HEAD and OPTIONS with the read token are refused like any other method", a
 });
 
 test("the read token cannot make the weather go upstream; a signed-in force=1 still does", async () => {
-  const fetchLog = join(mkdtempSync(join(tmpdir(), "wg-fetch-")), "fetches.log");
-  dirs.push(dirname(fetchLog));
-  const app = await startServer(
-    { ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN },
-    { offline: true, fetchLog },
-  );
-  const upstream = (): number => {
-    try {
-      return readFileSync(fetchLog, "utf8").split("\n").filter(Boolean).length;
-    } catch {
-      return 0;
-    }
-  };
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const before = upstreamCalls.length;
+  const upstream = (): number => upstreamCalls.length - before;
 
   // The first read fills the cache: current and forecast, two calls.
   assert.equal((await fetch(`${app.origin}/api/weather`, { headers: bearer(READ_TOKEN) })).status, 200);
@@ -711,15 +572,14 @@ test("the read token cannot make the weather go upstream; a signed-in force=1 st
   assert.equal(forced.status, 200);
   assert.equal(upstream(), 2, "force=1 from the read token is ignored while the cache is fresh");
 
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const cookie = sessionCookieFor(app.dbPath);
   assert.equal((await fetch(`${app.origin}/api/weather?force=1`, { headers: { cookie } })).status, 200);
   assert.equal(upstream(), 4, "a signed-in caller's force=1 still asks upstream");
 });
 
 /** `n` suitable events from tomorrow on, each its own day's afternoon, plus one far out. */
 function seedEvents(dbPath: string, n: number, farOutDays: number): void {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   const day = (offset: number): string =>
     new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const add = db.prepare(
@@ -734,9 +594,9 @@ function seedEvents(dbPath: string, n: number, farOutDays: number): void {
 }
 
 test("a read-token caller's limit and days are clamped; the app's own are not", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
   seedEvents(app.dbPath, 201, 70);
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const cookie = sessionCookieFor(app.dbPath);
   const count = async (query: string, headers: Record<string, string>): Promise<number> => {
     const res = await fetch(`${app.origin}/api/events?${query}`, { headers });
     assert.equal(res.status, 200, query);
@@ -757,8 +617,7 @@ test("a read-token caller's limit and days are clamped; the app's own are not", 
   assert.equal(await far({ cookie }), true, "signed in: 90 days means 90 days");
 
   // Outings: 51 places; the token gets at most 50.
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   const add = db.prepare(
     `INSERT INTO outing (slug, name, name_norm, lat, lon, geohash7, status, discovery,
                          drive_minutes, created_at, updated_at)
@@ -778,7 +637,7 @@ test("a read-token caller's limit and days are clamped; the app's own are not", 
 });
 
 test("a number that is not a finite number is a 400 in words, never a 500", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   const cases = [
     "/api/events?days=1e400",
     "/api/events?limit=abc",
@@ -799,12 +658,8 @@ test("a number that is not a finite number is a 400 in words, never a 500", asyn
 });
 
 test("town and the text search answer the read key exactly as they answer the household", async () => {
-  const app = await startServer(
-    { ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN },
-    { offline: true },
-  );
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
+  const db = openTestDb(app.dbPath);
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, municipality, lat, lon, geohash7, status,
                          discovery, drive_minutes, created_at, updated_at)
@@ -826,7 +681,7 @@ test("town and the text search answer the read key exactly as they answer the ho
   ).run("t1", "Tübingen", "Stocherkahnrennen", "stocherkahnrennen",
     `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T14:00:00`);
   db.close();
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const cookie = sessionCookieFor(app.dbPath);
 
   const get = async (path: string, headers: Record<string, string>): Promise<Record<string, unknown>> => {
     const res = await fetch(`${app.origin}${path}`, { headers });
@@ -855,7 +710,7 @@ test("town and the text search answer the read key exactly as they answer the ho
 });
 
 test("a town that is too long or names nothing is a 400 in words", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   for (const path of ["/api/outings", "/api/events"]) {
     for (const [town, why] of [["x".repeat(61), /at most 60/], ["%20-%2F%20", /name a place/]] as const) {
       const res = await fetch(`${app.origin}${path}?town=${town}`);
@@ -872,11 +727,10 @@ test("a town that is too long or names nothing is a 400 in words", async () => {
 
 // ---- the assist token ---------------------------------------------------------------------
 
-/** The voice assistant's write key: a third string, different from the read and sync tokens. */
-const ASSIST_TOKEN = "x".repeat(20) + "y".repeat(20) + "z".repeat(20);
+// `ASSIST_TOKEN`, the voice assistant's write key, is a third string beside the read and sync tokens.
 
 /**
- * Every write the app has, as `server.ts` routes them today. There is no router table to read
+ * Every write the app has, as `app.ts` routes them today. There is no router table to read
  * them from, so they are listed: the point is that the assist key opens none of them, and the
  * gate refuses by default, so a write added later is refused without being listed here.
  */
@@ -910,8 +764,7 @@ const post = (origin: string, path: string, body: unknown, headers: Record<strin
 
 /** Rows the household has written, by table: what a refused write must leave untouched. */
 function householdRows(dbPath: string): Record<string, number> {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   const out: Record<string, number> = {};
   for (const t of ["visit", "snooze", "collection", "collection_item", "exclusion", "person"]) {
     out[t] = (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
@@ -925,8 +778,7 @@ function householdRows(dbPath: string): Record<string, number> {
  * Sprachassistent creates one. Not a credential: it lives as long as the child process.
  */
 function assistKeyFor(dbPath: string, userId: number): { key: string; id: number } {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   try {
     return createAssistKey(db, userId, "Küche", new Date().toISOString());
   } finally {
@@ -936,8 +788,7 @@ function assistKeyFor(dbPath: string, userId: number): { key: string; id: number
 
 /** Account `id` with a household of its own, nobody else in it. */
 function stranger(dbPath: string, id: number): void {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   db.prepare(
     `INSERT INTO app_user (id, google_sub, email, display_name, is_owner, created_at, last_login_at)
      VALUES (?, ?, ?, 'Fremd', 0, '2026-09-02T00:00:00Z', '2026-09-02T00:00:00Z')`,
@@ -947,10 +798,7 @@ function stranger(dbPath: string, id: number): void {
 }
 
 test("a household key records a visit, a favourite and a snooze for its household", async () => {
-  const app = await startServer(
-    { ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN },
-    { offline: true },
-  );
+  const app = await startApp({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
   seedOutings(app.dbPath);
   const { key } = assistKeyFor(app.dbPath, 1);
 
@@ -1001,7 +849,7 @@ test("a household key records a visit, a favourite and a snooze for its househol
 });
 
 test("a household key snoozes for the days it sends, and an out-of-range days is a 400", async () => {
-  const app = await startServer({ ...GOOGLE }, { offline: true });
+  const app = await startApp({ ...GOOGLE });
   seedOutings(app.dbPath);
   const { key } = assistKeyFor(app.dbPath, 1);
   const refused = await post(app.origin, "/api/assist/snooze", { outingId: 9001, days: 0 }, bearer(key));
@@ -1016,10 +864,9 @@ test("a household key snoozes for the days it sends, and an out-of-range days is
 });
 
 test("a household key reads the worth-it order, with a reason per place and no snoozed one", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN }, { offline: true });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
   seedOutings(app.dbPath);
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   // Farther than 9001 but much better endorsed: only the worth-it order puts it first.
   db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery,
@@ -1045,10 +892,7 @@ test("a household key reads the worth-it order, with a reason per place and no s
 });
 
 test("no key, the read key and the sync key cannot write; the assist key opens nothing else", async () => {
-  const app = await startServer(
-    { ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN },
-    { offline: true },
-  );
+  const app = await startApp({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
   seedOutings(app.dbPath);
   const before = householdRows(app.dbPath);
 
@@ -1074,11 +918,11 @@ test("no key, the read key and the sync key cannot write; the assist key opens n
   assert.deepEqual(householdRows(app.dbPath), before, "nothing refused was stored");
 
   // A signed-in session does not reach the assist routes either: they act as the household.
-  const cookie = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const cookie = sessionCookieFor(app.dbPath);
   assert.equal((await post(app.origin, "/api/assist/visit", { outingId: 9001 }, { cookie })).status, 404);
 
   // With sign-in off the routes still exist for the assist key alone.
-  const open = await startServer({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const open = await startApp({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(open.dbPath);
   assert.equal((await post(open.origin, "/api/assist/snooze", { outingId: 9001 }, {})).status, 404);
   assert.equal((await post(open.origin, "/api/assist/snooze", { outingId: 9001 }, bearer(ASSIST_TOKEN))).status, 200);
@@ -1090,7 +934,7 @@ test("an assist key that is short or equal to another key is off", async () => {
     { WASGEHT_ASSIST_TOKEN: READ_TOKEN, WASGEHT_READ_TOKEN: READ_TOKEN },
     { WASGEHT_ASSIST_TOKEN: SYNC_TOKEN, WASGEHT_SYNC_TOKEN: SYNC_TOKEN },
   ]) {
-    const app = await startServer({ ...GOOGLE, ...env });
+    const app = await startApp({ ...GOOGLE, ...env });
     seedOutings(app.dbPath);
     const token = env.WASGEHT_ASSIST_TOKEN;
     const res = await post(app.origin, "/api/assist/visit", { outingId: 9001 }, bearer(token));
@@ -1100,7 +944,7 @@ test("an assist key that is short or equal to another key is off", async () => {
 });
 
 test("each household key's writes are limited to 30 an hour, apart from every other key's", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(app.dbPath);
   const kitchen = assistKeyFor(app.dbPath, 1).key;
   const hall = assistKeyFor(app.dbPath, 1).key;
@@ -1116,7 +960,7 @@ test("each household key's writes are limited to 30 an hour, apart from every ot
 });
 
 test("with sign-in off the env assist token writes as the household, under its own limit", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(app.dbPath);
   assert.equal((await post(app.origin, "/api/assist/visit", { outingId: 9001 }, bearer(ASSIST_TOKEN))).status, 201);
   const db = new DatabaseSync(app.dbPath);
@@ -1126,7 +970,7 @@ test("with sign-in off the env assist token writes as the household, under its o
 });
 
 test("with sign-in off a household key is refused: only the env assist token writes", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ WASGEHT_AUTH: "off", WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(app.dbPath);
   const key = assistKeyFor(app.dbPath, 1).key;
   const before = householdRows(app.dbPath);
@@ -1138,7 +982,7 @@ test("with sign-in off a household key is refused: only the env assist token wri
 });
 
 test("with sign-in on the env assist token still reads, but writing asks for a household key", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN }, { offline: true });
+  const app = await startApp({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(app.dbPath);
   const before = householdRows(app.dbPath);
   assert.equal((await fetch(`${app.origin}/api/outings`, { headers: bearer(ASSIST_TOKEN) })).status, 200);
@@ -1153,7 +997,7 @@ test("with sign-in on the env assist token still reads, but writing asks for a h
 });
 
 test("a household key acts in its household only, and opens nothing a person needs", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN }, { offline: true });
+  const app = await startApp({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
   seedOutings(app.dbPath);
   stranger(app.dbPath, 2);
   const mine = assistKeyFor(app.dbPath, 1);
@@ -1161,8 +1005,7 @@ test("a household key acts in its household only, and opens nothing a person nee
 
   // The stranger's key records into the stranger's household, as the stranger.
   assert.equal((await post(app.origin, "/api/assist/visit", { outingId: 9001 }, bearer(theirs.key))).status, 201);
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   const rows = db.prepare("SELECT user_id, household_id, via FROM visit").all().map((r) => ({ ...r }));
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.user_id, 2);
@@ -1196,8 +1039,7 @@ test("a household key acts in its household only, and opens nothing a person nee
   assert.deepEqual(householdRows(app.dbPath), before, "nothing refused was stored");
 
   // Revoked and unknown keys are nobody.
-  const revoke = new DatabaseSync(app.dbPath);
-  revoke.exec("PRAGMA busy_timeout = 5000");
+  const revoke = openTestDb(app.dbPath);
   revokeAssistKey(revoke, 1, mine.id, new Date().toISOString());
   revoke.close();
   for (const key of [mine.key, randomBytes(32).toString("base64url")]) {
@@ -1207,11 +1049,8 @@ test("a household key acts in its household only, and opens nothing a person nee
 });
 
 test("the read key's answers are byte-identical whether or not an assist key exists", async () => {
-  const plain = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN }, { offline: true });
-  const withAssist = await startServer(
-    { ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN },
-    { offline: true },
-  );
+  const plain = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const withAssist = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   for (const app of [plain, withAssist]) {
     seedOutings(app.dbPath);
     const db = new DatabaseSync(app.dbPath);
@@ -1247,7 +1086,7 @@ test("the read key's answers are byte-identical whether or not an assist key exi
 });
 
 test("path and method variants of the assist routes are refused and store nothing", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOutings(app.dbPath);
   const before = householdRows(app.dbPath);
   const body = JSON.stringify({ outingId: 9001, favourite: true });
@@ -1277,32 +1116,12 @@ test("path and method variants of the assist routes are refused and store nothin
   assert.deepEqual(householdRows(app.dbPath), before, "nothing stored");
 });
 
-/**
- * A paired device for user 1, minted the way `redeem` does: only the sha256 is stored. Returns
- * the cookie value and the row id.
- */
-function pairDevice(dbPath: string): { token: string; id: number } {
-  const token = randomBytes(32).toString("base64url");
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
-  const now = new Date().toISOString();
-  const id = Number(
-    db.prepare(
-      `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-       VALUES (1, 'Tablet', ?, ?, ?, ?)`,
-    ).run(createHash("sha256").update(token).digest("hex"), now, now, now).lastInsertRowid,
-  );
-  db.close();
-  return { token, id };
-}
-
 const samplePath = (template: string): string =>
   template.replaceAll(":id", "7").replaceAll(":slug", "7");
 
 test("a device is refused every route the list denies it, and no route it allows", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN }, { offline: true });
-  const { token } = pairDevice(app.dbPath);
-  const cookie = `${DEVICE_COOKIE}=${token}`;
+  const app = await startApp({ ...GOOGLE, WASGEHT_SYNC_TOKEN: SYNC_TOKEN });
+  const { cookie } = pairedDevice(app.dbPath);
 
   for (const r of ROUTE_CLASSES) {
     const res = await fetch(`${app.origin}${samplePath(r.path)}`, {
@@ -1349,13 +1168,11 @@ test("a device is refused every route the list denies it, and no route it allows
 });
 
 test("a revoked device is signed out at its next request", async () => {
-  const app = await startServer(GOOGLE);
-  const { token, id } = pairDevice(app.dbPath);
-  const cookie = `${DEVICE_COOKIE}=${token}`;
+  const app = await startApp(GOOGLE);
+  const { cookie, id } = pairedDevice(app.dbPath);
   assert.equal((await fetch(`${app.origin}/api/meta`, { headers: { cookie } })).status, 200);
 
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   db.prepare("UPDATE device SET revoked_at = ? WHERE id = ?").run(new Date().toISOString(), id);
   db.close();
 
@@ -1366,9 +1183,9 @@ test("a revoked device is signed out at its next request", async () => {
 });
 
 test("a write with a cookie session from another site is refused; same origin and plain clients pass", async () => {
-  const app = await startServer(GOOGLE);
-  const session = signIn(app.dbPath);
-  const { token } = pairDevice(app.dbPath);
+  const app = await startApp(GOOGLE);
+  const session = sessionCookieFor(app.dbPath);
+  const device = deviceCookieFor(app.dbPath);
   const host = new URL(app.origin).host;
   const post = (cookie: string, headers: Record<string, string>) =>
     fetch(`${app.origin}/api/collections/999/items`, {
@@ -1377,7 +1194,7 @@ test("a write with a cookie session from another site is refused; same origin an
       body: JSON.stringify({ outingId: 1 }),
     });
 
-  for (const cookie of [`${SESSION_COOKIE}=${session}`, `${DEVICE_COOKIE}=${token}`]) {
+  for (const cookie of [session, device]) {
     for (const headers of [
       { origin: "https://evil.example" },
       { origin: "null" },
@@ -1410,7 +1227,7 @@ test("a write with a cookie session from another site is refused; same origin an
 
   // A cross-site GET is a navigation, not a write: the Google callback arrives that way.
   const back = await fetch(`${app.origin}/auth/google/callback?error=access_denied`, {
-    headers: { "sec-fetch-site": "cross-site", cookie: `${SESSION_COOKIE}=${session}` },
+    headers: { "sec-fetch-site": "cross-site", cookie: session },
     redirect: "manual",
   });
   assert.equal(back.status, 302);
@@ -1420,8 +1237,7 @@ test("a write with a cookie session from another site is refused; same origin an
 
 /** A device for user 1 with a waiting code, created at `now` (default: just now). */
 function newDeviceCode(dbPath: string, now?: Date): { id: number; code: string } {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   const { id, code } = createDevice(db, 1, "Wohnzimmer-Tablet", now);
   db.close();
   return { id, code };
@@ -1441,7 +1257,7 @@ const cookieValue = (setCookies: string[], name: string): string | null => {
 };
 
 test("a code pairs the tablet: device cookie set, a dead session cookie cleared, and the app opens", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
 
   // A session cookie that no longer opens anything is tidied away in the same response.
@@ -1468,9 +1284,9 @@ test("a code pairs the tablet: device cookie set, a dead session cookie cleared,
 });
 
 test("a browser with somebody signed in is not paired: 409, the code kept, no failure counted", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
-  const session = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
+  const session = sessionCookieFor(app.dbPath);
 
   // More refusals than the failure limit allows: none of them may count as a guess.
   for (let i = 1; i <= 25; i++) {
@@ -1491,7 +1307,7 @@ test("a browser with somebody signed in is not paired: 409, the code kept, no fa
 });
 
 test("a used, expired or wrong code gets the same refusal, and no cookie", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const used = newDeviceCode(app.dbPath);
   assert.equal((await redeemAt(app.origin, { code: used.code })).status, 200);
   // Created twenty minutes ago: the fifteen-minute code ran out five minutes ago.
@@ -1509,13 +1325,12 @@ test("a used, expired or wrong code gets the same refusal, and no cookie", async
 });
 
 test("a paired tablet can be paired again, and its old cookie dies", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { id, code } = newDeviceCode(app.dbPath);
   const first = await redeemAt(app.origin, { code });
   const oldCookie = `${DEVICE_COOKIE}=${cookieValue(first.headers.getSetCookie(), DEVICE_COOKIE)}`;
 
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(app.dbPath);
   const again = newPairing(db, 1, id)!;
   db.close();
 
@@ -1528,7 +1343,7 @@ test("a paired tablet can be paired again, and its old cookie dies", async () =>
 });
 
 test("pairing is refused over plain http, before the code is even read", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
 
   const res = await redeemAt(app.origin, { code }, { "x-forwarded-proto": "http" });
@@ -1541,7 +1356,7 @@ test("pairing is refused over plain http, before the code is even read", async (
 });
 
 test("redeem takes JSON only, and a cross-site attempt is refused", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
 
   const form = await fetch(`${app.origin}/auth/device/redeem`, {
@@ -1566,7 +1381,7 @@ test("redeem takes JSON only, and a cross-site attempt is refused", async () => 
 });
 
 test("the twenty-first failed code in an hour is answered 429, and then even a good one waits", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
 
   for (let i = 1; i <= 20; i++) {
@@ -1587,7 +1402,7 @@ test("the twenty-first failed code in an hour is answered 429, and then even a g
 });
 
 test("one guesser's failures do not switch pairing off for anybody else", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const { code } = newDeviceCode(app.dbPath);
   // Behind the proxy, the client is the last hop it appended; whatever came before is the caller's.
   const stranger = { "x-forwarded-for": "198.51.100.1, 203.0.113.9" };
@@ -1608,22 +1423,21 @@ test("one guesser's failures do not switch pairing off for anybody else", async 
 });
 
 test("successes do not count towards the pairing limit", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   for (let i = 0; i < 25; i++) {
     const { code } = newDeviceCode(app.dbPath);
     const res = await redeemAt(app.origin, { code });
     assert.equal(res.status, 200, `pairing ${i + 1}`);
     await res.body?.cancel();
     // Ten live devices per account: revoke as we go so the account limit is not what stops us.
-    const db = new DatabaseSync(app.dbPath);
-    db.exec("PRAGMA busy_timeout = 5000");
+    const db = openTestDb(app.dbPath);
     db.prepare("UPDATE device SET revoked_at = ? WHERE revoked_at IS NULL").run(new Date().toISOString());
     db.close();
   }
 });
 
 test("/koppeln answers without a session, and leaks nothing through Referer or cache", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   for (const path of ["/koppeln", "/js/koppeln.js"]) {
     const res = await fetch(`${app.origin}${path}`, { redirect: "manual" });
     assert.equal(res.status, 200, path);
@@ -1642,20 +1456,18 @@ test("/koppeln answers without a session, and leaks nothing through Referer or c
 });
 
 test("taking somebody off the allowed list cuts their sessions and their devices at once", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_ALLOWED_EMAILS: "noch.da@example.org" });
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const app = await startApp({ ...GOOGLE, WASGEHT_ALLOWED_EMAILS: "noch.da@example.org" });
+  const db = openTestDb(app.dbPath);
   db.prepare("UPDATE app_user SET email = ? WHERE id = 1").run("Noch.Da@example.org");
   db.close();
-  const session = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
-  const device = `${DEVICE_COOKIE}=${pairDevice(app.dbPath).token}`;
+  const session = sessionCookieFor(app.dbPath);
+  const device = deviceCookieFor(app.dbPath);
 
   // On the list (compared the way sign-in compares: case and spaces do not matter): both work.
   assert.equal((await fetch(`${app.origin}/api/meta`, { headers: { cookie: session } })).status, 200);
   assert.equal((await fetch(`${app.origin}/api/meta`, { headers: { cookie: device } })).status, 200);
 
-  const off = new DatabaseSync(app.dbPath);
-  off.exec("PRAGMA busy_timeout = 5000");
+  const off = openTestDb(app.dbPath);
   off.prepare("UPDATE app_user SET email = ? WHERE id = 1").run("weg@example.org");
   off.close();
 
@@ -1664,27 +1476,24 @@ test("taking somebody off the allowed list cuts their sessions and their devices
 });
 
 test("with no allowed list configured, sessions and devices are not checked against one", async () => {
-  const app = await startServer(GOOGLE);
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const app = await startApp(GOOGLE);
+  const db = openTestDb(app.dbPath);
   db.prepare("UPDATE app_user SET email = ? WHERE id = 1").run("irgendwer@example.org");
   db.close();
-  const session = `${SESSION_COOKIE}=${signIn(app.dbPath)}`;
-  const device = `${DEVICE_COOKIE}=${pairDevice(app.dbPath).token}`;
+  const session = sessionCookieFor(app.dbPath);
+  const device = deviceCookieFor(app.dbPath);
   assert.equal((await fetch(`${app.origin}/api/meta`, { headers: { cookie: session } })).status, 200);
   assert.equal((await fetch(`${app.origin}/api/meta`, { headers: { cookie: device } })).status, 200);
 });
 
 test("a tablet whose device is gone is sent to /koppeln, not to the Google sign-in", async () => {
-  const app = await startServer(GOOGLE);
-  const { token, id } = pairDevice(app.dbPath);
-  const db = new DatabaseSync(app.dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const app = await startApp(GOOGLE);
+  const { cookie: paired, id } = pairedDevice(app.dbPath);
+  const db = openTestDb(app.dbPath);
   db.prepare("UPDATE device SET revoked_at = ? WHERE id = ?").run(new Date().toISOString(), id);
   db.close();
 
-  for (const value of [token, "nie-gekoppelt"]) {
-    const cookie = `${DEVICE_COOKIE}=${value}`;
+  for (const cookie of [paired, `${DEVICE_COOKIE}=nie-gekoppelt`]) {
     const page = await fetch(`${app.origin}/heute`, { headers: { cookie }, redirect: "manual" });
     assert.equal(page.status, 302);
     assert.equal(page.headers.get("location"), "/koppeln?grund=entfernt");

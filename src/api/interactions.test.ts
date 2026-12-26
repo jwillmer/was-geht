@@ -1,16 +1,15 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { SESSION_COOKIE } from "./auth.ts";
-import { DEVICE_COOKIE } from "./devices.ts";
 import { createHouseholdOfOne } from "../core/household.ts";
+import {
+  ASSIST_TOKEN,
+  GOOGLE,
+  openTestDb,
+  pairedDevice,
+  READ_TOKEN,
+  sessionCookieFor,
+  startApp,
+} from "./test-server.ts";
 
 /**
  * What a paired device does is recorded under its user, marked as the device's: `via` on the
@@ -19,120 +18,23 @@ import { createHouseholdOfOne } from "../core/household.ts";
  * resolved, never from the body.
  */
 
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-type Instance = { origin: string; dbPath: string };
-
-async function startServer(env: Record<string, string>): Promise<Instance> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-interactions-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", serverPath], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", WASGEHT_DB: dbPath, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.push(child);
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    let seen = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-  return { origin: `http://127.0.0.1:${port}`, dbPath };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
-
-const GOOGLE = {
-  WASGEHT_AUTH: "google",
-  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-  APP_ORIGIN: "http://localhost:8735",
-};
-// Long random-looking strings of the shape the token rules demand. Not credentials: they exist
-// for the length of one child process.
-const READ_TOKEN = "a".repeat(20) + "b".repeat(20) + "c".repeat(20);
-const ASSIST_TOKEN = "d".repeat(20) + "e".repeat(20) + "f".repeat(20);
-
 const NOW = "2026-09-02T00:00:00Z";
-
-function open(dbPath: string): DatabaseSync {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
-  return db;
-}
 
 /** A session cookie for `userId`, creating that account if it is not user 1. */
 function signIn(dbPath: string, userId = 1): string {
-  const raw = randomBytes(24).toString("base64url");
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   db.prepare(
     `INSERT OR IGNORE INTO app_user (id, google_sub, email, display_name, is_owner, created_at, last_login_at)
      VALUES (?, ?, ?, 'B', 0, ?, ?)`,
   ).run(userId, `sub-${userId}`, `u${userId}@example.com`, NOW, NOW);
   createHouseholdOfOne(db, userId, "B", NOW);
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, ?, ?, '2099-01-01T00:00:00Z', ?, NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"), userId, NOW, NOW);
   db.close();
-  return `${SESSION_COOKIE}=${raw}`;
-}
-
-/** A paired device of user 1 named "Wohnzimmer"; only the sha256 is stored, as `redeem` does. */
-function pairDevice(dbPath: string): { cookie: string; id: number } {
-  const token = randomBytes(32).toString("base64url");
-  const db = open(dbPath);
-  const now = new Date().toISOString();
-  const id = Number(
-    db.prepare(
-      `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-       VALUES (1, 'Wohnzimmer', ?, ?, ?, ?)`,
-    ).run(createHash("sha256").update(token).digest("hex"), now, now, now).lastInsertRowid,
-  );
-  db.close();
-  return { cookie: `${DEVICE_COOKIE}=${token}`, id };
+  return sessionCookieFor(dbPath, userId);
 }
 
 /** Places 9001..9004 and one event far enough ahead that the clock never retires it. */
 function seed(dbPath: string): void {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery,
                          drive_minutes, created_at, updated_at)
@@ -156,10 +58,10 @@ const send = (origin: string, method: string, path: string, cookie: string, body
   });
 
 test("a device's visit, bookmark, snooze and list entry carry its mark; a person's carry none", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   seed(app.dbPath);
   const user = signIn(app.dbPath);
-  const device = pairDevice(app.dbPath);
+  const device = pairedDevice(app.dbPath, 1, "Wohnzimmer");
   const created = await send(app.origin, "POST", "/api/collections", user, { name: "Sommer" });
   assert.equal(created.status, 201);
   const list = ((await created.json()) as { id: number }).id;
@@ -174,7 +76,7 @@ test("a device's visit, bookmark, snooze and list entry carry its mark; a person
   }
   assert.equal((await send(app.origin, "POST", "/api/events/7001/bookmark", device.cookie, forged)).status, 201);
 
-  const db = open(app.dbPath);
+  const db = openTestDb(app.dbPath);
   const mark = `device:${device.id}`;
   const via = (sql: string, ...args: number[]) =>
     (db.prepare(sql).get(...args) as { via: string | null } | undefined)?.via;
@@ -190,17 +92,17 @@ test("a device's visit, bookmark, snooze and list entry carry its mark; a person
   // A person's bookmark of the same event: deleted and set again by the user, unmarked.
   assert.equal((await send(app.origin, "DELETE", "/api/events/7001/bookmark", user)).status, 200);
   assert.equal((await send(app.origin, "POST", "/api/events/7001/bookmark", user, forged)).status, 201);
-  const again = open(app.dbPath);
+  const again = openTestDb(app.dbPath);
   const row = again.prepare("SELECT via FROM event_bookmark WHERE event_id = ?").get(7001) as { via: string | null };
   assert.equal(row.via, null);
   again.close();
 });
 
 test("interactions are recorded once per ten minutes, with the device, and bad input is a 400", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   seed(app.dbPath);
   const user = signIn(app.dbPath);
-  const device = pairDevice(app.dbPath);
+  const device = pairedDevice(app.dbPath, 1, "Wohnzimmer");
 
   const post = (cookie: string, body: unknown) => send(app.origin, "POST", "/api/interactions", cookie, body);
   assert.equal((await post(device.cookie, { kind: "opened", items: ["o9001", "e7001", "o404"] })).status, 204);
@@ -215,7 +117,7 @@ test("interactions are recorded once per ten minutes, with the device, and bad i
     assert.equal((await post(user, bad)).status, 400, JSON.stringify(bad));
   }
 
-  const db = open(app.dbPath);
+  const db = openTestDb(app.dbPath);
   const rows = db
     .prepare("SELECT device_id, kind, outing_id, event_id FROM interaction ORDER BY id")
     .all()
@@ -230,12 +132,12 @@ test("interactions are recorded once per ten minutes, with the device, and bad i
 });
 
 test("recently viewed: newest first, with cards and the device's name, and only one's own", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   seed(app.dbPath);
   const user = signIn(app.dbPath);
   const other = signIn(app.dbPath, 2);
-  const device = pairDevice(app.dbPath);
-  const db = open(app.dbPath);
+  const device = pairedDevice(app.dbPath, 1, "Wohnzimmer");
+  const db = openTestDb(app.dbPath);
   const add = db.prepare(
     "INSERT INTO interaction (user_id, household_id, device_id, kind, outing_id, event_id, at) VALUES (1, 1, ?, ?, ?, ?, ?)",
   );
@@ -275,7 +177,7 @@ test("recently viewed: newest first, with cards and the device's name, and only 
 });
 
 test("neither the read nor the assist token reaches the browsing log", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seed(app.dbPath);
   for (const token of [READ_TOKEN, ASSIST_TOKEN]) {
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -288,7 +190,7 @@ test("neither the read nor the assist token reaches the browsing log", async () 
     });
     assert.equal(write.status, 401);
   }
-  const db = open(app.dbPath);
+  const db = openTestDb(app.dbPath);
   assert.equal((db.prepare("SELECT count(*) AS n FROM interaction").get() as { n: number }).n, 0);
   db.close();
 });

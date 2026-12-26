@@ -1,15 +1,23 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { DatabaseSync } from "node:sqlite";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { SESSION_COOKIE } from "./auth.ts";
 import { DEVICE_COOKIE } from "./devices.ts";
+import {
+  ASSIST_TOKEN,
+  bearer,
+  deviceCookieFor,
+  GOOGLE,
+  type Instance,
+  openTestDb,
+  PUBLIC,
+  READ_TOKEN,
+  scratchDir,
+  sessionCookieFor,
+  startApp,
+} from "./test-server.ts";
 
 /**
  * Public mode (`WASGEHT_PUBLIC=on`), driven through a real server like `gate.test.ts`: an
@@ -17,147 +25,13 @@ import { DEVICE_COOKIE } from "./devices.ts";
  * the paired device keep exactly what they had, and with public mode off nothing changes.
  */
 
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/** No upstream in tests: weather gets a plausible answer, everything else is refused. */
-const FAKE_UPSTREAM = `--import=data:text/javascript,${encodeURIComponent(`
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (!u.includes("brightsky")) throw new Error("offline in tests");
-    const h = 3600000;
-    const base = Math.floor(Date.now() / h) * h;
-    if (u.includes("current_weather")) {
-      return new Response(JSON.stringify({ weather: { timestamp: new Date(base).toISOString(), temperature: 10 } }));
-    }
-    const rows = [];
-    for (let i = -24; i <= 72; i++) rows.push({ timestamp: new Date(base + i * h).toISOString(), temperature: 10 });
-    return new Response(JSON.stringify({ weather: rows }));
-  };
-`)}`;
-
-type Instance = { origin: string; dbPath: string };
-
-async function startServer(env: Record<string, string>): Promise<Instance> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-anon-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", FAKE_UPSTREAM, serverPath], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      HOST: "127.0.0.1",
-      WASGEHT_DB: dbPath,
-      WASGEHT_TILES_DIR: join(dir, "tiles"),
-      // Whatever the developer's shell has set must not leak into what is asserted.
-      WASGEHT_PUBLIC: "",
-      WASGEHT_ALLOWED_EMAILS: "",
-      WASGEHT_READ_TOKEN: "",
-      WASGEHT_ASSIST_TOKEN: "",
-      WASGEHT_OPERATOR_NAME: "",
-      WASGEHT_OPERATOR_ADDRESS: "",
-      WASGEHT_OPERATOR_EMAIL: "",
-      ...env,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.push(child);
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    let seen = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-  return { origin: `http://127.0.0.1:${port}`, dbPath };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
-
-const GOOGLE = {
-  WASGEHT_AUTH: "google",
-  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-  APP_ORIGIN: "http://localhost:8735",
-};
-const PUBLIC = { ...GOOGLE, WASGEHT_PUBLIC: "on" };
-
-/** Long random-looking strings of the shape the token gates demand. Not credentials. */
-const READ_TOKEN = "r".repeat(20) + "e".repeat(20) + "a".repeat(24);
-const ASSIST_TOKEN = "s".repeat(20) + "i".repeat(20) + "t".repeat(24);
-const bearer = (t: string): Record<string, string> => ({ authorization: `Bearer ${t}` });
-
-function open(dbPath: string): DatabaseSync {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
-  return db;
-}
-
-/** A live session for user 1, the owner household's own row (`is_owner = 1`). */
-function signInOwner(dbPath: string): string {
-  const raw = randomBytes(24).toString("base64url");
-  const db = open(dbPath);
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, 1, '2026-09-02T00:00:00Z', '2099-01-01T00:00:00Z', '2026-09-02T00:00:00Z', NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"));
-  db.close();
-  return `${SESSION_COOKIE}=${raw}`;
-}
-
-function pairDevice(dbPath: string): string {
-  const token = randomBytes(32).toString("base64url");
-  const db = open(dbPath);
-  const now = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-     VALUES (1, 'Tablet', ?, ?, ?, ?)`,
-  ).run(createHash("sha256").update(token).digest("hex"), now, now, now);
-  db.close();
-  return `${DEVICE_COOKIE}=${token}`;
-}
-
 /**
  * Four published places, and the owner household (user 1, household 1) has: visited 9001,
  * snoozed 9002, starred 9003, discarded 9004 privately. Its roster is the four people migration
  * 0006 seeded onto user 1.
  */
 function seedOwner(dbPath: string): void {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery,
@@ -199,7 +73,7 @@ const PERSONAL = [
 ];
 
 test("a guest reads every published place and nothing the owner household did with them", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
 
   const res = await fetch(`${app.origin}/api/outings?limit=50`);
@@ -235,7 +109,7 @@ test("a guest reads every published place and nothing the owner household did wi
 });
 
 test("a guest's meta has no roster, and /auth/me says public", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
   const meta = (await (await fetch(`${app.origin}/api/meta`)).json()) as {
     family: { kids: unknown[]; ages: unknown[]; people: unknown[] };
@@ -249,7 +123,7 @@ test("a guest's meta has no roster, and /auth/me says public", async () => {
 });
 
 test("anything personal answers a guest 401 reason guest, and writes nothing", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
   const before = rows(app.dbPath);
   const writes: Array<[string, string]> = [
@@ -284,7 +158,7 @@ test("anything personal answers a guest 401 reason guest, and writes nothing", a
 });
 
 function rows(dbPath: string): Record<string, number> {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const out: Record<string, number> = {};
   for (const t of ["visit", "snooze", "collection", "collection_item", "exclusion", "person", "user_outing_facts"]) {
     out[t] = (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
@@ -294,7 +168,7 @@ function rows(dbPath: string): Record<string, number> {
 }
 
 test("in public mode a wrong bearer is still 401 without the guest reason, and the tokens still work", async () => {
-  const app = await startServer({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const app = await startApp({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
   seedOwner(app.dbPath);
   for (const headers of [bearer("z".repeat(64)), { authorization: "Basic Zm9vOmJhcg==" }]) {
     for (const path of ["/api/events", "/api/outings", "/api/weather", "/api/meta"]) {
@@ -321,9 +195,9 @@ test("in public mode a wrong bearer is still 401 without the guest reason, and t
 });
 
 test("in public mode a paired device keeps its allow-list, and a dead one goes back to pairing", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
-  const device = pairDevice(app.dbPath);
+  const device = deviceCookieFor(app.dbPath);
   assert.equal((await fetch(`${app.origin}/api/people`, { headers: { cookie: device } })).status, 200, "allowed");
   const refused = await fetch(`${app.origin}/api/discarded`, { headers: { cookie: device } });
   assert.equal(refused.status, 403, "denied to devices, as before");
@@ -349,7 +223,7 @@ test("in public mode a paired device keeps its allow-list, and a dead one goes b
 });
 
 test("with public mode off a stranger is refused exactly as before", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   seedOwner(app.dbPath);
   for (const path of ["/api/outings", "/api/meta", "/api/events", "/media/abcdef12-480.webp"]) {
     const res = await fetch(`${app.origin}${path}`, { redirect: "manual" });
@@ -371,7 +245,7 @@ const discardAs = (origin: string, cookie: string | null, id: number, reason: st
   });
 
 function exclusionOwners(dbPath: string, id: number): Array<number | null> {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const r = db
     .prepare("SELECT user_id FROM exclusion WHERE key_kind = 'outing_id' AND key = ? ORDER BY user_id")
     .all(String(id))
@@ -380,16 +254,16 @@ function exclusionOwners(dbPath: string, id: number): Array<number | null> {
   return r;
 }
 const status = (dbPath: string, id: number): string => {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const s = (db.prepare("SELECT status FROM outing WHERE id = ?").get(id) as { status: string }).status;
   db.close();
   return s;
 };
 
 test("a signed-in owner's soft discard is private to the household; a hard one is corpus-wide", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
 
   assert.equal((await discardAs(app.origin, owner, 9001, "too_far")).status, 200);
   assert.deepEqual(exclusionOwners(app.dbPath, 9001), [1], "the household's own row");
@@ -410,7 +284,7 @@ test("a signed-in owner's soft discard is private to the household; a hard one i
 });
 
 test("with sign-in off every discard is the corpus's, a soft one included", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   seedOwner(app.dbPath);
   assert.equal((await discardAs(app.origin, null, 9001, "too_far")).status, 200);
   assert.deepEqual(exclusionOwners(app.dbPath, 9001), [null]);
@@ -422,7 +296,7 @@ test("with sign-in off every discard is the corpus's, a soft one included", asyn
 });
 
 test("the legal pages answer everybody, with the operator details filled in and escaped", async () => {
-  const app = await startServer({
+  const app = await startApp({
     ...GOOGLE,
     WASGEHT_OPERATOR_NAME: "Max <b>Muster</b> & Co",
     WASGEHT_OPERATOR_ADDRESS: "Hauptstr. 1\n72800 Eningen",
@@ -447,17 +321,17 @@ test("the legal pages answer everybody, with the operator details filled in and 
   const datenschutz = await (await fetch(`${app.origin}/datenschutz`)).text();
   assert.match(datenschutz, EMAIL);
   assert.equal((await fetch(`${app.origin}/daten`, { redirect: "manual" })).status, 200);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   const byFile = await (await fetch(`${app.origin}/impressum.html`, { headers: { cookie: owner } })).text();
   assert.match(byFile, EMAIL, "the file name is filled too");
 
   // Unset leaves the placeholder.
-  const bare = await startServer({ WASGEHT_AUTH: "off" });
+  const bare = await startApp({ WASGEHT_AUTH: "off" });
   const plain = await (await fetch(`${bare.origin}/impressum`)).text();
   assert.match(plain, /<span id="op-name">\[Name nicht eingetragen\]<\/span>/);
 
   // A name and no address: the address line goes, it does not say "missing".
-  const noAddress = await startServer({ WASGEHT_AUTH: "off", WASGEHT_OPERATOR_NAME: "Max Muster", WASGEHT_OPERATOR_ADDRESS: "" });
+  const noAddress = await startApp({ WASGEHT_AUTH: "off", WASGEHT_OPERATOR_NAME: "Max Muster", WASGEHT_OPERATOR_ADDRESS: "" });
   const short = await (await fetch(`${noAddress.origin}/impressum`)).text();
   assert.doesNotMatch(short, /<span id="op-address">|Anschrift nicht eingetragen/);
   assert.match(short, /<span id="op-name">Max Muster<\/span><\/address>/);
@@ -476,8 +350,7 @@ const SECRET = /unverified\.jpg|aaaaaaaa11|Geheim/;
 
 /** A signed-in account in a household of its own (not the owner's), or a member of household `into`. */
 function signIn(dbPath: string, id: number, into?: number): string {
-  const raw = randomBytes(24).toString("base64url");
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   db.prepare(
     `INSERT INTO app_user (id, google_sub, email, display_name, is_owner, created_at, last_login_at)
@@ -488,12 +361,8 @@ function signIn(dbPath: string, id: number, into?: number): string {
   );
   db.prepare("INSERT INTO household_member (user_id, household_id, role, joined_at) VALUES (?, ?, ?, ?)")
     .run(id, household, into === undefined ? "owner" : "member", now);
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, ?, ?, '2099-01-01T00:00:00Z', ?, NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"), id, now, now);
   db.close();
-  return `${SESSION_COOKIE}=${raw}`;
+  return sessionCookieFor(dbPath, id);
 }
 
 const dayFromNow = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -503,7 +372,7 @@ const dayFromNow = (days: number): string => new Date(Date.now() + days * 86_400
  * unverified picture of its own. Returns the Termin's id.
  */
 function seedPictures(dbPath: string): number {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const img = db.prepare(
     `INSERT INTO image (outing_id, event_id, tier, url, local_path, licence, attribution, author, source_url, is_primary, rights, created_at)
@@ -525,7 +394,7 @@ function seedPictures(dbPath: string): number {
 
 /** A list of `userId`'s household holding 9001, and a bookmark on `event`. Returns the list id. */
 function seedListAndBell(dbPath: string, userId: number, event: number): number {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const household = (db.prepare("SELECT household_id FROM household_member WHERE user_id = ?").get(userId) as { household_id: number }).household_id;
   const list = Number(
@@ -561,12 +430,12 @@ async function pictureReads(origin: string, headers: Record<string, string>, eve
 }
 
 test("an unverified picture reaches nobody, on any read: not a guest, another family, the owner household or the read token", async () => {
-  const app = await startServer({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN });
+  const app = await startApp({ ...PUBLIC, WASGEHT_READ_TOKEN: READ_TOKEN });
   seedOwner(app.dbPath);
   const event = seedPictures(app.dbPath);
   const other = signIn(app.dbPath, 2);
   const otherList = seedListAndBell(app.dbPath, 2, event);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   const ownerList = seedListAndBell(app.dbPath, 1, event);
   const member = signIn(app.dbPath, 3, 1);
 
@@ -603,7 +472,7 @@ test("an unverified picture reaches nobody, on any read: not a guest, another fa
 });
 
 test("with sign-in off an unverified picture is not served either", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   seedOwner(app.dbPath);
   const event = seedPictures(app.dbPath);
   const reads = await pictureReads(app.origin, {}, event);
@@ -612,13 +481,12 @@ test("with sign-in off an unverified picture is not served either", async () => 
 
 /** A started server with a media directory holding one rendition of each seeded picture. */
 async function withMedia(env: Record<string, string>): Promise<Instance> {
-  const dir = mkdtempSync(join(tmpdir(), "wg-media-"));
-  dirs.push(dir);
+  const dir = scratchDir();
   for (const stem of [UNVERIFIED_STEM, FREE_STEM]) {
     mkdirSync(join(dir, stem.slice(0, 2)), { recursive: true });
     writeFileSync(join(dir, stem.slice(0, 2), `${stem}-480.webp`), `webp ${stem}`);
   }
-  const app = await startServer({ ...env, WASGEHT_MEDIA: dir });
+  const app = await startApp({ ...env, WASGEHT_MEDIA: dir });
   seedOwner(app.dbPath);
   seedPictures(app.dbPath);
   return app;
@@ -630,7 +498,7 @@ const media = (origin: string, stem: string, headers: Record<string, string> = {
 test("/media/ hands everybody free renditions only, the owner household too", async () => {
   const app = await withMedia(PUBLIC);
   const other = signIn(app.dbPath, 2);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   const member = signIn(app.dbPath, 3, 1);
 
   for (const [who, headers] of [["guest", {}], ["another family", { cookie: other }], ["owner", { cookie: owner }], ["member", { cookie: member }]] as const) {
@@ -654,7 +522,7 @@ test("with public mode off /media/ still refuses a stranger, and every family ge
   const other = signIn(app.dbPath, 2);
   assert.equal((await media(app.origin, FREE_STEM, { cookie: other })).status, 200);
   assert.equal((await media(app.origin, UNVERIFIED_STEM, { cookie: other })).status, 404);
-  assert.equal((await media(app.origin, UNVERIFIED_STEM, { cookie: signInOwner(app.dbPath) })).status, 404);
+  assert.equal((await media(app.origin, UNVERIFIED_STEM, { cookie: sessionCookieFor(app.dbPath) })).status, 404);
 
   const off = await withMedia({ WASGEHT_AUTH: "off" });
   assert.equal((await media(off.origin, UNVERIFIED_STEM)).status, 404, "sign-in off serves free renditions only too");
@@ -663,7 +531,7 @@ test("with public mode off /media/ still refuses a stranger, and every family ge
 // ---- guests: exclude, the read token's caps, no worth-it ------------------------------------
 
 function seedMany(dbPath: string, n: number): void {
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const now = "2026-09-02T00:00:00Z";
   const add = db.prepare(
     `INSERT INTO outing (id, slug, name, name_norm, lat, lon, geohash7, status, discovery, drive_minutes, created_at, updated_at)
@@ -674,10 +542,10 @@ function seedMany(dbPath: string, n: number): void {
 }
 
 test("a guest may exclude places, is held to the read token's page sizes, and gets no worth-it ranking", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
   seedMany(app.dbPath, 60);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
 
   const get = async (path: string, headers: Record<string, string> = {}) =>
     (await (await fetch(`${app.origin}${path}`, { headers })).json()) as { total: number; items: Item[] };
@@ -698,7 +566,7 @@ test("a guest may exclude places, is held to the read token's page sizes, and ge
   assert.ok(guest.items.length > 0 && guest.items.every((o) => !("reason" in o)), "a guest's is the plain list");
 
   // Events: the 60-day window of the read token.
-  const db = open(app.dbPath);
+  const db = openTestDb(app.dbPath);
   const now = "2026-09-02T00:00:00Z";
   db.prepare(
     `INSERT INTO event (source_kind, external_id, municipality, title, title_norm, starts_at, all_day,
@@ -714,7 +582,7 @@ test("a guest may exclude places, is held to the read token's page sizes, and ge
 });
 
 test("the legal pages' trailing-slash forms redirect to the clean URL, for everybody", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   for (const page of ["/impressum", "/datenschutz", "/daten"]) {
     const res = await fetch(`${app.origin}${page}/`, { redirect: "manual" });
     assert.equal(res.status, 301, page);
@@ -728,7 +596,7 @@ test("the legal pages' trailing-slash forms redirect to the clean URL, for every
 });
 
 test("in public mode a dead session cookie is cleared on a page load, and /auth/me says expired once", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   const dead = `${SESSION_COOKIE}=${"x".repeat(32)}`;
   const page = await fetch(`${app.origin}/heute`, { headers: { cookie: dead, accept: "text/html" }, redirect: "manual" });
   assert.equal(page.status, 200, "the visitor carries on as a guest");
@@ -751,13 +619,13 @@ test("in public mode a dead session cookie is cleared on a page load, and /auth/
   assert.equal(api.status, 200);
   assert.deepEqual(api.headers.getSetCookie(), []);
   // A live session is never told it expired.
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   const live = (await (await fetch(`${app.origin}/auth/me`, { headers: { cookie: owner } })).json()) as Record<string, unknown>;
   assert.equal("expired" in live, false);
 });
 
 test("with public mode off a dead session cookie still goes to the sign-in page, untouched", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(GOOGLE);
   const dead = `${SESSION_COOKIE}=${"x".repeat(32)}`;
   const page = await fetch(`${app.origin}/heute`, { headers: { cookie: dead, accept: "text/html" }, redirect: "manual" });
   assert.equal(page.status, 302);
@@ -767,9 +635,9 @@ test("with public mode off a dead session cookie still goes to the sign-in page,
 });
 
 test("the owner's 'gone' and 'junk source' discards are corpus-wide; 'unverifiable' stays private", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   for (const [id, reason] of [[9001, "gone"], [9003, "junk_source"]] as const) {
     assert.equal((await discardAs(app.origin, owner, id, reason)).status, 200, reason);
     assert.deepEqual(exclusionOwners(app.dbPath, id), [null], reason);
@@ -793,11 +661,11 @@ test("the owner's 'gone' and 'junk source' discards are corpus-wide; 'unverifiab
 });
 
 test("weather force=1 drives the upstream only for the owner household", async () => {
-  const app = await startServer(PUBLIC);
-  const owner = signInOwner(app.dbPath);
+  const app = await startApp(PUBLIC);
+  const owner = sessionCookieFor(app.dbPath);
   const other = signIn(app.dbPath, 2);
   const fetchedAt = (): string[] => {
-    const db = open(app.dbPath);
+    const db = openTestDb(app.dbPath);
     const r = (db.prepare("SELECT fetched_at FROM weather_cache ORDER BY kind").all() as Array<{ fetched_at: string }>)
       .map((x) => x.fetched_at);
     db.close();
@@ -818,7 +686,7 @@ test("weather force=1 drives the upstream only for the owner household", async (
 /** A household key for `userId`'s household; a test string of the accepted shape, not a credential. */
 function householdKey(dbPath: string, userId: number): string {
   const key = `k${userId}`.padEnd(48, "q");
-  const db = open(dbPath);
+  const db = openTestDb(dbPath);
   const household = (db.prepare("SELECT household_id FROM household_member WHERE user_id = ?").get(userId) as { household_id: number }).household_id;
   db.prepare(
     `INSERT INTO assist_key (household_id, created_by, name, key_hash, created_at) VALUES (?, ?, 'Assistent', ?, '2026-09-02T00:00:00Z')`,
@@ -828,7 +696,7 @@ function householdKey(dbPath: string, userId: number): string {
 }
 
 test("no household key sees unverified pictures, the owner household's included", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   seedOwner(app.dbPath);
   seedPictures(app.dbPath);
   signIn(app.dbPath, 2);
@@ -843,11 +711,11 @@ test("no household key sees unverified pictures, the owner household's included"
 });
 
 test("the expired marker goes on any /auth/me that sees it, and /login does not set it", async () => {
-  const app = await startServer(PUBLIC);
+  const app = await startApp(PUBLIC);
   const dead = `${SESSION_COOKIE}=${"x".repeat(32)}`;
   const login = await fetch(`${app.origin}/login`, { headers: { cookie: dead, accept: "text/html" } });
   assert.ok(!login.headers.getSetCookie().some((c) => c.startsWith("wg_expired=1")), "the sign-in page sets no marker");
-  const owner = signInOwner(app.dbPath);
+  const owner = sessionCookieFor(app.dbPath);
   const me = await fetch(`${app.origin}/auth/me`, { headers: { cookie: `${owner}; wg_expired=1` } });
   const body = (await me.json()) as Record<string, unknown>;
   assert.equal("expired" in body, false, "signed in: not expired");

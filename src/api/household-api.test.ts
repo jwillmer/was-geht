@@ -1,17 +1,23 @@
-import { test, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SESSION_COOKIE } from "./auth.ts";
-import { DEVICE_COOKIE, pairingFailureLimit } from "./devices.ts";
+import { pairingFailureLimit } from "./devices.ts";
 import { createHouseholdOfOne, createInvite } from "../core/household.ts";
 import { householdJoin, invitePreview } from "./household-api.ts";
+import {
+  ASSIST_TOKEN,
+  deviceCookieFor,
+  GOOGLE,
+  type Instance,
+  openTestDb,
+  READ_TOKEN,
+  sessionCookieFor,
+  startApp,
+  startServer,
+} from "./test-server.ts";
 
 /**
  * `/api/household/...`: a signed-in person sees their household, invites somebody by code,
@@ -22,82 +28,16 @@ import { householdJoin, invitePreview } from "./household-api.ts";
  * at their own layer. The failure limit is driven directly with an injected clock.
  */
 
-const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-const running: ChildProcess[] = [];
-const dirs: string[] = [];
+const ADDRESS = "https://wohin.example.de";
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-type Instance = { origin: string; dbPath: string; output: () => string };
-
-async function startServer(env: Record<string, string>): Promise<Instance> {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), "wg-household-"));
-  dirs.push(dir);
-  const dbPath = join(dir, "was-geht.db");
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", serverPath], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", WASGEHT_DB: dbPath, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  running.push(child);
-  let seen = "";
-  await new Promise<void>((resolve, reject) => {
-    const fail = setTimeout(() => reject(new Error("the server did not come up in 20s")), 20_000);
-    child.stdout.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-      if (seen.includes("was-geht api on")) {
-        clearTimeout(fail);
-        resolve();
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      seen += chunk.toString();
-    });
-    child.on("exit", (code) => {
-      clearTimeout(fail);
-      reject(new Error(`the server exited with ${code}: ${seen}`));
-    });
-  });
-  return { origin: `http://127.0.0.1:${port}`, dbPath, output: () => seen };
-}
-
-after(() => {
-  for (const child of running) child.kill();
-  for (const dir of dirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* the operating system will get to it */
-    }
-  }
-});
-
-const PUBLIC = "https://wohin.example.de";
-
-const GOOGLE = {
-  WASGEHT_AUTH: "google",
-  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
-  APP_ORIGIN: PUBLIC,
+const SIGNED_IN = {
+  ...GOOGLE,
+  APP_ORIGIN: ADDRESS,
   WASGEHT_ALLOWED_EMAILS: "owner@example.com, user2@example.com, user3@example.com",
 };
 
-const READ_TOKEN = "a".repeat(20) + "b".repeat(20) + "c".repeat(20);
-const ASSIST_TOKEN = "x".repeat(20) + "y".repeat(20) + "z".repeat(20);
-
 function openDb(dbPath: string): DatabaseSync {
-  const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const db = openTestDb(dbPath);
   db.prepare(
     "UPDATE app_user SET email = 'owner@example.com', display_name = 'Olga Owner' WHERE id = 1 AND email = 'haushalt@localhost'",
   ).run();
@@ -108,7 +48,6 @@ const NAMES: Record<number, string> = { 2: "Bert Zwei", 3: "Carla Drei" };
 
 /** A live session for `userId`; users 2 and 3 are created on demand, each alone. */
 function signIn(dbPath: string, userId = 1): string {
-  const raw = randomBytes(24).toString("base64url");
   const db = openDb(dbPath);
   if (userId !== 1) {
     db.prepare(
@@ -117,27 +56,16 @@ function signIn(dbPath: string, userId = 1): string {
     ).run(userId, `sub-${userId}`, `user${userId}@example.com`, NAMES[userId] ?? "Andere");
     createHouseholdOfOne(db, userId, NAMES[userId] ?? "Andere", "2026-09-02T00:00:00Z");
   }
-  db.prepare(
-    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, ?, '2026-09-02T00:00:00Z', '2099-01-01T00:00:00Z', '2026-09-02T00:00:00Z', NULL)`,
-  ).run(createHash("sha256").update(raw).digest("hex"), userId);
   db.close();
-  return raw;
+  return sessionCookieFor(dbPath, userId);
 }
 
 function pairDevice(dbPath: string, userId = 1): string {
-  const token = randomBytes(32).toString("base64url");
-  const db = openDb(dbPath);
-  const now = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
-     VALUES (?, 'Tablet', ?, ?, ?, ?)`,
-  ).run(userId, createHash("sha256").update(token).digest("hex"), now, now, now);
-  db.close();
-  return token;
+  openDb(dbPath).close();
+  return deviceCookieFor(dbPath, userId);
 }
 
-const asUser = (session: string) => ({ cookie: `${SESSION_COOKIE}=${session}` });
+const asUser = (cookie: string) => ({ cookie });
 
 /** Every body any household route answered in this file, checked once at the end of each test. */
 const bodies: string[] = [];
@@ -180,7 +108,7 @@ type View = {
 };
 
 test("invite, preview, join, view, remove and leave, end to end", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startServer(SIGNED_IN);
   const owner = asUser(signIn(app.dbPath, 1));
   const bert = asUser(signIn(app.dbPath, 2));
   const carla = asUser(signIn(app.dbPath, 3));
@@ -197,7 +125,7 @@ test("invite, preview, join, view, remove and leave, end to end", async () => {
   assert.equal(made.status, 201);
   const inv = made.body as Invite;
   assert.match(inv.code, /^[0-9A-Z]{5}-[0-9A-Z]{5}$/);
-  assert.equal(inv.link, `${PUBLIC}/haushalt#code=${inv.code}`, "the configured public address, in the fragment");
+  assert.equal(inv.link, `${ADDRESS}/haushalt#code=${inv.code}`, "the configured public address, in the fragment");
   assert.ok(Date.parse(inv.expiresAt) > Date.now());
 
   const listed = (await call(app, "GET", "/api/household", owner)).body as View;
@@ -274,7 +202,7 @@ test("invite, preview, join, view, remove and leave, end to end", async () => {
 });
 
 test("the assistant's keys: made once, listed without the key, revoked", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startServer(SIGNED_IN);
   const owner = asUser(signIn(app.dbPath, 1));
 
   for (const name of ["", "   ", "x".repeat(41), 7]) {
@@ -312,8 +240,8 @@ const ROUTES: Array<[string, string, unknown]> = [
 ];
 
 test("a device, nobody, and the read and assist keys cannot reach the household", async () => {
-  const app = await startServer({ ...GOOGLE, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
-  const device = { cookie: `${DEVICE_COOKIE}=${pairDevice(app.dbPath)}` };
+  const app = await startApp({ ...SIGNED_IN, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN });
+  const device = { cookie: pairDevice(app.dbPath) };
   for (const [method, path, body] of ROUTES) {
     const label = `${method} ${path}`;
     assert.equal((await call(app, method, path, device, body)).status, 403, `device: ${label}`);
@@ -331,10 +259,10 @@ test("a device, nobody, and the read and assist keys cannot reach the household"
 });
 
 test("a paired device follows its owner into another household, and still cannot manage it", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(SIGNED_IN);
   const owner = asUser(signIn(app.dbPath, 1));
   const carla = asUser(signIn(app.dbPath, 3));
-  const tablet = { cookie: `${DEVICE_COOKIE}=${pairDevice(app.dbPath, 3)}` };
+  const tablet = { cookie: pairDevice(app.dbPath, 3) };
   type Me = { viewer: { kind: string; householdId: number }; householdMembers: number };
   const me = async (who: Record<string, string>) => (await call(app, "GET", "/auth/me", who)).body as Me;
   const lists = async (who: Record<string, string>) =>
@@ -365,7 +293,7 @@ test("a paired device follows its owner into another household, and still cannot
 });
 
 test("a write from another site is refused before anything happens", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(SIGNED_IN);
   const owner = asUser(signIn(app.dbPath, 1));
   for (const [method, path, body] of ROUTES.filter(([m]) => m !== "GET")) {
     const res = await call(app, method, path, { ...owner, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, body);
@@ -378,14 +306,14 @@ test("a write from another site is refused before anything happens", async () =>
 });
 
 test("with sign-in off there is no person, so there is no household to manage", async () => {
-  const app = await startServer({ WASGEHT_AUTH: "off" });
+  const app = await startApp({ WASGEHT_AUTH: "off" });
   assert.equal((await call(app, "GET", "/api/household", {})).status, 403);
   assert.equal((await call(app, "POST", "/api/household/invites", {})).status, 403);
   bodies.splice(0);
 });
 
 test("/haushalt is public and no-referrer, with no data in it", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(SIGNED_IN);
   const res = await fetch(`${app.origin}/haushalt`, { redirect: "manual" });
   await res.body?.cancel();
   // The page itself comes from another unit; until it exists the answer is a plain 404, never
@@ -469,7 +397,7 @@ test("only a wrong code counts as a failure", () => {
 });
 
 test("a second favourites list or a list name the household already has is refused with 409, not a crash", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startApp(SIGNED_IN);
   const owner = asUser(signIn(app.dbPath, 1));
   const carla = asUser(signIn(app.dbPath, 3));
   const inv = (await call(app, "POST", "/api/household/invites", owner)).body as Invite;
