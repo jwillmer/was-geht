@@ -2,6 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createPrivate, keepPrivate } from "./private-file.ts";
+import { dataKey, installSeal } from "./seal.ts";
+import { checkDataKey, settleDataKey } from "./seal-state.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDir = join(here, "migrations");
@@ -63,10 +66,14 @@ export const HOUSEHOLD_GOOGLE_SUB = "local:household";
  * Migrations are numbered .sql files applied in order, tracked by SQLite's own
  * `user_version`. No migration library, no ORM: the schema is the SQL in
  * src/db/migrations and nothing generates it.
+ *
+ * With a data key the personal values are sealed on the way (`seal-state.ts`). A database sealed
+ * with another key, or opened without one, is an error here and is left as it was.
  */
-export function openDb(path: string = DB_PATH): Db {
+export function openDb(path: string = DB_PATH, key: Buffer | null = dataKey()): Db {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
+  keepPrivate(path);
 
   /**
    * The rollback journal, not WAL — deliberately, and this is not the usual advice.
@@ -115,8 +122,20 @@ export function openDb(path: string = DB_PATH): Db {
    */
   db.exec("PRAGMA cache_size = -65536");
 
-  copyBeforeMigrating(db, process.env["WASGEHT_BACKUP_DIR"]?.trim());
-  migrate(db);
+  // What is deleted or sealed is overwritten in the file, not only marked as free space.
+  db.exec("PRAGMA secure_delete = ON");
+
+  installSeal(db, key);
+  const backupDir = process.env["WASGEHT_BACKUP_DIR"]?.trim();
+  try {
+    checkDataKey(db, key);
+    copyBeforeMigrating(db, backupDir);
+    migrate(db);
+    settleDataKey(db, key, backupDir);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   return db;
 }
 
@@ -143,6 +162,7 @@ function copyBeforeMigrating(db: Db, dir: string | undefined): void {
   const temp = join(dir, `.${name}.partial`);
   try {
     rmSync(temp, { force: true });
+    createPrivate(temp);
     db.prepare("VACUUM INTO ?").run(temp);
     renameSync(temp, join(dir, name));
     const older = readdirSync(dir)

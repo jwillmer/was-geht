@@ -2,6 +2,7 @@ import { backup } from "node:sqlite";
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_COPY, type Db } from "../db/index.ts";
+import { createPrivate } from "../db/private-file.ts";
 import { localDay, hhmm, TIME_ZONE } from "../core/time.ts";
 
 /**
@@ -18,7 +19,7 @@ import { localDay, hhmm, TIME_ZONE } from "../core/time.ts";
  *   - SQLite's online backup API, never a file copy. The server keeps serving while the copy
  *     is taken, and a plain copy of a live database can catch a write half done.
  *   - Written under a temporary name and renamed when complete, so a file named like a
- *     backup is always a whole one.
+ *     backup is always a whole one. Only the account that runs the app may read it.
  *   - Keeps the newest `WASGEHT_BACKUP_KEEP` (default 14) and deletes older ones — only files
  *     named exactly like its own. Anything else in the directory is somebody else's.
  *   - A failure is returned, never thrown: a full disk must not stop the server or the night.
@@ -67,6 +68,7 @@ export async function runBackup(
   // A leading dot and a suffix the pattern does not match: rotation never sees a half file.
   const temp = join(settings.dir, `.${name}.partial`);
   try {
+    createPrivate(temp);
     await backup(db, temp);
     renameSync(temp, target);
   } catch (err) {

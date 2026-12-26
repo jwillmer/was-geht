@@ -312,6 +312,8 @@ export const USER_TABLES = [
   "photo_submission",
   // 0035: the marks of visits somebody took back.
   "deleted_visit",
+  // 0036: whether this database's personal values are sealed, and with which key. Each has its own.
+  "data_key",
 ] as const;
 
 /**

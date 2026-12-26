@@ -329,7 +329,7 @@ have, export it and let the first start unpack it:
 afterwards (so the directory must be writable), and leaves an existing database alone forever.
 
 **The archive still holds the household's own entries:** visits with their notes, lists and the
-roster. Treat it like a backup, and never publish it. `data/` is git-ignored.
+roster, unsealed even if the database is sealed. Treat it like a backup, and never publish it. `data/` is git-ignored.
 
 After that first start there are **two databases** if you keep running the pipeline elsewhere. The
 workstation's grows as the pipeline runs; the server's collects what people do in the app: visits,
@@ -376,6 +376,9 @@ WASGEHT_BACKUP_DIR=/backup   # default unset: no backup. Mount a host directory 
 WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
 ```
 
+The privacy page promises that a deleted account is gone from all copies after 14 days at most. With
+more than 14 copies that is not true: change the page as well.
+
 - **Same slot as the refresh** (`WASGEHT_EVENTS_REFRESH_AT`, default 03:30), after it when both
   are on, on its own when only the backup is set. A crashed refresh does not cancel it.
 - **A consistent copy while the app keeps serving:** SQLite's online backup API, never a file
@@ -393,7 +396,8 @@ WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
   where NNNN is the schema version inside it. The newest three are
   kept, apart from the nightly ones, and each goes once it is older than all of those. If it cannot be written, the log says
   `[db] no copy before migrating` and the update goes on.
-- **To go back to the previous release, start the previous image on the same database.** It runs on
+- **To go back to the previous release, start the previous image on the same database** (from before
+  the sealing: unseal first, see "Personal data in the database"). It runs on
   the newer schema, and nothing anybody entered is lost. Putting a copy (`was-geht-schema-NNNN.db`,
   or a nightly one) in place of `was-geht.db` is the last resort, for a database that is itself
   damaged: everything entered since that copy was made is gone. Keep the damaged file.
@@ -758,6 +762,67 @@ curl -X POST -H "Authorization: Bearer $HOUSEHOLD_KEY" -H "content-type: applica
   -d '{"outingId": 123, "rating": 5}' https://wohin.example.org/api/assist/visit
 ```
 
+## Personal data in the database
+
+With `WASGEHT_DATA_KEY` set, what people wrote about themselves is stored encrypted ("sealed").
+Without it everything works the same and is stored as plain text.
+
+| Sealed | Open |
+|---|---|
+| account name, e-mail address, Google id, picture address | which place, which day, how many stars |
+| household name, family members (name, birth year, likes, note) | bookmarks, places put off or discarded, answers to questions about a place |
+| notes on visits, on places put off and on discarded places, children's ages | what was looked at recently, weather, all times |
+| list names, device names, assistant key names, browser names | the name given with an uploaded photo (it is published with the photo) |
+| push addresses and their keys | everything about the places themselves, with the pipeline's own notes |
+
+The open part hangs on internal numbers (household 3, person 7), not on a name.
+
+**It protects** against somebody who gets hold of the database file or of a backup. **It does not
+protect** against somebody who is on the running server: the app has the key there, so they do too.
+
+### Switching it on
+
+1. Make a key: `openssl rand -base64 32`.
+2. **Put a copy into a password manager. If the key is lost, the sealed values are lost for good**,
+   in the database and in every backup. Nobody can bring them back.
+3. Set `WASGEHT_DATA_KEY` in the server's settings and restart. The first start seals what is there
+   and rebuilds the file so that no old text stays in it; the log says
+   `[db] sealed … personal values`, with counts per table.
+
+- **Do not keep the key beside the backups.** A backup of the whole project directory has `.env`
+  and `data/` in it: then the thief has both.
+- **Backups made before that still hold everything unsealed**, also the copy made before the update
+  (`was-geht-schema-NNNN.db`), until they rotate out after `WASGEHT_BACKUP_KEEP` nights. Copies you
+  took elsewhere are yours to delete.
+- **Every program that opens the database needs the same key**, the pipeline on the host too.
+  `pnpm` commands read it from `.env`. A missing or wrong key is an error at the start and changes
+  nothing. A restored backup needs the key it was made with.
+- The database, its backups and the seed archive are readable only by the account that runs the app
+  (mode 0600). In the container that is root, so a database the container made cannot be read by your own
+  account on the host.
+- A seed archive (`pnpm db:export`) is **not** sealed: the new server has a key of its own.
+
+### The key by hand: `data-key`
+
+`status` can run at any time. The other two change nothing without `--apply`, and **with `--apply`
+the server must be stopped**, because it would go on writing with the old key. They refuse when
+they see the database open in another process, but they cannot see into another container:
+
+```bash
+docker compose exec was-geht node src/db/data-key.ts status
+docker compose stop was-geht
+docker compose run --rm was-geht node src/db/data-key.ts unseal --apply
+```
+
+- **`unseal`** writes everything back as plain text. Do this **before going back to an older image**
+  (one that does not know the sealing would show the sealed text and give everybody a new account)
+  or to give up the key. Then take `WASGEHT_DATA_KEY` out, or the next start seals it all again.
+- **`rotate`** changes the key: set the new one as `WASGEHT_DATA_KEY_NEW` beside the old one, run it,
+  then move the new one to `WASGEHT_DATA_KEY`. Older backups keep the old key, so keep that too
+  until they are gone.
+
+On a workstation: `pnpm db:data-key status`.
+
 ## Deleting an account
 
 When somebody writes and asks for it. Make sure the request comes from the account's own address,
@@ -933,8 +998,10 @@ always expanded in the corner of the map:
    there. For open sign-up it has to be published.
 5. **Fill in the operator details** (`WASGEHT_OPERATOR_*`) and check that `/impressum` and
    `/datenschutz` are true for your deployment.
-6. **Switch on the backup** (`WASGEHT_BACKUP_DIR`), and the event refresh if you want Termine.
-7. **Check the picture rights:** `pnpm pipeline photos:purge-unverified` counts pictures without a
+6. **Set `WASGEHT_DATA_KEY`**, so personal data is stored encrypted, and keep a copy of the key in a
+   password manager ("Personal data in the database").
+7. **Switch on the backup** (`WASGEHT_BACKUP_DIR`), and the event refresh if you want Termine.
+8. **Check the picture rights:** `pnpm pipeline photos:purge-unverified` counts pictures without a
    known licence. The app shows them to nobody, and `--apply` deletes them.
 
 ## Verifying it

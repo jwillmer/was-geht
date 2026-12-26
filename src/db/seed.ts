@@ -58,7 +58,7 @@ export async function applySeed(opts: SeedOptions = {}): Promise<SeedOutcome> {
   const partial = `${db}.unpacking`;
   await rm(partial, { force: true });
   console.log(`seed: unpacking ${archive}`);
-  await pipeline(createReadStream(archive), createGunzip(), createWriteStream(partial));
+  await pipeline(createReadStream(archive), createGunzip(), createWriteStream(partial, { mode: 0o600 }));
   await rename(partial, db);
 
   // Read it back before claiming success. A seed that unpacks into something SQLite cannot open

@@ -6,12 +6,17 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { createGzip } from "node:zlib";
 import { HOUSEHOLD_GOOGLE_SUB, HOUSEHOLD_USER_ID } from "./index.ts";
+import { createPrivate } from "./private-file.ts";
+import { dataKey } from "./seal.ts";
+import { checkDataKey, unsealAll } from "./seal-state.ts";
 
 /**
  * The database, minus the 92% of it that is a scratch pad, small enough to move around.
  *
  * KEEP THE ARCHIVE PRIVATE. It holds the household's visits and roster. It is ignored by git and
  * is not part of the image; mount it at WASGEHT_SEED_DIR to start a deployment from it.
+ * Its values are NOT sealed: the deployment it is for has a key of its own, and seals them with
+ * that at its first start.
  *
  * The working database is 722.8 MB and **665.4 MB of that is `fetch_cache`** — every page the
  * pipeline has ever downloaded, kept so a re-run does not ask a village's web server the same
@@ -135,11 +140,12 @@ function scrubAccounts(db: DatabaseSync): void {
 
 const mb = (bytes: number): string => `${(bytes / 1e6).toFixed(1)} MB`;
 
-export type ExportOptions = { source?: string; outDir?: string };
+export type ExportOptions = { source?: string; outDir?: string; key?: Buffer | null };
 
 export async function exportSeed(opts: ExportOptions = {}): Promise<{ raw: number; packed: number }> {
   const source = resolve(opts.source ?? SOURCE);
   const outDir = resolve(opts.outDir ?? OUT_DIR);
+  const key = opts.key === undefined ? dataKey() : opts.key;
   await mkdir(outDir, { recursive: true });
 
   const plain = join(outDir, SEED_NAME);
@@ -151,14 +157,20 @@ export async function exportSeed(opts: ExportOptions = {}): Promise<{ raw: numbe
 
   const before = (await stat(source)).size;
   console.log(`reading ${source} (${mb(before)})`);
+  let raw = 0;
 
   {
     const db = new DatabaseSync(source, { readOnly: true });
-    db.prepare("VACUUM INTO ?").run(plain);
-    db.close();
+    try {
+      checkDataKey(db, key);
+      createPrivate(plain);
+      db.prepare("VACUUM INTO ?").run(plain);
+    } finally {
+      db.close();
+    }
   }
 
-  {
+  try {
     const db = new DatabaseSync(plain);
     try {
       for (const table of DROPPED_TABLES) {
@@ -171,6 +183,9 @@ export async function exportSeed(opts: ExportOptions = {}): Promise<{ raw: numbe
         console.log(`  dropped ${n} rows from ${table}`);
       }
       if (hasTable(db, "app_user")) scrubAccounts(db);
+      if (key !== null && checkDataKey(db, key)) {
+        console.log(`  unsealed ${unsealAll(db, key, true)} personal values: keep the archive private`);
+      }
       // The DELETE only frees the pages inside the file; the second VACUUM hands them back.
       db.exec("VACUUM");
     } finally {
@@ -178,13 +193,14 @@ export async function exportSeed(opts: ExportOptions = {}): Promise<{ raw: numbe
       // `plain` behind and break the NEXT export with "VACUUM INTO refuses to overwrite".
       db.close();
     }
+    raw = (await stat(plain)).size;
+    await pipeline(createReadStream(plain), createGzip({ level: 9 }), createWriteStream(archive, { mode: 0o600 }));
+  } finally {
+    // The plain copy is an intermediate. Leaving it beside the archive doubles the size of the
+    // directory, and it holds the household's entries for anybody to read.
+    await rm(plain, { force: true });
   }
-
-  const raw = (await stat(plain)).size;
-  await pipeline(createReadStream(plain), createGzip({ level: 9 }), createWriteStream(archive));
   const gz = (await stat(archive)).size;
-  // The plain copy is an intermediate. Leaving it beside the archive doubles the size of the directory.
-  await rm(plain, { force: true });
 
   console.log(
     `\nwrote ${archive}\n`

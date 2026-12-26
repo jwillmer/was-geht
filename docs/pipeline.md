@@ -712,7 +712,7 @@ search degrades to text matching until somebody runs `index` against an Ollama t
 have.
 
 **The archive keeps the household's own entries**, `visit` and the roster included, because no
-pipeline can rebuild them. Never commit or publish it; `data/` is git-ignored.
+pipeline can rebuild them. They are plain text in it, also when `WASGEHT_DATA_KEY` seals the database. Never commit or publish it; `data/` is git-ignored.
 
 `pnpm db:seed` (the container runs it before the server) unpacks the archive from
 `WASGEHT_SEED_DIR` and then deletes it. **It only ever writes where there is no database yet**, and

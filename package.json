@@ -9,19 +9,20 @@
     "node": ">=24"
   },
   "scripts": {
-    "db:migrate": "node --disable-warning=ExperimentalWarning src/db/migrate.ts",
+    "db:migrate": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/migrate.ts",
     "db:reset": "node --disable-warning=ExperimentalWarning src/db/migrate.ts --reset",
     "pipeline": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/pipeline/cli.ts",
     "api": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/api/server.ts",
     "mcp": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/mcp/server.ts",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "typecheck": "tsc --noEmit",
-    "db:export": "node --disable-warning=ExperimentalWarning src/db/export.ts",
+    "db:export": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/export.ts",
     "db:seed": "node --disable-warning=ExperimentalWarning src/db/seed.ts",
-    "db:household-activate": "node --disable-warning=ExperimentalWarning src/db/household-activate.ts",
-    "db:account-delete": "node --disable-warning=ExperimentalWarning src/db/account-delete.ts",
-    "cache:report": "node --disable-warning=ExperimentalWarning src/db/cache.ts",
-    "cache:prune": "node --disable-warning=ExperimentalWarning src/db/cache.ts"
+    "db:household-activate": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/household-activate.ts",
+    "db:account-delete": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/account-delete.ts",
+    "db:data-key": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/data-key.ts",
+    "cache:report": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/cache.ts",
+    "cache:prune": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/db/cache.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

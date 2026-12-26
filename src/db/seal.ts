@@ -88,17 +88,19 @@ export function installSeal(db: Db, key: Buffer | null = dataKey()): void {
 }
 
 /**
- * Every column that is sealed. `same` marks the ones compared by `=` or held UNIQUE.
+ * Every column that is sealed. `same` marks the ones compared by `=` or held UNIQUE. `where` limits
+ * it to some rows, as SQL on the table's own columns: the pipeline's exclusions are work on the
+ * places and no person's words, and a push carries them to databases with another key.
  * What is left open: which place, which day, which stars, and the ids that tie them together.
  */
-export const SEALED_COLUMNS: ReadonlyArray<{ table: string; columns: readonly string[]; same?: readonly string[] }> = [
+export const SEALED_COLUMNS: ReadonlyArray<{ table: string; columns: readonly string[]; same?: readonly string[]; where?: string }> = [
   { table: "app_user", columns: ["email", "display_name", "picture_url"], same: ["google_sub"] },
   { table: "session", columns: ["user_agent"] },
   { table: "household", columns: ["name"] },
   { table: "person", columns: ["name", "born_year", "likes", "note"] },
   { table: "visit", columns: ["note", "kids_ages"] },
   { table: "snooze", columns: ["reason"] },
-  { table: "exclusion", columns: ["note"] },
+  { table: "exclusion", columns: ["note"], where: "decided_by <> 'pipeline'" },
   { table: "collection", columns: ["name"], same: ["slug"] },
   { table: "device", columns: ["name"] },
   { table: "assist_key", columns: ["name"] },
