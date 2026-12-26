@@ -149,8 +149,9 @@
      portrait-or-square and never a landscape pancake on a 1440x900 window, without ever
      making it narrower than the space it was given.
 
-     `100dvh - 348px` is what is left after the chrome the card shares the screen with, and
-     the 372 is READ OFF THE RENDERED PAGE, not guessed: header 114, deck head 15, actions
+     `100dvh - 384px` is what is left after the chrome the card shares the screen with, and
+     the 384 is READ OFF THE RENDERED PAGE, not guessed (the list is the 372 before the larger
+     information text, which added 12): header 114, deck head 15, actions
      79, swipe hint 30, tab bar 65, 43 of margins between them, and the 24 of deck padding
      and stack-overhang clearance added around the card itself. The fit term wins,
      unconditionally: a preference must never push "Nehmen wir" below the tab bar -- and it
@@ -624,7 +625,7 @@ a { color: var(--accent); }
 }
 .factgrid div { background: var(--card); padding: 10px 12px; }
 .factgrid dt { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3); margin: 0; }
-.factgrid dd { margin: 2px 0 0; font-size: var(--fs-md); font-weight: 600; }
+.factgrid dd { white-space: pre-line; margin: 2px 0 0; font-size: var(--fs-md); font-weight: 600; }
 .factgrid .byus { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--accent); margin-top: 2px; }
 
 .q {

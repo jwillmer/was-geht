@@ -111,7 +111,7 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
       known.length
         ? h("dl.factgrid", { style: "margin:0" }, ...known.map((k) => h("div",
           h("dt", k.label),
-          h("dd", k.value),
+          h("dd", k.href ? h("a", { href: k.href, target: "_blank", rel: "noopener noreferrer" }, `${k.value} ↗`) : k.value),
           k.byUs ? h("div.byus", "von uns geprüft") : null)))
         : h("p.note", { style: "margin:0" }, "Noch nichts, außer wo der Ort liegt.")),
 

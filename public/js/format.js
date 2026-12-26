@@ -7,6 +7,8 @@
  * greyed-out row and never a plausible guess.
  */
 
+import { hoursText } from "./hours.js";
+
 /** Eningen unter Achalm. Every drive time and every daylight figure is measured from here. */
 export const HOME = { lat: 48.4831, lon: 9.2522, name: "Eningen unter Achalm" };
 
@@ -998,6 +1000,9 @@ export const FACTS = [
 const FACT_BY_FIELD = new Map(FACTS.map((f) => [f.field, f]));
 export const factDef = (field) => FACT_BY_FIELD.get(field);
 
+/** Sources whose page states opening hours. An encyclopedia has none, destination.one's link is raw data. */
+const HOURS_PAGES = new Set(["albverein-turm"]);
+
 /**
  * Splits an outing into the facts that are known and the questions that are therefore open.
  *
@@ -1008,9 +1013,9 @@ export const factDef = (field) => FACT_BY_FIELD.get(field);
 export function factRows(detail, skipped = []) {
   const layers = detail.field_layers || {};
   const known = [];
-  const push = (field, label, value) => {
+  const push = (field, label, value, href = null) => {
     if (value === null || value === undefined || value === "") return;
-    known.push({ field, label, value, byUs: layers[field] === "human" });
+    known.push({ field, label, value, href, byUs: layers[field] === "human" });
   };
 
   const km = de(detail.drive_km);
@@ -1030,7 +1035,11 @@ export function factRows(detail, skipped = []) {
   const cost = [euro(f.cost_adult_cents), f.cost_child_cents === null || f.cost_child_cents === undefined ? null : `Kind ${euro(f.cost_child_cents)}`]
     .filter(Boolean).join(" · ");
   push("cost_adult_cents", "Eintritt", cost || null);
-  push("opening_hours", "Öffnung", f.opening_hours || null);
+  if (f.opening_hours) {
+    const said = hoursText(f.opening_hours);
+    const page = said ? null : (detail.sources || []).find((s) => s.url && HOURS_PAGES.has(s.source_kind));
+    push("opening_hours", "Öffnungszeiten", said ?? "Auf der Webseite nachsehen", page?.url);
+  }
   push("season_mask", "Saison", seasonText(f.season_mask));
   push("weather", "Wetter", f.weather || null);
 
