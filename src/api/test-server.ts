@@ -1,0 +1,195 @@
+import { after } from "node:test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer } from "node:net";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEVICE_COOKIE } from "./devices.ts";
+import { SESSION_COOKIE } from "./auth.ts";
+
+/**
+ * A server to test against, on an empty database of its own, and the people who call it.
+ *
+ * Everything the server would read from the developer's shell is blanked, so what a test asserts
+ * depends on the settings it names and nothing else. No request leaves the machine: see
+ * `FAKE_UPSTREAM`.
+ */
+
+const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
+const running: ChildProcess[] = [];
+const dirs: string[] = [];
+
+/** A directory that is gone after the test file. */
+export function scratchDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "wg-api-"));
+  dirs.push(dir);
+  return dir;
+}
+
+/** A port the operating system has just confirmed is free. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.on("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * Replaces `fetch` in the child before `server.ts` loads, so `/api/weather` never reaches Bright
+ * Sky. Weather URLs get a plausible answer, a reading now and every hour from yesterday to the
+ * day after tomorrow, which the cache accepts as fresh; every call is appended to the file named
+ * by `WG_FETCH_LOG`, so a test can count what went upstream. Anything else is refused.
+ */
+const FAKE_UPSTREAM = `--import=data:text/javascript,${encodeURIComponent(`
+  import { appendFileSync } from "node:fs";
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (!u.includes("brightsky")) throw new Error("offline in tests");
+    if (process.env.WG_FETCH_LOG) appendFileSync(process.env.WG_FETCH_LOG, u + "\\n");
+    const h = 3600000;
+    const base = Math.floor(Date.now() / h) * h;
+    if (u.includes("current_weather")) {
+      return new Response(JSON.stringify({ weather: { timestamp: new Date(base).toISOString(), temperature: 10 } }));
+    }
+    const rows = [];
+    for (let i = -24; i <= 72; i++) rows.push({ timestamp: new Date(base + i * h).toISOString(), temperature: 10 });
+    return new Response(JSON.stringify({ weather: rows }));
+  };
+`)}`;
+
+export type Env = Record<string, string | undefined>;
+
+/** What the server reads, blank, with every path inside `dir`. */
+function cleanEnv(dir: string): Env {
+  const blank = [
+    "WASGEHT_AUTH", "WASGEHT_PUBLIC", "WASGEHT_ALLOWED_EMAILS", "WASGEHT_ADMIN_EMAILS",
+    "WASGEHT_READ_TOKEN", "WASGEHT_ASSIST_TOKEN", "WASGEHT_SYNC_TOKEN", "WASGEHT_PHOTO_UPLOADS",
+    "WASGEHT_OPERATOR_NAME", "WASGEHT_OPERATOR_ADDRESS", "WASGEHT_OPERATOR_EMAIL",
+    "WASGEHT_ATTENTION_WEBHOOK", "WASGEHT_EVENTS_REFRESH", "WASGEHT_BACKUP_DIR", "WASGEHT_DUMPS",
+    "WASGEHT_MAP_DOWNLOAD", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT",
+  ];
+  return {
+    ...Object.fromEntries(blank.map((name) => [name, ""])),
+    APP_ORIGIN: undefined,
+    HOST: "127.0.0.1",
+    WASGEHT_DB: join(dir, "was-geht.db"),
+    WASGEHT_TILES_DIR: join(dir, "tiles"),
+    WASGEHT_MEDIA: join(dir, "media"),
+    WASGEHT_SUBMISSIONS: join(dir, "submissions"),
+    WASGEHT_DUMP_DIR: join(dir, "dumps"),
+  };
+}
+
+export type Instance = {
+  origin: string;
+  dbPath: string;
+  /** The directory the database, tiles, media and submissions live in. */
+  dir: string;
+};
+export type ProcessInstance = Instance & { child: ChildProcess; output: () => string };
+
+/** `server.ts` as a process of its own: for what it prints, its signals and import-time settings. */
+export async function startServer(env: Env): Promise<ProcessInstance> {
+  const port = await freePort();
+  const dir = scratchDir();
+  const settings: Env = { ...process.env, ...cleanEnv(dir), PORT: String(port), ...env };
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", FAKE_UPSTREAM, serverPath], {
+    env: settings,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  running.push(child);
+  let seen = "";
+  await new Promise<void>((resolve, reject) => {
+    const fail = setTimeout(() => reject(new Error(`the server did not come up in 30s: ${seen}`)), 30_000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      seen += chunk.toString();
+      if (seen.includes("was-geht api on")) {
+        clearTimeout(fail);
+        resolve();
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      seen += chunk.toString();
+    });
+    child.on("exit", (code) => {
+      clearTimeout(fail);
+      reject(new Error(`the server exited with ${code}: ${seen}`));
+    });
+  });
+  return { origin: `http://127.0.0.1:${port}`, dbPath: join(dir, "was-geht.db"), dir, child, output: () => seen };
+}
+
+after(() => {
+  for (const child of running) child.kill("SIGKILL");
+  // Windows holds the SQLite file for a moment after the process it belonged to is gone, and
+  // a temp directory left behind is not worth failing a suite over.
+  for (const dir of dirs) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* the operating system will get to it */
+    }
+  }
+});
+
+/**
+ * Enough configuration for `authFromEnv` to accept the mode. Nothing ever talks to Google: every
+ * test stops at the gate, which is decided before any round trip.
+ */
+export const GOOGLE = {
+  WASGEHT_AUTH: "google",
+  GOOGLE_CLIENT_ID: "1234.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "not-a-real-secret",
+  APP_ORIGIN: "http://localhost:8735",
+};
+
+/** Sign-in on, and guests may read. */
+export const PUBLIC = { ...GOOGLE, WASGEHT_PUBLIC: "on" };
+
+/** Strings of the shape the token gates demand. Not credentials. */
+export const READ_TOKEN = "r".repeat(20) + "e".repeat(20) + "a".repeat(24);
+export const ASSIST_TOKEN = "s".repeat(20) + "i".repeat(20) + "t".repeat(24);
+
+export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+/** The server's database, for a test to seed or look into while the server runs. */
+export function openTestDb(dbPath: string): DatabaseSync {
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 5000");
+  return db;
+}
+
+const hash = (raw: string): string => createHash("sha256").update(raw).digest("hex");
+
+/** A live session for `userId`, minted the way `openSession` does: the `Cookie` header's value. */
+export function sessionCookieFor(dbPath: string, userId = 1): string {
+  const raw = randomBytes(24).toString("base64url");
+  const db = openTestDb(dbPath);
+  db.prepare(
+    `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
+     VALUES (?, ?, '2026-09-02T00:00:00Z', '2099-01-01T00:00:00Z', '2026-09-02T00:00:00Z', NULL)`,
+  ).run(hash(raw), userId);
+  db.close();
+  return `${SESSION_COOKIE}=${raw}`;
+}
+
+/** A paired device of `userId`: the `Cookie` header's value. */
+export function deviceCookieFor(dbPath: string, userId = 1): string {
+  const token = randomBytes(32).toString("base64url");
+  const db = openTestDb(dbPath);
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO device (user_id, name, token_hash, created_at, paired_at, last_seen_at)
+     VALUES (?, 'Tablet', ?, ?, ?, ?)`,
+  ).run(userId, hash(token), now, now, now);
+  db.close();
+  return `${DEVICE_COOKIE}=${token}`;
+}
