@@ -14,7 +14,7 @@ import { dataKeyCommand } from "./data-key.ts";
 import { exportSeed, SEED_ARCHIVE } from "./export.ts";
 import { openDb } from "./index.ts";
 import { installSeal, SEALED_COLUMNS, sealer } from "./seal.ts";
-import { countValues } from "./seal-state.ts";
+import { countValues, keyChangedUnderneath } from "./seal-state.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "wg-seal-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -297,4 +297,16 @@ test("a seed made from a sealed database is unsealed, and the next deployment se
 test("without a key, a text that looks sealed is kept as text and read again", () => {
   const open = sealer(null);
   assert.equal(open.unseal(open.seal("enc1:Liste")).trim(), "enc1:Liste");
+});
+
+test("a running server is told when its key no longer fits, and otherwise left alone", (t) => {
+  t.mock.method(console, "log", () => {});
+  const path = plainDb();
+  const db = openDb(path, KEY);
+  assert.equal(keyChangedUnderneath(db, KEY), null);
+  assert.match(keyChangedUnderneath(db, OTHER) ?? "", /not the key/, "rotated by somebody else");
+  db.exec("DELETE FROM data_key");
+  assert.match(keyChangedUnderneath(db, KEY) ?? "", /unsealed while/);
+  assert.equal(keyChangedUnderneath(db, null), null, "a server without a key on a plain database");
+  db.close();
 });

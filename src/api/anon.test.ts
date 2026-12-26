@@ -369,7 +369,7 @@ test("the legal pages answer everybody, with the operator details filled in and 
 
   const datenschutz = await (await fetch(`${app.origin}/datenschutz`)).text();
   assert.match(datenschutz, EMAIL);
-  assert.doesNotMatch(datenschutz, /sealed-note|verschlüsselt, in der Datenbank/, "said only where a data key makes it true");
+  assert.doesNotMatch(datenschutz, /sealed-note|speichern wir verschlüsselt/, "said only where a data key makes it true");
   const withKey = await startApp({ WASGEHT_AUTH: "off", WASGEHT_DATA_KEY: Buffer.alloc(32, 7).toString("base64") });
   const sealed = await (await fetch(`${withKey.origin}/datenschutz`)).text();
   assert.match(sealed, /<p id="sealed-note">Namen, E-Mail-Adressen, Notizen/);

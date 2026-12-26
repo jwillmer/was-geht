@@ -47,6 +47,20 @@ export function checkDataKey(db: Db, key: Buffer | null): boolean {
   return true;
 }
 
+/**
+ * Why a server that is running with `key` must stop, or null. Somebody may have changed the key, or
+ * unsealed the database, with `data-key` while it ran: what it wrote after that nobody could read.
+ */
+export function keyChangedUnderneath(db: Db, key: Buffer | null): string | null {
+  try {
+    if (checkDataKey(db, key) || key === null) return null;
+    return "the database was unsealed while the server ran";
+  } catch (err) {
+    // A busy database says nothing about the key.
+    return (err as { errcode?: number }).errcode === undefined ? (err as Error).message : null;
+  }
+}
+
 /** `where` is true for the rows whose value belongs sealed. */
 type Column = { table: string; column: string; same: boolean; where: string };
 

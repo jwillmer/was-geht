@@ -788,6 +788,10 @@ protect** against somebody who is on the running server: the app has the key the
 3. Set `WASGEHT_DATA_KEY` in the server's settings and restart. The first start seals what is there
    and rebuilds the file so that no old text stays in it; the log says
    `[db] sealed … personal values`, with counts per table.
+4. Make a fresh backup (`docker compose exec was-geht node src/pipeline/cli.ts backup:run`), check that
+   the app works, and then delete the older copies in the backup directory by hand. They hold
+   everything unsealed, and once they are gone there is no way back to before the sealing except
+   `unseal` below.
 
 - **Do not keep the key beside the backups.** A backup of the whole project directory has `.env`
   and `data/` in it: then the thief has both.
@@ -806,7 +810,8 @@ protect** against somebody who is on the running server: the app has the key the
 
 `status` can run at any time. The other two change nothing without `--apply`, and **with `--apply`
 the server must be stopped**, because it would go on writing with the old key. They refuse when
-they see the database open in another process, but they cannot see into another container:
+they see the database open in another process, but they cannot see into another container. A server
+that was left running notices within seconds and stops, but what it wrote in between is lost:
 
 ```bash
 docker compose exec was-geht node src/db/data-key.ts status
@@ -822,6 +827,10 @@ docker compose run --rm was-geht node src/db/data-key.ts unseal --apply
   until they are gone.
 
 On a workstation: `pnpm db:data-key status`.
+
+**A page fails and the log says a personal value cannot be read?** One damaged value stops the whole
+answer it belongs to. `data-key unseal` without `--apply` goes through all of them and names the table
+and row. Correct or empty that value, or restore the last good backup.
 
 ## Deleting an account
 

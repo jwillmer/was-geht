@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { openDb } from "../db/index.ts";
+import { dataKey } from "../db/seal.ts";
+import { keyChangedUnderneath } from "../db/seal-state.ts";
 import { startScheduler } from "../push/schedule.ts";
 import { refreshSettingsFromEnv, startEventsRefresh } from "../pipeline/events-schedule.ts";
 import { backupSettingsFromEnv } from "../pipeline/backup.ts";
@@ -56,7 +58,7 @@ const STOP_WITHIN_MS = 5_000;
  * signal, or `STOP_WITHIN_MS`, ends it there and then: the journal undoes a half-written change.
  */
 let stopping = false;
-function stop(signal: NodeJS.Signals): void {
+function stop(signal: string): void {
   if (stopping) process.exit(1);
   stopping = true;
   console.log(`${signal}: stopping`);
@@ -78,6 +80,18 @@ function stop(signal: NodeJS.Signals): void {
 }
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
+
+/** `data-key --apply` cannot see a server in another container, so the server looks too. */
+const KEY_LOOK_MS = 5_000;
+const key = dataKey();
+const keyClock = setInterval(() => {
+  const why = keyChangedUnderneath(db, key);
+  if (why === null || stopping) return;
+  console.error(`[db] ${why}`);
+  process.exitCode = 1;
+  stop("data key");
+}, KEY_LOOK_MS);
+clocks.push(() => clearInterval(keyClock));
 
 server.listen(config.port, config.host, () => {
   console.log(`was-geht api on http://${config.host}:${config.port}`);
