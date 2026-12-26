@@ -30,7 +30,7 @@ const MIME: Record<string, string> = {
 };
 
 /** Text formats worth compressing. Deliberately not images, video or fonts. */
-const COMPRESSIBLE = /^(?:text\/|application\/(?:javascript|json|manifest\+json)|image\/svg\+xml)/;
+const COMPRESSIBLE = /^(?:text\/|application\/(?:javascript|json|manifest\+json|xml)|image\/svg\+xml)/;
 
 const gzipAsync = promisify(gzip);
 
@@ -103,7 +103,7 @@ export type StaticFiles = {
   /** One of our pages as text, for the routes that answer it themselves. Throws when it is missing. */
   page(name: string): Promise<string>;
   /** Answers with a page a route has written itself, as `serve` answers with a file. */
-  answer(req: IncomingMessage, res: ServerResponse, html: string, status?: number): Promise<void>;
+  answer(req: IncomingMessage, res: ServerResponse, body: string, opts?: { status?: number; type?: string }): Promise<void>;
 };
 
 export function createStaticFiles({ publicDir, origin }: {
@@ -202,8 +202,8 @@ export function createStaticFiles({ publicDir, origin }: {
     return true;
   }
 
-  const answer = (req: IncomingMessage, res: ServerResponse, html: string, status = 200): Promise<void> =>
-    send(req, res, Buffer.from(html), MIME[".html"]!, "no-cache", status);
+  const answer = (req: IncomingMessage, res: ServerResponse, body: string, { status = 200, type = MIME[".html"]! }: { status?: number; type?: string } = {}): Promise<void> =>
+    send(req, res, Buffer.from(body), type, "no-cache", status);
 
   return { serve, page, answer };
 }

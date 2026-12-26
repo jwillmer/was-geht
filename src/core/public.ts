@@ -596,6 +596,32 @@ export function publicPlace(db: Db, idOrSlug: string | number, ctx: PublicContex
   return hydratePlaces(db, [row.id], ctx)[0] ?? null;
 }
 
+/** A page of the app with an address of its own, for the site map and the home page's links. */
+export type Entry = { name: string; town: string | null; url: string };
+
+/** Every place with a page of its own, those that independent sources vouch for most first, then the nearest. */
+export function placeEntries(db: Db, ctx: PublicContext = {}): Entry[] {
+  const origin = trimOrigin(ctx);
+  const rows = db
+    .prepare(
+      `SELECT o.id, o.slug, o.name, o.municipality FROM outing o WHERE ${VISIBLE}
+        ORDER BY o.endorsement DESC, o.drive_minutes IS NULL, o.drive_minutes, o.id`,
+    )
+    .all() as Array<{ id: number; slug: string; name: string; municipality: string | null }>;
+  return rows.map((r) => ({ name: r.name, town: r.municipality, url: placeUrl(origin, r.id, r.slug) }));
+}
+
+/** Every coming Termin with a page of its own, soonest first, with the Berlin day it starts or goes on. */
+export function eventEntries(db: Db, ctx: PublicContext = {}): Array<Entry & { day: string }> {
+  const origin = trimOrigin(ctx);
+  return matchingEvents(db, {}, ctx).map((e) => ({
+    name: e.title,
+    town: e.municipality,
+    url: `${origin}/termine/${e.id}`,
+    day: e.next_occurrence,
+  }));
+}
+
 /** The ids among these that are public places, for an event's `outing_id`. */
 function visibleOutings(db: Db, ids: number[]): Set<number> {
   if (ids.length === 0) return new Set();

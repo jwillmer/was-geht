@@ -173,6 +173,26 @@ It differs from the API where a language model needs it to:
 It has no write tools and cannot reach household data; a test enforces that it imports only
 the public query module.
 
+## Pages, site map and `/llms.txt`
+
+With guest mode on (`WASGEHT_PUBLIC=on`) the same data can be read as ordinary web pages, without
+running the app:
+
+| Address | What it holds |
+|---------|---------------|
+| `/ort/<slug>` | One place: title, preview picture with credit, facts, what is not known, schema.org `TouristAttraction`. |
+| `/termine/<id>` | One event: the same with schema.org `Event`. |
+| `/termine/<id>.ics` | The event for a calendar, with a reminder at 18:00 the day before. |
+| `/sitemap.xml` | Every place and every coming event; `robots.txt` names it. |
+
+They are read through the same functions as the API. An address the API answers with 404 gets the
+app's own page with status 404 and `noindex`. The structured data holds recorded facts only:
+`isAccessibleForFree` appears only when the place is recorded as free, and `endDate` only when the
+announcement has a usable end. With guest mode off, a stranger gets the sign-in page instead.
+
+`/llms.txt` answers in every mode. It tells an AI assistant where the MCP server and the API are,
+and that unknown means unknown.
+
 ## How to cite
 
 In a map, app or page that shows the data:

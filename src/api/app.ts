@@ -141,6 +141,7 @@ import {
   readRawBody,
   requestUrl,
 } from "./http.ts";
+import { llmsTxt, robotsLine, sitemapXml, withHomeText } from "./discovery.ts";
 import { eventIcs } from "./ics.ts";
 import { entryPage, withPage } from "./pages.ts";
 import { LEGAL_CLEAN_URLS, LEGAL_PAGES } from "./legal.ts";
@@ -479,8 +480,11 @@ const PUBLIC_PATHS = new Set([
   "/datenschutz",
   "/daten",
   "/ki",
-  // What a search engine may read; it has no session either.
+  // What search engines and AI assistants ask for by these names. Without guests the site map
+  // answers 404 and the other two name nothing but what is open anyway.
   "/robots.txt",
+  "/sitemap.xml",
+  "/llms.txt",
 ]);
 const PUBLIC_PREFIXES = ["/auth/", "/fonts/"];
 
@@ -1087,6 +1091,31 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     return;
   }
 
+  // What search engines and assistants look for by name. The site map lists the app's pages, so it
+  // exists only where a stranger may open them.
+  if (req.method === "GET" || req.method === "HEAD") {
+    const listed = auth.publicMode === true;
+    if (path === "/llms.txt") {
+      await app.files.answer(req, res, llmsTxt(config.appOrigin, listed), { type: "text/plain; charset=utf-8" });
+      return;
+    }
+    if (path === "/sitemap.xml") {
+      if (listed) await app.files.answer(req, res, sitemapXml(app.publicDb, config.appOrigin), { type: "application/xml; charset=utf-8" });
+      else json(res, 404, { error: "not found" });
+      return;
+    }
+    if (path === "/robots.txt" && listed) {
+      const robots = `${(await app.files.page("robots.txt")).trimEnd()}\n\n${robotsLine(config.appOrigin)}\n`;
+      await app.files.answer(req, res, robots, { type: "text/plain; charset=utf-8" });
+      return;
+    }
+    if (path === "/" && listed && !signedOut) {
+      const shell = await app.files.page("index.html");
+      await app.files.answer(req, res, withHomeText(shell, app.publicDb, config.appOrigin));
+      return;
+    }
+  }
+
   // A place or a Termin by its address, with what a link preview, a search engine or an assistant
   // reads before any script runs. Only where strangers may use the app; the app itself starts
   // from the same page either way.
@@ -1094,7 +1123,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     const page = entryPage(app.publicDb, path, { origin: config.appOrigin });
     if (page !== null) {
       const shell = await app.files.page("index.html");
-      await app.files.answer(req, res, withPage(shell, page), page.found ? 200 : 404);
+      await app.files.answer(req, res, withPage(shell, page), { status: page.found ? 200 : 404 });
       return;
     }
   }
