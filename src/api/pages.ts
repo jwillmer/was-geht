@@ -2,6 +2,7 @@ import type { Db } from "../db/index.ts";
 import { type PublicContext, publicEvent, publicPlace, publicTags, whenOf } from "../core/public.ts";
 import { LICENCE, type PublicEvent, type PublicPhoto, type PublicPlace } from "../core/public-types.ts";
 import { instantOf, localNow } from "../core/time.ts";
+import { mentionsTown } from "../core/town.ts";
 import { escapeHtml as esc, scriptJson } from "../lib/html.ts";
 import { decodePath } from "./http.ts";
 import { addressOf } from "./ics.ts";
@@ -160,7 +161,12 @@ function factList(facts: Fact[]): string {
   ].join("\n");
 }
 
-const creditOf = (p: PublicPhoto): string => p.attribution ?? [p.author, p.licence].filter((s) => s !== null).join(", ");
+/** Who made it and under which licence; not every source writes the licence into its attribution. */
+function creditOf({ attribution, author, licence }: PublicPhoto): string {
+  const who = attribution ?? author ?? "";
+  const named = licence === null || who.toLowerCase().includes(licence.toLowerCase());
+  return named ? who : [who, licence].filter((s) => s !== "").join(", ");
+}
 
 /** The first picture we store ourselves: a preview must not load from somebody else's server. */
 const ownPhoto = (photos: PublicPhoto[], origin: string): PublicPhoto | null =>
@@ -202,7 +208,8 @@ function figure(photo: PublicPhoto | null, alt: string, caption: string): string
     + `<figcaption>${esc(caption)} ${source === null ? esc(creditOf(photo)) : link(source, creditOf(photo))}</figcaption></figure>`;
 }
 
-const article = (parts: string[]): string => `<article class="pad">\n${parts.filter((p) => p !== "").join("\n")}\n</article>`;
+/** `data-server` tells the block from what the app draws. */
+const article = (parts: string[]): string => `<article class="pad" data-server>\n${parts.filter((p) => p !== "").join("\n")}\n</article>`;
 
 const LICENCE_LINE = `${esc(LICENCE.attribution)}. Die Daten sind offen (<a href="${esc(LICENCE.url)}">${esc(LICENCE.id)}</a>), `
   + `mehr unter <a href="/daten">Offene Daten</a>.`;
@@ -212,8 +219,8 @@ const FOOT = `<p>${LICENCE_LINE} <a href="/">Weitere Ausflüge mit Kindern</a></
 const trimmed = (ctx: PublicContext): string => (ctx.origin ?? "").replace(/\/+$/, "");
 
 /** `text, town`, unless the text names the town already. */
-const inTown = (text: string, town: string | null): string =>
-  town === null || text.toLocaleLowerCase("de").includes(town.toLocaleLowerCase("de")) ? text : `${text}, ${town}`;
+export const inTown = (text: string, town: string | null): string =>
+  town === null || mentionsTown(text, town) ? text : `${text}, ${town}`;
 
 // ---------------------------------------------------------------- the two pages
 

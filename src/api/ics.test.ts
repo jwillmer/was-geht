@@ -51,6 +51,17 @@ test("the entry says what, when and where, and to check before leaving", () => {
   assert.equal(ics.at(-1), "", "every line ends in CRLF");
 });
 
+test("the town is left out of the address only where the venue names it as a word", () => {
+  for (const [venue_text, municipality, address] of [
+    ["Schulmensa", "Ulm", "Schulmensa\\, Ulm"],
+    ["Beurener Straße 3", "Beuren", "Beurener Straße 3\\, Beuren"],
+    ["Kelter, 72555 Metzingen", "Metzingen", "Kelter\\, 72555 Metzingen"],
+    [null, "Metzingen", "Metzingen"],
+  ] as const) {
+    assert.equal(value(lines(event({ venue_text, municipality })), "LOCATION:"), address);
+  }
+});
+
 test("the end is the announced one or none", () => {
   for (const [starts_local, ends_local, end, lastDay] of [
     ["2027-01-10T15:00", null, null, null],

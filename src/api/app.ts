@@ -1,6 +1,7 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { normalize } from "node:path";
+import { existsSync } from "node:fs";
+import { join, normalize } from "node:path";
 import { ANON_USER_ID, type Db, HOUSEHOLD_USER_ID } from "../db/index.ts";
 import {
   addToCollection,
@@ -1095,12 +1096,14 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   // exists only where a stranger may open them.
   if (req.method === "GET" || req.method === "HEAD") {
     const listed = auth.publicMode === true;
+    // The page about assistants, named only where it is there to be read.
+    const ki = existsSync(join(config.publicDir, "ki.html"));
     if (path === "/llms.txt") {
       await app.files.answer(req, res, llmsTxt(config.appOrigin, listed), { type: "text/plain; charset=utf-8" });
       return;
     }
     if (path === "/sitemap.xml") {
-      if (listed) await app.files.answer(req, res, sitemapXml(app.publicDb, config.appOrigin), { type: "application/xml; charset=utf-8" });
+      if (listed) await app.files.answer(req, res, sitemapXml(app.publicDb, config.appOrigin, ki), { type: "application/xml; charset=utf-8" });
       else json(res, 404, { error: "not found" });
       return;
     }
@@ -1111,7 +1114,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     }
     if (path === "/" && listed && !signedOut) {
       const shell = await app.files.page("index.html");
-      await app.files.answer(req, res, withHomeText(shell, app.publicDb, config.appOrigin));
+      await app.files.answer(req, res, withHomeText(shell, app.publicDb, config.appOrigin, ki));
       return;
     }
   }

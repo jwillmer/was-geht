@@ -1,6 +1,7 @@
 import { whenOf } from "../core/public.ts";
 import type { PublicEvent } from "../core/public-types.ts";
 import { instantOf, localTime, nextDay, previousDay } from "../core/time.ts";
+import { mentionsTown } from "../core/town.ts";
 
 /**
  * One Termin as a calendar file (RFC 5545), for "in den Kalender" on a phone.
@@ -43,8 +44,7 @@ const date = (day: string): string => day.replaceAll("-", "");
 export function addressOf(e: PublicEvent): string | null {
   const venue = e.venue_text?.replace(/\s+/g, " ").trim() ?? "";
   const town = e.municipality.trim();
-  const named = venue.toLocaleLowerCase("de").includes(town.toLocaleLowerCase("de"));
-  return [venue, named ? "" : town].filter((s) => s !== "").join(", ") || null;
+  return [venue, mentionsTown(venue, town) ? "" : town].filter((s) => s !== "").join(", ") || null;
 }
 
 export function eventIcs(e: PublicEvent, now: Date): string {

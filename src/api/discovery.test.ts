@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { robotsAllows } from "../pipeline/stages/harvest-events.ts";
 import { GOOGLE, openTestDb, PUBLIC, startApp } from "./test-server.ts";
 
 /** What a search engine or an assistant finds by itself: site map, robots.txt, /llms.txt, the home page without scripts. */
 
+const KI = fileURLToPath(new URL("../../public/ki.html", import.meta.url));
 const ORIGIN = "https://wohin.example.de";
 const dayIn = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -36,8 +39,8 @@ test("the site map lists every page there is, and every address in it answers", 
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-type")!, /^application\/xml/);
   const urls = [...(await res.text()).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]!);
-  assert.deepEqual(urls, ["/", "/ki", "/daten", "/ort/wasserfall", "/ort/9003", "/termine/71"].map((p) => ORIGIN + p));
-  for (const url of urls.filter((u) => /\/(ort|termine)\//.test(u))) {
+  assert.deepEqual(urls, ["/", "/daten", ...(existsSync(KI) ? ["/ki"] : []), "/ort/wasserfall", "/ort/9003", "/termine/71"].map((p) => ORIGIN + p));
+  for (const url of urls) {
     assert.equal((await fetch(url.replace(ORIGIN, app.origin))).status, 200, url);
   }
   const robots = await (await fetch(`${app.origin}/robots.txt`)).text();

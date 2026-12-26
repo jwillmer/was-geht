@@ -3,7 +3,7 @@ import { eventEntries, type Entry, placeEntries } from "../core/public.ts";
 import { LICENCE } from "../core/public-types.ts";
 import { MCP_PATH } from "../mcp/public.ts";
 import { escapeHtml as esc } from "../lib/html.ts";
-import { longDay } from "./pages.ts";
+import { inTown, longDay } from "./pages.ts";
 
 /**
  * How a program finds its way in: the site map for search engines, `/llms.txt` for AI assistants,
@@ -13,14 +13,14 @@ import { longDay } from "./pages.ts";
 const bare = (origin: string): string => origin.replace(/\/+$/, "");
 
 /** The pages with something to read that are neither a place nor a Termin. */
-const PAGES = ["/", "/ki", "/daten"];
+const PAGES = ["/", "/daten"];
 
 /**
  * No `lastmod`: a place's row is touched by every run of the pipeline, and a date that always says
  * "today" is one a search engine learns to ignore.
  */
-export function sitemapXml(db: Db, origin: string): string {
-  const urls = [...PAGES.map((p) => bare(origin) + p), ...placeEntries(db, { origin }).map((e) => e.url), ...eventEntries(db, { origin }).map((e) => e.url)];
+export function sitemapXml(db: Db, origin: string, ki: boolean): string {
+  const urls = [...[...PAGES, ...(ki ? ["/ki"] : [])].map((p) => bare(origin) + p), ...placeEntries(db, { origin }).map((e) => e.url), ...eventEntries(db, { origin }).map((e) => e.url)];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -68,7 +68,7 @@ const items = <E extends Entry>(entries: E[], text: (e: E) => string): string =>
   `<ul>${entries.map((e) => `<li><a href="${esc(e.url)}">${esc(text(e))}</a></li>`).join("")}</ul>`;
 
 /** The app's page, with something to read and a few ways on where it said only that it needs JavaScript. */
-export function withHomeText(shell: string, db: Db, origin: string): string {
+export function withHomeText(shell: string, db: Db, origin: string, ki: boolean): string {
   const places = placeEntries(db, { origin }).slice(0, HOME_PLACES);
   const events = eventEntries(db, { origin }).slice(0, HOME_EVENTS);
   const text = `<noscript>
@@ -76,9 +76,9 @@ export function withHomeText(shell: string, db: Db, origin: string): string {
 <h1>Wohin heute?</h1>
 <p>Ausflüge mit Kindern rund um Reutlingen, höchstens etwa eine Stunde Fahrt von Eningen unter Achalm: Spielplätze, Ruinen, Höhlen, Schluchten und Veranstaltungen für Familien. Kostenlos und ohne Anmeldung.</p>
 <p>Die App selbst braucht JavaScript. Diese Seiten lassen sich auch so lesen:</p>
-${places.length > 0 ? `<h2>Orte</h2>\n${items(places, (e) => (e.town === null || e.name.includes(e.town) ? e.name : `${e.name}, ${e.town}`))}` : ""}
+${places.length > 0 ? `<h2>Orte</h2>\n${items(places, (e) => inTown(e.name, e.town))}` : ""}
 ${events.length > 0 ? `<h2>Nächste Termine</h2>\n${items(events, (e) => `${longDay(e.day)}: ${e.name}, ${e.town}`)}` : ""}
-<p><a href="/ki">KI-Assistenten</a> · <a href="/daten">Offene Daten</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></p>
+<p>${ki ? '<a href="/ki">KI-Assistenten</a> · ' : ""}<a href="/daten">Offene Daten</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></p>
 </div>
 </noscript>`;
   return shell.replace(/<noscript>[^]*?<\/noscript>/, () => text);
