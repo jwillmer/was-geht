@@ -5,20 +5,39 @@
  */
 
 import * as api from "./api.js";
-import { budgetCap, budgetLabel, withinBudget } from "./format.js";
+import { budgetCap, dayDiff, withinBudget } from "./format.js";
 import { onPlaceChanged, setup, stackFilter } from "./state.js";
 
 /**
- * How far ahead the deck looks for events, and how many it will hold in front.
- *
- * Both are deliberately small. Inside forty minutes there are 32 judged-suitable events but
- * only 13 in the next month, and a deck that opens with twenty cards of things happening in
- * November has stopped answering "was geht heute". Six is a glance.
+ * How many events the deck will hold in front. A deck that opens with twenty cards of things
+ * with a date has stopped answering "was geht heute". Six is a glance.
  */
-const EVENT_HORIZON_DAYS = 14;
 const EVENT_SLOTS = 6;
 
+/**
+ * A week holds today, tomorrow and the weekend, whatever day it is; `isSoon` picks from it. The
+ * list comes in order of start, so a short one would end before the weekend. 200 is the most a
+ * guest is given.
+ */
+const EVENT_ASK = { withinDays: 7, limit: 200 };
+
 export const isEvent = (card) => card?.kind === "event";
+
+/**
+ * Whether a Termin answers "Wohin heute?": it is on today, tomorrow, or at this week's weekend,
+ * also when it begins before that (Friday to Sunday, asked on a Wednesday).
+ * Everything later is in the calendar, which is where somebody planning ahead looks.
+ */
+export function isSoon(ev, now = new Date()) {
+  const first = dayDiff(ev.next_occurrence, now);
+  if (first === null || first < 0) return false;
+  const last = Math.max(first, dayDiff(ev.end_day, now) ?? first);
+  const sunday = (7 - now.getDay()) % 7;
+  return first <= 1 || (first <= sunday && last >= sunday - 1);
+}
+
+/** A Termin that is off, moved or gone from its calendar is news for a bell, never a tip. */
+const isOn = (ev) => !ev.cancelled && !ev.postponed && !ev.withdrawn;
 const refOf = (card) => (isEvent(card) ? `e${card.id}` : `o${card.id}`);
 
 export const deck = {
@@ -32,6 +51,8 @@ export const deck = {
   /** The same settings, but the cards may be out of date: ask again before the next look. */
   stale: false,
   total: 0,
+  /** How many of the decided ones no longer match ("weg"), and so left `total`. */
+  removed: 0,
   /** The server has matches that are not in hand yet. */
   more: false,
   /** The events could not be asked for: said on the deck, or it would read as "keine". */
@@ -52,14 +73,15 @@ export async function fetchStack() {
   let eventsFailed = false;
   // In parallel, and the events may fail alone: a stack with nothing in front of it is a worse
   // answer than one with, but it is still an answer.
-  const [{ items, total }, events] = await Promise.all([
+  const [{ items, total }, ahead] = await Promise.all([
     api.listOutings(filter),
-    api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, withinDays: EVENT_HORIZON_DAYS, limit: EVENT_SLOTS })
+    api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, ...EVENT_ASK })
       .catch(() => { eventsFailed = true; return []; }),
   ]);
 
   const cap = budgetCap(setup.budget);
   const list = arrange(items);
+  const events = ahead.filter((ev) => isSoon(ev) && isOn(ev));
 
   // SPLICED IN FRONT, not merged into the sort above. An event is ranked on how soon it is
   // and an outing on how good it is; interleaving them would need one comparison that answers
@@ -75,7 +97,7 @@ export async function fetchStack() {
   // oversight. An event card carries no payoff tags and no shade fact — 25 of the 32 upcoming
   // Termine have no outing behind them to borrow either from. A rule that cannot tell a
   // Wasser-Termin from a Wald-Termin must decline to judge both rather than delete both.
-  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap));
+  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap)).slice(0, EVENT_SLOTS);
 
   // What the counter is allowed to claim. Without a cap the server's total is the whole
   // matching set. With one, only the page we hold has been priced, so the number is a floor
@@ -86,13 +108,10 @@ export async function fetchStack() {
     count: (capped ? list.length : total) + front.length,
     more: total > items.length,
     eventsFailed,
-    note: capped
-      ? `Budget „${budgetLabel(setup.budget)}“ gilt für die ${items.length} geladenen Orte`
-      + (total > items.length ? ` von ${total} im Umkreis` : "")
-      + (events.length > front.length
-        ? ` — und blendet ${events.length - front.length} Termin${events.length - front.length === 1 ? "" : "e"} ohne Preisangabe aus`
-        : "")
-      : null,
+    note: [
+      capped && total > items.length ? `Auf den Preis geprüft sind erst ${items.length} von ${total} Orten.` : null,
+      capped && events.some((ev) => !withinBudget(ev, cap)) ? "Termine ohne Preisangabe fehlen hier." : null,
+    ].filter(Boolean).join(" ") || null,
   };
 }
 
@@ -129,12 +148,14 @@ export async function ensureDeck() {
   }
   if (!same) {
     deck.seen = 0;
+    deck.removed = 0;
     deck.decided.clear();
   }
   deck.key = key;
   deck.stale = false;
   deck.list = page.list.filter((card) => !deck.decided.has(refOf(card)));
-  deck.total = page.count;
+  // A place laid aside is not in the server's count any more; a Termin laid aside still is.
+  deck.total = page.count - page.list.filter((card) => deck.decided.get(refOf(card)) === "weg").length;
   deck.more = page.more;
   deck.eventsFailed = page.eventsFailed;
 }
@@ -155,7 +176,20 @@ export function decide(card, how) {
   deck.decided.set(refOf(card), how);
   deck.seen += 1;
   // Laid aside, it no longer matches; taken, it still does.
-  if (how === "weg") deck.total = Math.max(0, deck.total - 1);
+  if (how === "weg") {
+    deck.total = Math.max(0, deck.total - 1);
+    deck.removed += 1;
+  }
+}
+
+/**
+ * "Vorschlag 3 von 180", over the whole stack and not only the page in hand. With a budget the
+ * end is not known until every page has been priced, so then it is only "Vorschlag 3".
+ */
+export function position() {
+  const at = `Vorschlag ${deck.seen + 1}`;
+  if (!deck.more) return `${at} von ${deck.seen + deck.list.length}`;
+  return budgetCap(setup.budget) === null ? `${at} von ${deck.total + deck.removed}` : at;
 }
 
 let loading = null;
@@ -195,6 +229,7 @@ async function nextCards() {
 onPlaceChanged((id, { kind }) => {
   if (id === null) {
     for (const [ref, how] of deck.decided) if (how === "weg") deck.decided.delete(ref);
+    deck.removed = 0;
     deck.stale = true;
     return;
   }

@@ -4,9 +4,9 @@
  * A guest (guest.js) browses without signing in and keeps their Merkliste in this browser.
  * Three things here say so, quietly:
  *
- *   - one line in Einstellungen, with the way to sign in;
- *   - "Dafür brauchst du ein Konto" where a screen would only offer controls the server
- *     refuses a guest (Geräte, Haushalt, push on the lock screen);
+ *   - one panel in Einstellungen: where the entries are kept, what an account adds, and the
+ *     way to sign in;
+ *   - the first "Gespeichert." names the device it stays on;
  *   - a toast with the sign-in action for any `401 {reason:"guest"}` that still reaches the
  *     screen. Never an error page: a guest asking for an account-only thing is not a fault.
  *
@@ -22,7 +22,7 @@
 
 import { guestSession } from "./api.js";
 import { clear as clearGuest, exportForImport, IMPORT_CAP, isEmpty } from "./guest.js";
-import { h, openSheet, section, toast } from "./ui.js";
+import { h, openSheet, toast } from "./ui.js";
 
 /** The door. An ordinary link: the server redirects to Google from here. */
 export const SIGN_IN_URL = "/auth/google/start";
@@ -106,11 +106,11 @@ export function importedLine(result) {
 export function refusalLine(status, body) {
   const reason = typeof body?.reason === "string" ? body.reason : null;
   if (status === 413 || reason === "too_large") {
-    return "Das ist zu viel auf einmal für den Server. Die Einträge bleiben in diesem Browser.";
+    return "Das ist zu viel auf einmal. Die Einträge bleiben in diesem Browser.";
   }
-  if (reason === "version") return "Diese App-Version passt nicht zum Server. Lade die Seite neu und versuch es nochmal.";
+  if (reason === "version") return "Die App ist hier nicht mehr aktuell. Lade die Seite neu und versuch es nochmal.";
   if (status === 401) return "Die Anmeldung ist abgelaufen. Melde dich wieder an, dann kommt die Frage nochmal.";
-  return `Der Server hat die Einträge abgelehnt (${status}). Sie bleiben in diesem Browser.`;
+  return `Das hat nicht geklappt (${status}). Die Einträge bleiben in diesem Browser.`;
 }
 
 // ── the import ────────────────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ export async function runImport(payload, { post = postImport, clear = clearGuest
   try {
     answer = await post(payload);
   } catch {
-    return { kind: "later", line: "Keine Verbindung — beim nächsten Öffnen fragt die App nochmal." };
+    return { kind: "later", line: "Keine Verbindung. Beim nächsten Öffnen fragt die App nochmal." };
   }
   const { status, body } = answer;
   if (status === 200) {
@@ -148,7 +148,7 @@ export async function runImport(payload, { post = postImport, clear = clearGuest
     return { kind: "done", result: body };
   }
   if (status >= 400 && status < 500) return { kind: "refused", status, line: refusalLine(status, body) };
-  return { kind: "later", line: "Der Server hat gerade ein Problem — beim nächsten Öffnen fragt die App nochmal." };
+  return { kind: "later", line: "Das hat gerade nicht geklappt. Beim nächsten Öffnen fragt die App nochmal." };
 }
 
 /**
@@ -187,19 +187,33 @@ export function accountToast(message = ACCOUNT_NEEDED) {
 /** The sign-in control, as the login page draws it: a link, so it works without a fetch. */
 export const signInButton = (cls = "a.btn") => h(cls, { href: SIGN_IN_URL }, "Mit Google anmelden");
 
-/** The one line Einstellungen shows a guest, above everything else. */
+/**
+ * What Einstellungen tells a guest, once and above everything else: where their entries are, how
+ * they get lost, and what an account adds. One way to sign in instead of one per section.
+ */
 export function guestLine() {
   return h("div.panel.guestline",
-    h("p.note", { style: "margin:0" }, "Du nutzt was-geht ohne Konto. Deine Merkliste bleibt in diesem Browser."),
+    h("p.note", { style: "margin:0" },
+      "Du nutzt die App ohne Konto. Was du speicherst, bleibt in diesem Browser auf diesem Gerät. "
+      + "Löschst du die Browserdaten, ist es weg."),
+    h("p.note", { style: "margin:0" }, "Mit Konto könnt ihr:"),
+    h("ul.note.guestadds",
+      h("li", "Listen und Besuche auf mehreren Telefonen teilen,"),
+      h("li", "euch an vorgemerkte Termine erinnern lassen,"),
+      h("li", "ein Tablet für die ganze Familie einrichten.")),
     signInButton());
 }
 
-/** What stands in for a section whose controls only an account may use. */
-export function accountNeeded(title, why) {
-  return section(title, null,
-    h("div.panel.dashed.guestneed",
-      h("p.note", { style: "margin:0" }, h("b", ACCOUNT_NEEDED), why ? ` ${why}` : null),
-      signInButton()));
+const SAID_KEY = "wg.guest.said-local.v1";
+
+/** "Gespeichert." after an entry; a guest's first one also says where it is kept. */
+export function savedText() {
+  if (!guestSession()) return "Gespeichert.";
+  try {
+    if (localStorage.getItem(SAID_KEY)) return "Gespeichert.";
+    localStorage.setItem(SAID_KEY, "1");
+  } catch { /* no storage: nothing to remember, and nothing kept either */ }
+  return "Gespeichert. Das bleibt auf diesem Gerät.";
 }
 
 /**

@@ -41,14 +41,23 @@ export class ApiError extends Error {
   }
 }
 
+/** The server had a fault of its own, or gave no reason: a status number helps nobody here. */
+export const FAILED = "Das hat gerade nicht geklappt. Versucht es in ein paar Minuten noch einmal.";
+
+/** The server's own sentence for a refusal; its faults (5xx) are written for a developer. */
+const errorText = (status, payload) => (status < 500 && payload?.error) || FAILED;
+
 /**
  * The toast line for a write that did not work.
  *
  * A refusal is said as it is, without "Ging nicht:" in front: on a wall tablet it is the
- * expected answer to a control that slipped through, not a fault.
+ * expected answer to a control that slipped through, not a fault. `FAILED` is a whole sentence
+ * already.
  */
-export const failText = (err, prefix = "Ging nicht") =>
-  (err?.refused ? DEVICE_REFUSED : `${prefix}: ${err?.message || err}`);
+export const failText = (err, prefix = "Ging nicht") => {
+  if (err?.refused) return DEVICE_REFUSED;
+  return err?.message === FAILED ? FAILED : `${prefix}: ${err?.message || err}`;
+};
 
 /** Whether this session is a paired device; state.js hands in `isDevice` (it imports this file). */
 let deviceSession = () => false;
@@ -70,7 +79,7 @@ export const guestSession = () => publicAnonymous && !deviceSession();
 /** The guest store's `{status, body}` read the way `request()` reads a response. */
 function guestAnswer({ status, body }) {
   if (status < 200 || status > 299) {
-    throw new ApiError(body?.error || `Server antwortete ${status}.`, {
+    throw new ApiError(errorText(status, body), {
       status,
       unsupported: status === 404 || status === 405,
       reason: typeof body?.reason === "string" ? body.reason : null,
@@ -186,8 +195,8 @@ async function request(method, path, body, { timeout = method === "GET" ? READ_T
     });
     text = await readText(res, wait);
   } catch {
-    if (controller.signal.aborted) throw new ApiError("Der Server hat zu lange nicht geantwortet.", { timeout: true });
-    throw new ApiError("Keine Verbindung zum Server.", { offline: true });
+    if (controller.signal.aborted) throw new ApiError("Das dauert gerade zu lange. Versucht es noch einmal.", { timeout: true });
+    throw new ApiError("Keine Verbindung.", { offline: true });
   } finally {
     clearTimeout(timer);
   }
@@ -202,7 +211,7 @@ async function request(method, path, body, { timeout = method === "GET" ? READ_T
   if (!res.ok) {
     // A 404 on a documented-but-unbuilt endpoint is a capability gap, not a failure of
     // this request: callers degrade rather than show an error.
-    throw new ApiError(payload?.error || `Server antwortete ${res.status}.`, {
+    throw new ApiError(errorText(res.status, payload), {
       status: res.status,
       unsupported: res.status === 404 || res.status === 405,
       reason: typeof payload?.reason === "string" ? payload.reason : null,
@@ -746,12 +755,12 @@ export async function uploadPhoto(outingId, blob, { licence, author, own, people
     ? await sendWithProgress(path, blob, type, onProgress, signal)
     : await fetch(path, { method: "POST", headers: { "content-type": type }, body: blob, signal })
       .then(async (res) => ({ status: res.status, text: await res.text() }), () => {
-        throw signal?.aborted ? aborted() : new ApiError("Keine Verbindung zum Server.", { offline: true });
+        throw signal?.aborted ? aborted() : new ApiError("Keine Verbindung.", { offline: true });
       });
   let payload = null;
   try { payload = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
   if (status < 200 || status > 299) {
-    throw new ApiError(payload?.error || `Server antwortete ${status}.`, {
+    throw new ApiError(errorText(status, payload), {
       status,
       unsupported: status === 404 && !payload?.reason,
       reason: typeof payload?.reason === "string" ? payload.reason : null,
@@ -770,7 +779,7 @@ function sendWithProgress(path, blob, type, onProgress, signal) {
     xhr.setRequestHeader("content-type", type);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
-    xhr.onerror = () => reject(new ApiError("Keine Verbindung zum Server.", { offline: true }));
+    xhr.onerror = () => reject(new ApiError("Keine Verbindung.", { offline: true }));
     xhr.ontimeout = xhr.onerror;
     xhr.onabort = () => reject(aborted());
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });

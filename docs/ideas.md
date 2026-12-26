@@ -95,10 +95,10 @@ Once the family is taking photographs, the interesting ones are dated. "The stre
 when it was dry" and "the same stream in March" are different answers to whether to go this
 weekend, and the app currently has one picture per place forever.
 
-## Reserved in the interface already
+## Settings that were promised and never built
 
-The settings sheet shows four dashed rows under "Später hier". They are visible promises, so
-they belong here:
+The settings sheet showed four dashed rows under "Später hier" until 2026-12-26. A row that does
+nothing is a promise, so they are gone from the app; the ideas stay here:
 
 - **Zuhause & Fahrzeiten** — change the start address and the ring boundaries (10/20/40/60 min).
   Currently `HOME` is a constant in `app.js` and the rings are fixed.

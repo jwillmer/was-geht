@@ -3,7 +3,7 @@
  *
  * Two of the tab's three modes live here: the map and the sorted list. They are one screen
  * with one search field, because finding something on purpose and finding it on a map are
- * one act and there is no third search screen to learn. The third mode, "Weiße Flecken",
+ * one act and there is no third search screen to learn. The third mode, "Besucht",
  * is the same corpus counted rather than placed, and lives in flecken.js.
  *
  * Filtering runs over the cached corpus rather than the API, which makes the search instant
@@ -13,8 +13,8 @@
 import { creditLine, miniCard, outingRow } from "./cards.js";
 import { ago, HOME, isSnoozed, payoffLabel, pictures } from "./format.js";
 import { listOutings } from "./api.js";
-import { corpus } from "./state.js";
-import { clear, debounce, fill, h, keepFocus, loadingBlock, s, stateBlock } from "./ui.js";
+import { corpus, isDevice } from "./state.js";
+import { clear, debounce, failBlock, fill, h, keepFocus, loadingBlock, s, stateBlock } from "./ui.js";
 
 /**
  * Every map asset comes from this server: the libraries from `node_modules` (`src/api/vendor.ts`),
@@ -41,10 +41,10 @@ const PAGE = 120;
 
 const SORTS = [
   ["nah", "Nächste"],
-  ["belegt", "Bestbelegt"],
+  ["belegt", "Gut beschrieben zuerst"],
   ["unsere", "Unsere Bewertung"],
   ["nie", "Nie da gewesen"],
-  ["unbekannt", "Am unbekanntesten"],
+  ["unbekannt", "Kaum beschrieben zuerst"],
 ];
 
 const SORTERS = {
@@ -54,6 +54,39 @@ const SORTERS = {
   nie: (a, b) => (a.visits || 0) - (b.visits || 0) || (a.drive_minutes ?? 999) - (b.drive_minutes ?? 999),
   unbekannt: (a, b) => (a.endorsement || 0) - (b.endorsement || 0),
 };
+
+/** Set to "off" once somebody does not want the hint below; /ki.html sets the same key. */
+const AI_HINT_KEY = "wg.ai.hint.v1";
+
+const aiHintOff = () => {
+  try { return localStorage.getItem(AI_HINT_KEY) === "off"; } catch { return false; }
+};
+
+/**
+ * Whether a search that found nothing is worth the one line about an assistant: only when it was
+ * a sentence, three words or more. That is the question an assistant can take and this search
+ * cannot. Never on a paired tablet, which is nobody's own.
+ */
+export const offersAssistant = (query) =>
+  !isDevice() && !aiHintOff() && (query.match(/[\p{L}\p{N}]+/gu) ?? []).length >= 3;
+
+function assistantHint() {
+  const line = h("p.note", { style: "margin:0 var(--pad)" },
+    "Lieber in ganzen Sätzen fragen? Das geht mit einem KI-Assistenten wie ChatGPT oder Claude. ",
+    h("a", { href: "/ki.html" }, "So geht es"),
+    h("button.linkbtn", {
+      style: "display:block",
+      type: "button",
+      onclick: () => {
+        try { localStorage.setItem(AI_HINT_KEY, "off"); } catch { /* gone for now, then */ }
+        line.remove();
+      },
+    }, "Nicht mehr zeigen"));
+  return line;
+}
+
+/** Single words that find something, for a search that found nothing. */
+const SUGGESTIONS = ["Wasser", "Tiere", "Spielplatz"];
 
 /** Survives navigation away and back, so a search is not lost on a detour to a detail. */
 const ui = { query: "", sort: "nah", selected: null, shown: PAGE };
@@ -175,18 +208,12 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
 
   let items;
   let stale = null;
-  let truncated = false;
   try {
     const loaded = await corpus();
     items = loaded.items;
-    truncated = loaded.truncated;
     stale = loaded.stale ? ago(loaded.at) : null;
   } catch (err) {
-    clear(root).append(stateBlock(
-      err.offline ? "Kein Netz, und nichts im Zwischenspeicher." : "Der Server antwortet nicht.",
-      err.offline
-        ? "Die Karte braucht den Datensatz einmal. Sobald ihr wieder Empfang habt, liegt er hier."
-        : err.message,
+    clear(root).append(failBlock(err, "Ohne Internet können wir die Orte gerade nicht laden.",
       h("button.btn", { type: "button", onclick: () => renderKarte(root, { navigate, mode, query }) }, "Nochmal")));
     return;
   }
@@ -197,7 +224,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
   const search = h("input", {
     type: "search",
     value: ui.query,
-    placeholder: "Ort, Gemeinde, Payoff …",
+    placeholder: "Ort oder Wunsch, z. B. Spielplatz",
     "aria-label": "Orte suchen",
     oninput: debounce((e) => {
       ui.query = e.target.value;
@@ -208,9 +235,17 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
   });
 
   fill(root,
-    stale ? h("div.offline-bar", `Zwischengespeicherte Daten von ${stale} — ohne Verbindung`) : null,
+    stale ? h("div.offline-bar", `Ohne Internet: Stand von ${stale}`) : null,
     h("div.searchbar", h("div.box", searchIcon(), search)),
     body);
+
+  function searchFor(word) {
+    ui.query = word;
+    ui.shown = PAGE;
+    search.value = word;
+    paint();
+    askServer(word);
+  }
 
   function paint() {
     // Every repaint builds a new pane, so the previous map has to go with it — otherwise a
@@ -238,8 +273,8 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
 
     if (!list.length && q && ranked.failed && ranked.query === ui.query.trim()) {
       clear(body).append(stateBlock(
-        "Die Suche ging nicht zu Ende.",
-        `Kein Ortsname passt zu „${ui.query}“, und der Server, der auch nach dem Inhalt sucht, antwortet nicht.`,
+        "Die Suche hat gerade nicht geklappt.",
+        `Bei den Namen haben wir zu „${ui.query}“ nichts gefunden. Versucht es noch einmal, dann suchen wir gründlicher.`,
         h("button.btn", {
           type: "button",
           onclick: () => { ranked = { ...ranked, query: null, failed: false }; paint(); askServer(ui.query); },
@@ -247,16 +282,15 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
       return;
     }
     if (!list.length) {
-      clear(body).append(q
-        ? stateBlock(
-          ranked.query === ui.query.trim() ? "Nichts gefunden." : "Wird gesucht …",
-          ranked.query === ui.query.trim()
-            ? `Kein Ort passt zu „${ui.query}“. Der Umkreis umfasst ${truncated ? "mindestens " : ""}${items.length} Orte.`
-            : `„${ui.query}“ wird gerade auch inhaltlich gesucht.`,
-          h("button.btn", { type: "button", onclick: () => { ui.query = ""; search.value = ""; paint(); } }, "Suche leeren"))
-        : stateBlock(
-          "Noch keine Orte im Umkreis.",
-          "Der Datensatz ist leer — die Sammelläufe haben noch nichts eingetragen."));
+      const asked = q && ranked.query === ui.query.trim();
+      fill(body, !q
+        ? stateBlock("Hier gibt es noch keine Orte.")
+        : asked
+          ? stateBlock("Dazu haben wir nichts gefunden.",
+            "Versucht es mit einem Wort, zum Beispiel:",
+            ...SUGGESTIONS.map((word) => h("button.chip", { type: "button", onclick: () => searchFor(word) }, word)))
+          : stateBlock("Wird gesucht …"),
+      asked && offersAssistant(q) ? assistantHint() : null);
       return;
     }
 
@@ -264,7 +298,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
     // does not skip the child, it writes the string "null" into the page.
     fill(body,
       semantic
-        ? h("div.hint", `Inhaltliche Suche · ${list.length} Treffer, beste zuerst`)
+        ? h("div.hint", `${list.length === 1 ? "1 Treffer" : `${list.length} Treffer, beste zuerst`}`)
         : null,
       showList ? listPane(list, open, () => keepFocus(body, paint)) : mapPane(list, open, navigate));
   }
@@ -324,7 +358,7 @@ function listPane(list, open, repaint) {
     list.length > ui.shown
       ? h("button.btn", { type: "button", style: "margin:14px 0", onclick: () => { ui.shown += PAGE; draw(); } },
         `Weitere ${Math.min(PAGE, list.length - ui.shown)} von ${list.length} zeigen`)
-      : h("p.note", { style: "padding:14px 0 0" }, `${list.length} Orte · Ende der Liste.`));
+      : h("p.note", { style: "padding:14px 0 0" }, `${list.length} ${list.length === 1 ? "Ort" : "Orte"} · Ende der Liste.`));
 
   draw();
 
@@ -388,7 +422,7 @@ function mapPane(list, open, navigate) {
   const legend = h("div.map-legend",
     h("span", h("i", { style: "background:var(--accent)" }), "noch nie da"),
     h("span", h("i", { style: "border:2px solid var(--ink3)" }), "schon besucht"),
-    h("span", h("i", { style: "background:var(--gem);border-radius:2px" }), "unbeschrieben"),
+    h("span", h("i", { style: "background:var(--gem);border-radius:2px" }), "noch ohne Beschreibung"),
     h("span", h("i", { style: "background:var(--cave)" }), "nur zum Schauen"),
     h("span", h("i", { style: `background:${SNOOZED};opacity:.55` }), "weggelegt"));
   const slot = h("div");

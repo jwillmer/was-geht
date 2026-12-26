@@ -1,5 +1,5 @@
 /**
- * WEISSE FLECKEN — the long arc.
+ * BESUCHT (once "Weiße Flecken", still the route `#/umkreis/flecken`) — the long arc.
  *
  * One square per place in range; filled means the family has been there. After four years
  * the picture is still mostly empty, and that is the good news: it is the measure of how
@@ -7,9 +7,9 @@
  */
 
 import { outingRow } from "./cards.js";
-import { ago, de, humanDate, weeksSince } from "./format.js";
+import { ago, de, humanDate, ringLabel, weeksSince } from "./format.js";
 import { corpus, setSetup } from "./state.js";
-import { clear, h, loadingBlock, section, stateBlock } from "./ui.js";
+import { clear, failBlock, h, loadingBlock, section } from "./ui.js";
 
 export async function renderFlecken(root, { navigate }) {
   clear(root).append(loadingBlock(3));
@@ -23,9 +23,7 @@ export async function renderFlecken(root, { navigate }) {
     truncated = loaded.truncated;
     stale = loaded.stale ? ago(loaded.at) : null;
   } catch (err) {
-    clear(root).append(stateBlock(
-      err.offline ? "Kein Netz, und nichts im Zwischenspeicher." : "Der Server antwortet nicht.",
-      err.offline ? "Die Bilanz braucht den Datensatz einmal." : err.message,
+    clear(root).append(failBlock(err, "Ohne Internet können wir die Orte gerade nicht laden.",
       h("button.btn", { type: "button", onclick: () => renderFlecken(root, { navigate }) }, "Nochmal")));
     return;
   }
@@ -34,7 +32,7 @@ export async function renderFlecken(root, { navigate }) {
   const lastVisit = items.reduce((acc, o) => (o.last_visit && o.last_visit > (acc || "") ? o.last_visit : acc), null);
 
   clear(root).append(h("div.pad",
-    stale ? h("div.offline-bar", `Zwischengespeicherte Daten von ${stale} — ohne Verbindung`) : null,
+    stale ? h("div.offline-bar", `Ohne Internet: Stand von ${stale}`) : null,
     balancePanel(items, visited, truncated),
     groupsSection(items, navigate),
     nudge(items, visited, lastVisit, navigate),
@@ -68,7 +66,7 @@ function balancePanel(items, visited, truncated) {
     h("p.kicker", { style: "margin:11px 0 0;letter-spacing:.08em" },
       visited.length
         ? "Ein Feld = ein Ort. Gefüllt = ihr wart da."
-        : "Ein Feld = ein Ort. Noch ist keines gefüllt — hier steht in ein paar Jahren eure Geschichte."));
+        : "Ein Feld = ein Ort. Gefüllt = ihr wart da. Hier steht in ein paar Jahren eure Geschichte."));
 }
 
 /**
@@ -80,7 +78,7 @@ function balancePanel(items, visited, truncated) {
  */
 function groupsSection(items, navigate) {
   const byMunicipality = items.some((o) => o.municipality);
-  const key = (o) => (byMunicipality ? o.municipality : o.proximity_ring ? `${o.proximity_ring}-Minuten-Ring` : null);
+  const key = (o) => (byMunicipality ? o.municipality : ringLabel(o));
 
   const groups = new Map();
   for (const o of items) {
@@ -99,10 +97,10 @@ function groupsSection(items, navigate) {
   if (!rows.length) {
     return section("Nach Gegend", null,
       h("p.note", { style: "margin:0" },
-        "Die Orte sind noch keiner Gemeinde zugeordnet — das trägt gerade ein Hintergrundlauf nach."));
+        "Welcher Ort zu welcher Gemeinde gehört, wissen wir noch nicht."));
   }
 
-  return section(byMunicipality ? "Nach Gemeinde" : "Nach Fahrzeit-Ring", `${groups.size} Gruppen`,
+  return section(byMunicipality ? "Nach Gemeinde" : "Nach Fahrzeit", byMunicipality ? `${groups.size} ${groups.size === 1 ? "Gemeinde" : "Gemeinden"}` : null,
     h("div.stack-v", { style: "gap:var(--sp-8)" }, ...rows.map((g) => h("button", {
       type: "button",
       style: "border:0;background:transparent;padding:0;text-align:left;color:inherit;min-height:44px",
@@ -124,9 +122,8 @@ function nudge(items, visited, lastVisit, navigate) {
       h("p.display", { style: "margin:8px 0 0;font-size:var(--fs-card-lg)" },
         `${items.length} Orte im Umkreis, keiner davon besucht.`),
       h("p.note", { style: "margin:6px 0 0" },
-        "Der erste eingetragene Besuch ist auch der erste Beleg, den ein Ort von euch bekommt — und das erste Netz, "
-        + "auf das ein unbekannter Ort zurückfallen kann."),
-      h("button.chip.sm.on", { type: "button", style: "align-self:flex-start;margin-top:9px", onclick: () => navigate("#/stapel") }, "Stapel öffnen"));
+        "Hier seht ihr, wo ihr schon wart. Mit dem ersten Besuch füllt sich das erste Feld."),
+      h("button.chip.sm.on", { type: "button", style: "align-self:flex-start;margin-top:9px", onclick: () => navigate("#/stapel") }, "Vorschläge ansehen"));
   }
 
   const thinnest = thinnestGroup(items);
@@ -134,8 +131,8 @@ function nudge(items, visited, lastVisit, navigate) {
     h("span.kicker", { style: "color:var(--accent)" }, "Wo noch nichts ist"),
     h("p.display", { style: "margin:8px 0 0;font-size:var(--fs-card-lg)" },
       weeks === null
-        ? `${items.length - visited.length} Orte sind noch weiß.`
-        : `Letzter Besuch vor ${weeks} ${weeks === 1 ? "Woche" : "Wochen"} · ${items.length - visited.length} Orte sind noch weiß.`),
+        ? `${items.length - visited.length} Orte kennt ihr noch nicht.`
+        : `${weeks < 1 ? "Letzter Besuch in den letzten sieben Tagen" : `Letzter Besuch vor ${weeks} ${weeks === 1 ? "Woche" : "Wochen"}`} · ${items.length - visited.length} Orte kennt ihr noch nicht.`),
     thinnest
       ? h("p.note", { style: "margin:6px 0 0" },
         `${thinnest.name}: ${thinnest.total - thinnest.seen} von ${thinnest.total} nie besucht.`)
@@ -144,13 +141,13 @@ function nudge(items, visited, lastVisit, navigate) {
       type: "button",
       style: "align-self:flex-start;margin-top:9px",
       onclick: () => { setSetup({ novelty: "neu", ring: 60 }); navigate("#/stapel"); },
-    }, "Als Stapel öffnen"));
+    }, "Als Vorschläge ansehen"));
 }
 
 function thinnestGroup(items) {
   const groups = new Map();
   for (const o of items) {
-    const k = o.municipality || (o.proximity_ring ? `${o.proximity_ring}-Minuten-Ring` : null);
+    const k = o.municipality || ringLabel(o);
     if (!k) continue;
     const g = groups.get(k) || { name: k, total: 0, seen: 0 };
     g.total += 1;

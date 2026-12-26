@@ -17,12 +17,15 @@ nothing promotes and no tourism site lists. This project finds those.
 
 - **Suggests places** on a phone, one card at a time: what children can do there, how long the
   drive is, and what nobody has checked yet. It never guesses a fact; unknown stays unknown.
-- **Lists events ("Termine")** from the calendars of the towns around.
+- **Lists events ("Termine")** from the calendars of the towns around, also by organiser.
 - **Shows a map** from self-hosted tiles, without contacting a map provider.
 - **Understands a wish** like "Höhle wo die Kinder klettern können", with a local model when one is running.
 - **Keeps a family's own record**: visits, ratings, lists and reminders, shared by a household
-  after signing in with Google. A guest's lists stay in their own browser.
+  after signing in with Google. A paired tablet can show the same household without its own
+  account. A guest's lists stay in their own browser.
 - **Publishes its data** as open data: JSON API, daily GeoJSON download, MCP server.
+- **Can be asked through an AI assistant**, for whoever wants that: `/ki.html` explains how, and
+  the app works the same without.
 
 ## Getting started
 
@@ -154,8 +157,8 @@ Sommer" — and the row it has to match often says only "Bazlenhöhle" and a pay
 share no words at all, so a keyword index finds nothing.
 
 `pnpm pipeline index` embeds every outing once (about two minutes for 2400 rows, locally, at
-no cost) and re-embeds only what changed since. The API reports which mode answered a query,
-so the UI can say "Volltextsuche" instead of quietly getting worse when Ollama is off.
+no cost) and re-embeds only what changed since. The API reports which mode answered a query
+(`search: "semantic"` or `"name"`); without Ollama it matches names, towns and tags only.
 
 ## Layout
 

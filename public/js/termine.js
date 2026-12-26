@@ -12,13 +12,14 @@
  */
 
 import * as api from "./api.js";
+import { guestSession } from "./api.js";
 import { creditLine, picture } from "./cards.js";
 import {
-  costOf, dayDiff, dayHeading, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
-  summaryLine,
+  costOf, dayDiff, dayHeading, eventOff, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
+  reminderPhrase, summaryLine,
 } from "./format.js";
-import { isMarked, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
-import { clear, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
+import { isDevice, isMarked, notifPrefs, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
+import { clear, failBlock, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
 import { hostLink, hostPicker, learnHostKinds, openHostScreen } from "./veranstalter.js";
 
 /** Four weeks. The number is the tab's promise and is written down once, here. */
@@ -85,19 +86,29 @@ s("path", { d: bellPath, fill: filled ? "currentColor" : "none" }),
 s("path", { d: "M10 19.4a2.1 2.1 0 0 0 4 0" }));
 
 /**
- * "Vormerken", and what it actually promises.
+ * "Vormerken", and what it actually promises on this phone.
  *
- * The reminder is real and it is generated on the server — 18:00 the evening before, from the
- * same table this bell writes to (src/push/schedule.ts). Whether it arrives as a push or only
- * as a message under the bell depends on whether this phone has granted permission, which is
- * a question for the Glocke and not for a row in a list, so the wording says when rather than
- * how.
+ * The reminder is generated on the server at 18:00 the evening before, from the same table this
+ * bell writes to (src/push/schedule.ts), and reaches only a phone that allowed notifications.
+ * `reminderPhrase` (format.js) turns that into words.
  */
-export const markNote = (ev) => {
-  const d = dayDiff(ev.next_occurrence);
-  if (d === 0) return "Vorgemerkt · läuft heute";
-  if (d === 1) return "Vorgemerkt · Erinnerung heute um 18 Uhr";
-  return "Vorgemerkt · Erinnerung am Vortag um 18 Uhr";
+const promise = (ev) => {
+  if (eventOff(ev)) return null;
+  const bell = !guestSession() && !isDevice() && Boolean(notifPrefs.vorgemerkt);
+  return reminderPhrase(ev, { bell, rings: bell && globalThis.Notification?.permission === "granted" });
+};
+
+/** The line under a marked Termin. */
+export const markNote = (ev) => ["Vorgemerkt", promise(ev)].filter(Boolean).join(" · ");
+
+/** The small line on the "Vormerken" button in the stack. */
+export const markHint = (ev) => promise(ev) ?? "steht dann unter Listen";
+
+/** The toast after a tap on a bell, on or off. */
+export const markToast = (ev, on) => {
+  if (!on) return `„${ev.title}“ ist nicht mehr vorgemerkt.`;
+  const p = promise(ev);
+  return p ? `„${ev.title}“ ist vorgemerkt · ${p}.` : `„${ev.title}“ ist vorgemerkt. Steht unter Listen.`;
 };
 
 function markButton(ev, after) {
@@ -119,15 +130,13 @@ function markButton(ev, after) {
         draw(btn);
         after?.();
         toast(err?.status === 404
-          ? `„${ev.title}“ ist vorbei — dafür lässt sich nichts mehr vormerken.`
+          ? `„${ev.title}“ ist schon vorbei und lässt sich nicht mehr vormerken.`
           : `„${ev.title}“ konnte nicht vorgemerkt werden.`);
       });
       // A fresh mark is news again even if the bell was opened an hour ago.
       if (on) unseeNotifs();
       draw(btn);
-      toast(on
-        ? `„${ev.title}“ vorgemerkt · ${markNote(ev).replace("Vorgemerkt · ", "")}.`
-        : `„${ev.title}“ ist nicht mehr vorgemerkt.`);
+      toast(markToast(ev, on));
       after?.();
     },
   });
@@ -137,7 +146,7 @@ function markButton(ev, after) {
 
 // ── one row ───────────────────────────────────────────────────────────────────────
 
-const OPEN_NOTE = "Für alle: Die Quelle nennt kein Publikum, aber so eine Veranstaltung ist offen für Familien.";
+const OPEN_NOTE = "Für alle: Die Ankündigung nennt keine Altersgruppe. So etwas ist meist auch für Familien offen.";
 
 export const eventTags = (ev) => (ev.payoff?.length
   ? ev.payoff.slice(0, 2).map((k) => h(`span.tag.tag--${k}`, payoffLabel(k)))
@@ -166,18 +175,19 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       : null;
   const meta = [eventPlace(ev), signupWord].filter(Boolean).join(" · ");
 
+  const off = eventOff(ev);
   const chips = [
     // A full event stays in the calendar and says so. It is still information — the thing
     // exists, and next time the household books earlier — but it never reaches the deck,
     // because a recommendation nobody can act on is worse than no recommendation.
-    ev.full ? h("span.tag.tag--voll", { title: ev.signup || "Die Quelle sagt: ausgebucht." }, "ausgebucht") : null,
+    ev.full ? h("span.tag.tag--voll", { title: ev.signup || "Die Ankündigung sagt: ausgebucht." }, "ausgebucht") : null,
     // Nobody named an audience; the kind of event (a Weihnachtsmarkt) is for everyone. Said
     // apart from the rows whose source names children, so the two are never read as one claim.
     ev.family === "open" ? h("span.tag.tag--alle", { title: OPEN_NOTE }, "Für alle") : null,
     ...eventTags(ev),
   ].filter(Boolean);
 
-  return h(`div.evrow${accent ? ".today" : ""}`, null,
+  return h(`div.evrow${off ? ".off" : accent ? ".today" : ""}`, null,
     h("div.when",
       // A clock and a word are not the same width. `ganztags` gets the smaller mono so the
       // time column stays one column instead of shoving the title across.
@@ -186,6 +196,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       to ? h("span.end", to) : (runs && from ? h("span.end", "mehrtägig") : null)),
     h("div.what",
       h("h3", h("a", { href: `#/termin/${ev.id}` }, ev.title)),
+      off ? h("div.evoff", off.title) : null,
       // The start page has room for a sentence and is answering "what is on"; the calendar is
       // a timetable and answers "when", so it keeps the rows scannable and leaves the prose
       // to the sheet. Same component, two jobs.
@@ -195,7 +206,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       chips.length ? h("div.wrap", ...chips) : null,
       // Cost is a decision the calendar helps with and the start page does not: by the time
       // something is on today, the question is whether to go, not what it costs to compare.
-      variant === "calendar"
+      variant === "calendar" && !off
         ? h("div.wrap",
           h(`span.coin${c.tier === 0 ? ".free" : c.tier === null ? ".open" : ""}`, { title: c.title }, c.label))
         : null,
@@ -228,11 +239,7 @@ export async function renderTermine(view, ctx) {
     hosts = hostList;
     learnHostKinds(hosts.kinds);
   } catch (err) {
-    clear(view).append(stateBlock(
-      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
-      err.offline
-        ? "Termine kommen frisch vom Server — sie laufen ab, deshalb liegt hier keine Kopie."
-        : err.message,
+    clear(view).append(failBlock(err, "Für die Termine braucht ihr Internet.",
       h("button.btn", { type: "button", onclick: () => renderTermine(view, ctx) }, "Nochmal")));
     return;
   }
@@ -245,12 +252,8 @@ export async function renderTermine(view, ctx) {
   const draw = () => {
     const pad = h("div.pad");
 
-    pad.append(h("p.note", { style: "margin:0" },
-      "Termine gibt es nur an ihrem Tag. Sie stehen deshalb im Stapel ganz oben und halten sich "
-      + "nicht an Umkreis, Lust oder „nur Neues“."));
-
-    // Between the opening paragraph and the first day, which is where the family is already
-    // looking when the answer to "was geht" turns out to be "who else does things".
+    // Above the first day, which is where the family is already looking when the answer to "was
+    // geht" turns out to be "who else does things".
     if (hosts.total > 0) {
       pad.append(h("div.hostbar",
         hostPicker({
@@ -270,13 +273,11 @@ export async function renderTermine(view, ctx) {
       pad.append(hostId
         ? stateBlock(
           "In den nächsten vier Wochen steht dazu nichts an.",
-          "Anderen Veranstalter suchen oder den Filter aufheben. Dass hier nichts steht heißt "
-          + "nicht, dass nichts stattfindet — nur, dass nichts veröffentlicht wurde.",
+          "Es kann trotzdem etwas geben: Hier steht nur, was wir in den Kalendern gefunden haben.",
           h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Filter aufheben"))
         : stateBlock(
-          "In den nächsten vier Wochen ist nichts eingetragen.",
-          "Das heißt nicht, dass nichts stattfindet — es heißt, dass keine Gemeinde und kein Verein "
-          + "im Umkreis etwas veröffentlicht hat, das sich maschinell lesen lässt."));
+          "Für die nächsten vier Wochen haben wir keinen Termin gefunden.",
+          "Es kann trotzdem etwas geben: Hier steht nur, was wir in den Kalendern gefunden haben."));
       clear(view).append(pad);
       return;
     }
@@ -346,16 +347,14 @@ export async function renderEventDetail(view, id, ctx) {
   try {
     ev = await api.getEvent(id);
   } catch (err) {
-    clear(view).append(stateBlock(
-      err.status === 404 ? "Dieser Termin ist vorbei." : err.offline ? "Kein Netz." : "Ging schief.",
-      err.status === 404
-        ? "Termine verschwinden, sobald ihr Tag um ist — das ist der Unterschied zu einem Ort."
-        : err.offline
-          ? "Termine kommen frisch vom Server; im Zwischenspeicher liegen nur die Orte."
-          : err.message,
+    const ways = [
       h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück"),
       err.status === 404 ? null : h("button.btn", { type: "button", onclick: () => renderEventDetail(view, id, ctx) }, "Nochmal"),
-      h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Zum Kalender")));
+      h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Zum Kalender"),
+    ];
+    clear(view).append(err.status === 404
+      ? stateBlock("Diesen Termin gibt es nicht mehr.", "Termine verschwinden, sobald ihr Tag vorbei ist.", ...ways)
+      : failBlock(err, "Für die Termine braucht ihr Internet.", ...ways));
     return;
   }
 
@@ -436,6 +435,7 @@ function drawEvent(view, ev, ctx) {
   const c = costOf(ev);
   const sum = summaryLine(ev);
   const clock = [from, to && `bis ${to}`].filter(Boolean).join(" ") || "ganztags";
+  const off = eventOff(ev);
 
   const facts = [
     ["Wann", [dayHeading(ev.next_occurrence), clock].filter(Boolean).join(" · ")],
@@ -451,15 +451,18 @@ function drawEvent(view, ev, ctx) {
   ].filter(([, v]) => v);
 
   const body = h("div.body",
-    h("div.panel.accent.evpanel",
-      h("span.kicker", { style: "color:var(--accent)" },
+    // First, before the day and the time: nobody should read those and get in the car.
+    off ? h("div.warn.off", { role: "note" }, h("b", off.title), h("p", off.text)) : null,
+
+    h(`div.panel.evpanel${off ? "" : ".accent"}`,
+      h("span.kicker", off ? null : { style: "color:var(--accent)" },
         [relDay(diff), dayHeading(ev.next_occurrence)].filter(Boolean).join(" · ")),
       h("b", { style: "font-size:var(--fs-action)" }, clock),
       // Price and signup are the two fields the harvest is still being written for. Absent
       // is rendered as absent — a tour with no published price is unknown, not free.
       h("p.note", { style: "margin:0" }, c.tier === null ? c.title : `Preis: ${c.title}`),
-      h("p.note", { style: "margin:0" },
-        ev.signup || "Zur Anmeldung steht nichts in der Ankündigung. Vor der Fahrt beim Veranstalter fragen."),
+      off ? null : h("p.note", { style: "margin:0" },
+        ev.signup || "Ob man sich anmelden muss, wissen wir nicht. Schaut vor der Fahrt in die Ankündigung."),
       // Who put it on, and the way to everything else they put on. Inside this panel rather
       // than beside the facts below, because "the Freilichtmuseum does this sort of thing
       // often" is a reason to go rather than a detail about the announcement. Absent where
@@ -468,12 +471,12 @@ function drawEvent(view, ev, ctx) {
 
     // Reached by opening something the family already chose to look at, so the sheet exists
     // even when the deck would not show it — a dead link would be the ruder answer.
-    ev.full
+    ev.full && !off
       ? h("div.warn.voll",
         h("span.kicker", "Ausgebucht"),
         h("p", ev.signup
-          ? `Die Ankündigung sagt: „${ev.signup}“ Deshalb steht dieser Termin nicht im Stapel.`
-          : "Die Quelle sagt, der Termin ist voll. Deshalb steht er nicht im Stapel."))
+          ? `Die Ankündigung sagt: „${ev.signup}“ Deshalb schlagen wir den Termin nicht vor.`
+          : "Die Ankündigung sagt, der Termin ist voll. Deshalb schlagen wir ihn nicht vor."))
       : null,
 
     h(sum.real ? "p.lede" : "p.lede.absent", { style: "margin:0" }, sum.text),
@@ -490,31 +493,28 @@ function drawEvent(view, ev, ctx) {
       },
       h("div.nm",
         h("b", ev.outing_name || ev.venue_text || "Der Ort"),
-        h("span", "Der Ort selbst — mit geprüfter Lage, Parken und früheren Besuchen")),
+        h("span", "Der Ort selbst, mit Lage, Parken und euren Besuchen")),
       h("span.mono.dim", "→"))
       : null,
 
-    h("div.warn.season",
+    off ? null : h("div.warn.season",
       h("span.kicker", "Nur an diesem Tag"),
-      h("p", "Ein Termin ist kein Ort. Nächste Woche gibt es das nicht, und die Adresse unten ist "
-        + "der Wortlaut der Ankündigung — keine geprüfte Koordinate.")),
+      h("p", "Die Adresse stammt aus der Ankündigung. Schaut vor der Fahrt noch einmal nach.")),
 
     facts.length
       ? h("section.stack-v", { style: "gap:var(--sp-7)" },
-        h("div.spread", h("span.kicker", "Was die Ankündigung sagt"), h("span.mono.dim", `${facts.length} Angaben`)),
+        h("div.spread", h("span.kicker", "Was die Ankündigung sagt")),
         h("dl.factgrid", { style: "margin:0" }, ...facts.map(([label, value]) =>
           h("div", h("dt", label), h("dd", value)))))
       : null,
 
     h("section.stack-v", { style: "gap:var(--sp-7)" },
-      h("span.kicker", "Beleg"),
+      h("span.kicker", "Quelle"),
       ev.url
         ? h("p.note", { style: "margin:0" },
-          h("a", { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, sourceHost(ev)),
-          ev.licence ? ` · ${ev.licence}` : "",
-          ev.attribution ? ` · ${ev.attribution}` : "")
+          h("a", { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, sourceHost(ev)))
         : h("p.note", { style: "margin:0" },
-          "Die Quelle hat keinen Link veröffentlicht — nur den Eintrag selbst.")));
+          "Zu diesem Termin gibt es keinen Link.")));
 
   const foot = h("div.foot.evfoot");
   const mark = h("button.btn", { type: "button" });
@@ -529,21 +529,19 @@ function drawEvent(view, ev, ctx) {
     const on = toggleMark(ev, (err) => {
       drawMark();
       toast(err?.status === 404
-        ? `„${ev.title}“ ist vorbei — dafür lässt sich nichts mehr vormerken.`
+        ? `„${ev.title}“ ist schon vorbei und lässt sich nicht mehr vormerken.`
         : `„${ev.title}“ konnte nicht vorgemerkt werden.`);
     });
     if (on) unseeNotifs();
     drawMark();
-    toast(on
-      ? `„${ev.title}“ vorgemerkt · ${markNote(ev).replace("Vorgemerkt · ", "")}.`
-      : `„${ev.title}“ ist nicht mehr vorgemerkt.`);
+    toast(markToast(ev, on));
   });
   drawMark();
   foot.append(mark);
 
   foot.append(ev.url
-    ? h("a.btn.primary", { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, "Ankündigung lesen")
-    : h("button.btn", { type: "button", disabled: true }, "Kein Link veröffentlicht"));
+    ? h(`a.btn${off ? "" : ".primary"}`, { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, "Ankündigung lesen")
+    : h("button.btn", { type: "button", disabled: true }, "Kein Link vorhanden"));
 
   clear(view).append(h("div.detail", eventHero(ev, ctx), body, foot));
   view.scrollTop = 0;

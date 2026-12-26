@@ -168,7 +168,7 @@ test("each refusal reason the route can name comes back as its own German line",
     "not_an_image", "pending_cap", "outing", "busy", "not_pending", "not_owner", "not_yours"];
   for (const reason of reasons) assert.ok(REFUSALS[reason], `no text for ${reason}`);
   assert.match(REFUSALS.unreadable, /HEIC/);
-  assert.equal(REFUSALS.busy, "Gerade läuft schon ein Upload — bitte kurz warten und nochmal versuchen.");
+  assert.equal(REFUSALS.busy, "Gerade lädt schon ein Foto hoch. Bitte kurz warten und nochmal versuchen.");
   for (const [reason, status] of [["consent", 400], ["too_large", 413], ["too_many", 429], ["unreadable", 400],
     ["type", 400], ["not_found", 400], ["guest", 401], ["busy", 429]]) {
     t.mock.restoreAll();

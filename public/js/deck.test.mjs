@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, "localStorage", {
 const api = await import("./api.js");
 const { clear: clearGuest } = await import("./guest.js");
 const state = await import("./state.js");
-const { decide, deck, ensureDeck, invalidateDeck, loadMore } = await import("./deck.js");
+const { decide, deck, ensureDeck, invalidateDeck, isSoon, loadMore, position } = await import("./deck.js");
 
 function server(t, { places = 12, events = [], guest = false } = {}) {
   const all = Array.from({ length: places }, (_, i) => ({
@@ -163,7 +163,8 @@ test("the stack goes on until every match was seen, and skips none", async (t) =
 });
 
 test("coming back to the stack deals no card a second time, a new search does", async (t) => {
-  server(t, { events: [{ kind: "event", id: 7, title: "Markt" }] });
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-02T10:00:00") });
+  server(t, { events: [{ kind: "event", id: 7, title: "Markt", next_occurrence: "2026-09-02" }] });
   await ensureDeck();
   decide(deck.list[0], "weg"); // the event: nothing on the server says it was seen
   decide(deck.list[0], "ja");
@@ -175,6 +176,46 @@ test("coming back to the stack deals no card a second time, a new search does", 
   invalidateDeck();
   await ensureDeck();
   assert.deepEqual([ids()[0], deck.seen], ["e7", 0]);
+});
+
+test("a Termin is a suggestion today, tomorrow and at this week's weekend", () => {
+  for (const [now, days] of [
+    ["2026-09-02", ["2026-09-02", "2026-09-03", "2026-09-05", "2026-09-06"]], // Wednesday
+    ["2026-09-04", ["2026-09-04", "2026-09-05", "2026-09-06"]], // Friday
+    ["2026-09-06", ["2026-09-06", "2026-09-07"]], // Sunday: not the weekend six days away
+  ]) {
+    const around = Array.from({ length: 13 }, (_, i) => `2026-09-${String(i + 1).padStart(2, "0")}`);
+    assert.deepEqual(
+      around.filter((day) => isSoon({ next_occurrence: day }, new Date(`${now}T22:30:00`))), days, now);
+  }
+  const wednesday = new Date("2026-09-02T10:00:00");
+  for (const [from, to, soon] of [["2026-09-04", "2026-09-06", true], ["2026-09-04", "2026-09-04", false], ["2026-09-07", "2026-09-13", false]]) {
+    assert.equal(isSoon({ next_occurrence: from, end_day: to }, wednesday), soon, `${from} to ${to}`);
+  }
+});
+
+test("a Termin that is off, moved, gone or too far ahead is no card, and takes no place from one that is on", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-02T10:00:00") });
+  const on = { kind: "event", next_occurrence: "2026-09-02" };
+  server(t, { events: [
+    { ...on, id: 1, cancelled: true }, { ...on, id: 2, postponed: true }, { ...on, id: 3, withdrawn: true },
+    { ...on, id: 4, next_occurrence: "2026-09-04" }, { ...on, id: 5 }, { ...on, id: 6, next_occurrence: "2026-09-05" },
+  ] });
+  await ensureDeck();
+  assert.deepEqual(ids().filter((id) => String(id).startsWith("e")), ["e5", "e6"]);
+});
+
+test("the counter runs to the whole number of matches, not to the page in hand", async (t) => {
+  server(t, { places: 12 });
+  await ensureDeck();
+  assert.equal(position(), "Vorschlag 1 von 12");
+  for (let n = 1; n <= 12; n += 1) {
+    if (!deck.list.length) await loadMore();
+    assert.equal(position(), `Vorschlag ${n} von 12`);
+    const card = deck.list[0];
+    decide(card, n % 2 ? "weg" : "ja");
+    if (n % 2) await state.snoozePlace(card.id);
+  }
 });
 
 test("events that could not be loaded are said to be missing; the places still come", async (t) => {

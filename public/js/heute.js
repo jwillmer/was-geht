@@ -13,18 +13,19 @@
 
 import * as api from "./api.js";
 import { coin, creditLine, evidenceLine, picture, tagChips } from "./cards.js";
-import { decide, deck, ensureDeck, fetchStack, invalidateDeck, isEvent, loadMore } from "./deck.js";
+import { decide, deck, ensureDeck, fetchStack, invalidateDeck, isEvent, loadMore, position } from "./deck.js";
 import {
   BUDGETS, budgetLabel, dayDiff, dayHeading, driveMinutes, eventTimes,
   HOME, household, navTarget, placeLine, relDay, summaryLine, WISHES, youngestAge,
 } from "./format.js";
 import { invalidateNotifs } from "./notifs.js";
+import { personSheet } from "./settings.js";
 import {
-  cache, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
+  cache, deviceMayUi, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
-import { eventRow, markNote } from "./termine.js";
-import { clear, fill, h, keepFocus, loadingBlock, section, stateBlock, toast } from "./ui.js";
+import { eventRow, markHint, markToast } from "./termine.js";
+import { clear, failBlock, fill, h, keepFocus, loadingBlock, section, toast } from "./ui.js";
 
 const HOURS = ["Zwei Stunden", "Halber Tag", "Ganzer Tag"];
 const RINGS = [10, 20, 40, 60];
@@ -62,17 +63,17 @@ export async function renderStart(view, ctx) {
   // the page draws either way, and says which of the two it is.
   //
   // The start page is the UNFILTERED view and shows every Termin that is on today, however
-  // much it costs and whatever the family last asked the deck for. Only the ring narrows it,
-  // because a Termin two hours away is not on today in any useful sense.
+  // much it costs and whatever the family last asked the deck for. Only the distance narrows it,
+  // to the same hour the Termine tab uses: two screens that disagree about what is on today
+  // would make one of them wrong.
   //
   // `limit` has to be big enough that today's set cannot be cut off by the fortnight sharing
   // the same call — the rows come back sorted by start, so a small limit truncates the FUTURE
-  // first, but only until a fortnight holds more than the limit. 32 Termine in the next
-  // fourteen days at the widest ring, so 200 is slack, not a guess.
+  // first, but only until a fortnight holds more than the limit.
   let events = [];
   let failed = false;
   try {
-    events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+    events = await api.listEvents({ maxDriveMinutes: 60, withinDays: 14, limit: 400 });
   } catch {
     failed = true;
   }
@@ -101,25 +102,30 @@ export async function renderStart(view, ctx) {
               failed
                 ? "Die Termine konnten gerade nicht geladen werden."
                 : next
-                  ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
-                  : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
-                    + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."),
+                  ? `Heute haben wir keinen Termin gefunden. Der nächste: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
+                  : "Für die nächsten zwei Wochen haben wir hier keinen Termin gefunden. Es kann trotzdem etwas geben."),
             failed
               ? h("button.btn", { type: "button", style: "margin-top:12px", onclick: () => renderStart(view, ctx) }, "Nochmal")
               : null)])),
 
       h("section.stack-v.start-go",
         h("p.note", { style: "margin:0;font-size:var(--fs-base)" },
-          "Sonst gilt: zwei Wischer weit weg von einem Ausflug. Sagt kurz, wie der Tag aussehen "
-          + "soll — dann kommen die Karten."),
+          "Ausflüge mit Kindern rund um Reutlingen. Sagt uns, wie viel Zeit ihr habt, dann schlagen "
+          + "wir etwas vor."),
         h("button.btn.primary.bigaction", {
           type: "button",
           onclick: () => ctx.navigate("#/einstellen"),
         }, h("b", "Ausflug suchen"), h("small", "Zeit · Lust · wer dabei ist")),
-        h("button.btn.bigaction", {
-          type: "button",
-          onclick: () => { setSetup({ started: true }); ctx.navigate("#/stapel"); },
-        }, h("b", "Wie letztes Mal"), h("small", setupSummary())))));
+        // Nobody's first visit has a last time: one start, not two.
+        setup.started
+          ? h("button.btn.bigaction", { type: "button", onclick: () => ctx.navigate("#/stapel") },
+            h("b", "Wie letztes Mal"), h("small", setupSummary()))
+          : null),
+
+      h("nav.legalline", { "aria-label": "Rechtliches" },
+        h("a", { href: "/datenschutz" }, "Datenschutz"),
+        h("a", { href: "/impressum" }, "Impressum"),
+        h("a", { href: "/daten" }, "Offene Daten"))));
   };
 
   draw();
@@ -156,7 +162,7 @@ function daylightPanel() {
       const hrs = Math.floor(left / 3600000);
       const mins = Math.floor((left % 3600000) / 60000);
       big = HHMM.format(events.set);
-      headline = `Hell bis ${HHMM.format(events.set)} — noch ${hrs} Stunden ${mins} Minuten draußen.`;
+      headline = `Hell bis ${HHMM.format(events.set)} · noch ${hrs} Std ${mins} Min draußen.`;
     } else {
       big = HHMM.format(events.set);
       headline = `Dunkel seit ${HHMM.format(events.set)}. Für heute ist das Fenster zu.`;
@@ -218,9 +224,9 @@ export async function renderSetup(view, ctx) {
       h("button.chip.sm.back", { type: "button", onclick: () => navigate("#/heute") }, "← Startseite"),
 
       h("p.note", { style: "margin:0;font-size:var(--fs-base);color:var(--ink2)" },
-        "Zwei Wischer weit weg von einem Ausflug. Sagt kurz, wie der Tag aussehen soll — dann kommen die Karten."),
+        "Sagt kurz, wie der Tag aussehen soll, dann kommen die Vorschläge."),
 
-      section("Wer ist dabei?", !roster.length ? null : youngest === null ? "nur Erwachsene" : `jüngstes ${youngest} J.`,
+      section(roster.length ? "Wer ist dabei?" : "Wer kommt mit?", !roster.length ? null : youngest === null ? "nur Erwachsene" : `jüngstes ${youngest} J.`,
         h("div.who", ...roster.map((p) => {
           const on = setup.present.includes(p.id);
           return h("button", {
@@ -237,14 +243,17 @@ export async function renderSetup(view, ctx) {
         })),
         roster.length
           ? null
-          : h("p.note", { style: "margin:0" },
-            !cache.people
-              ? "Wer dazugehört, konnte gerade nicht geladen werden."
-              : "Noch niemand angelegt. Unter Einstellungen → „Wer gehört dazu“ tragt ihr ein, wer mitkommt."),
+          : !cache.people
+            ? h("p.note", { style: "margin:0" }, "Wer dazugehört, konnte gerade nicht geladen werden.")
+            // A tablet may not change the household, so it is not offered a button that fails.
+            : deviceMayUi("settings")
+              ? h("button.btn.addrow", { type: "button", onclick: () => personSheet(null, redraw) },
+                h("span.mono", { style: "font-size:var(--fs-row)" }, "+"), "Kind eintragen")
+              : h("p.note", { style: "margin:0" }, "Noch niemand eingetragen."),
         youngest !== null && youngest <= 2
           ? h("p.note", { style: "margin:0" },
-            "Mit einem Einjährigen entscheidet der Kinderwagen alles — und genau das hat bei kaum einem Ort jemand geprüft. "
-            + "Deshalb filtern wir nicht danach: es bliebe fast nichts übrig. Jede Antwort im Detailblatt schärft es.")
+            "Mit so kleinen Kindern entscheidet oft der Kinderwagen. Ob man damit hinkommt, hat aber bei kaum "
+            + "einem Ort jemand geprüft. Deshalb filtern wir nicht danach: Es bliebe fast nichts übrig.")
           : null),
 
       section("Wie viel Zeit habt ihr?", "eine Antwort",
@@ -277,8 +286,7 @@ export async function renderSetup(view, ctx) {
           chip(label, setup.budget === id, () => { setSetup({ budget: id }); redraw(); }))),
         setup.budget === "frei"
           ? h("p.note", { style: "margin:0" },
-            "Orte ohne erfassten Eintritt gelten als kostenlos — Wald, Wiese und Weg kosten nichts. "
-            + "Ein Termin ohne veröffentlichten Preis gilt dagegen nicht als kostenlos, sondern als ungeklärt.")
+            "Termine ohne Preisangabe lassen wir weg: Ob sie etwas kosten, wissen wir nicht.")
           : null),
 
       // One toggle, not the mock's two. "Kinderwagen" would be the other, and it is left
@@ -289,8 +297,8 @@ export async function renderSetup(view, ctx) {
         h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); redraw(); })),
         setup.cool
           ? h("p.note", { style: "margin:0" },
-            "Nur Höhlen, Wasser und Orte mit erfasstem Schatten. Das ist wenig — dafür sitzt "
-            + "niemand um zwei Uhr nachmittags auf einer offenen Wiese.")
+            "Nur Höhlen, Wasser und Orte, von denen wir wissen, dass sie Schatten haben. Das ist wenig, "
+            + "dafür sitzt niemand um zwei Uhr nachmittags auf einer offenen Wiese.")
           : null),
 
       h("div.stack-v", { style: "gap:var(--sp-9);border-top:1px solid var(--line);padding-top:16px" },
@@ -298,7 +306,7 @@ export async function renderSetup(view, ctx) {
         h("button.btn.primary", {
           type: "button",
           onclick: () => { setSetup({ started: true }); navigate("#/stapel"); },
-        }, "Karten zeigen"),
+        }, "Vorschläge zeigen"),
         h("button.btn.quiet", {
           type: "button",
           onclick: () => { resetSetup(); invalidateDeck(); redraw(); },
@@ -319,22 +327,17 @@ export async function renderSetup(view, ctx) {
   }
 
   function count(box) {
-    fetchStack().then(({ list, count, more, note }) => {
+    fetchStack().then(({ count, note }) => {
       if (!box.isConnected) return;
-      const thin = list.filter((o) => !isEvent(o) && (o.endorsement || 0) < 4).length;
       fill(box,
         h("b", String(count)),
         h("span.muted",
           count === 0
-            ? "Orte passen dazu. Nimm den Umkreis weiter auf, streich einen Wunsch oder hebe das Budget an."
-            : count === 1
-              ? "Ort passt dazu — knapp, aber immerhin."
-              : more
-                ? `Orte passen dazu. Im Stapel liegen die ersten ${list.length}, ${thin} davon kaum beschrieben.`
-                : `Orte passen dazu, ${thin} davon kaum beschrieben.`),
+            ? "Vorschläge passen dazu. Erlaubt eine längere Fahrt, streicht einen Wunsch oder hebt das Budget an."
+            : count === 1 ? "Vorschlag passt dazu." : "Vorschläge passen dazu."),
         note ? h("span.mono.dim", { style: "flex-basis:100%" }, note) : null);
     }).catch(() => {
-      clear(box).append(h("span.muted", "Der Server antwortet nicht — die Zahl steht erst, wenn er wieder da ist."));
+      clear(box).append(h("span.muted", "Die Zahl der Vorschläge konnte gerade nicht geladen werden."));
     });
   }
 
@@ -348,13 +351,10 @@ export async function renderStack(view, ctx) {
   try {
     await ensureDeck();
   } catch (err) {
-    clear(view).append(stateBlock(
-      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
-      err.offline
-        ? "Der Stapel braucht eine Verbindung. Der Umkreis läuft aus dem Zwischenspeicher weiter."
-        : err.message,
+    clear(view).append(failBlock(err,
+      "Für die Vorschläge braucht ihr Internet. Die Orte unter „Umkreis“ gehen vielleicht noch.",
       h("button.btn", { type: "button", onclick: () => { invalidateDeck(); renderStack(view, ctx); } }, "Nochmal"),
-      h("button.btn", { type: "button", onclick: () => ctx.navigate("#/einstellen") }, "Tag ändern")));
+      h("button.btn", { type: "button", onclick: () => ctx.navigate("#/einstellen") }, "Wünsche ändern")));
     return;
   }
   drawDeck(view, ctx);
@@ -363,14 +363,9 @@ export async function renderStack(view, ctx) {
 function drawDeck(view, ctx) {
   const { navigate } = ctx;
   const remaining = deck.list;
-  const loaded = deck.seen + deck.list.length;
   const box = h("div.deckwrap");
 
-  box.append(h("div.deck-head",
-    h("span", remaining.length ? `Vorschlag ${deck.seen + 1} von ${loaded}` : deck.more ? "Weitere Karten" : "Stapel leer"),
-    h("span", deck.more
-      ? `${deck.total} passen · ${deck.list.length} geladen`
-      : `${deck.total} passen zur Einstellung`)));
+  box.append(h("div.deck-head", h("span", remaining.length ? position() : deck.more ? "Weitere Vorschläge" : "")));
 
   const current = remaining[0];
 
@@ -386,9 +381,9 @@ function drawDeck(view, ctx) {
     deckEl.append(h("div.deck-empty",
       h("span.display", { style: "font-size:var(--fs-screen)" }, "Stapel durch."),
       h("p.note", { style: "margin:0" },
-        "Nichts Passendes mehr für diese Einstellung. Stell den Tag anders ein oder nimm den Umkreis weiter auf."),
+        "Das waren alle Vorschläge für heute. Ändert eure Wünsche oder erlaubt eine längere Fahrt."),
       h("div.wrap", { style: "justify-content:center" },
-        h("button.chip.sm.on", { type: "button", onclick: () => navigate("#/einstellen") }, "Tag neu einstellen"))));
+        h("button.chip.sm.on", { type: "button", onclick: () => navigate("#/einstellen") }, "Wünsche ändern"))));
   } else {
     // Back to front, so the top card is last in the DOM and needs no z-index juggling.
     remaining.slice(0, 3).reverse().forEach((outing, i, arr) => {
@@ -417,12 +412,12 @@ function drawDeck(view, ctx) {
         ? h("b", marked ? "Vorgemerkt" : "Vormerken")
         : h("b", "Da fahren wir hin"),
       h("small", !current ? "" : isEvent(current)
-        ? (marked ? "nochmal tippen hebt auf" : "Erinnerung am Vortag")
+        ? (marked ? "nochmal tippen hebt auf" : markHint(current))
         : navTarget(current).short))),
     deck.eventsFailed ? h("p.deck-hint", "Termine konnten gerade nicht geladen werden.") : null,
     h("p.deck-hint", isEvent(current)
-      ? "Wischen: links weglegen · rechts vormerken · tippen fürs Detailblatt"
-      : "Wischen: links weglegen · rechts nehmen · tippen für Details"),
+      ? "← weglegen · vormerken → · tippen: mehr"
+      : "← weglegen · merken → · tippen: mehr"),
   ].filter(Boolean));
 
   clear(view).append(box);
@@ -436,9 +431,7 @@ function fetchMore(deckEl, view, ctx) {
   }).catch((err) => {
     // With cards still on the table there is nothing to say: the next one drawn asks again.
     if (!waiting()) return;
-    fill(deckEl, stateBlock(
-      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
-      "Es gibt noch mehr Karten, sie konnten gerade nicht geladen werden.",
+    fill(deckEl, failBlock(err, "Es gibt noch mehr Vorschläge. Dafür braucht ihr Internet.",
       h("button.btn", { type: "button", onclick: () => drawDeck(view, ctx) }, "Nochmal")));
   });
 }
@@ -508,7 +501,7 @@ function cardEl(outing, depth, view, ctx) {
     h("div.badges",
       h("span.badge", shot.kind),
       count > 1 ? h("span.badge", `1/${count}`) : null,
-      outing.gem_candidate ? h("span.badge.gem", "Unbeschrieben") : null,
+      outing.gem_candidate ? h("span.badge.gem", "Noch ohne Beschreibung") : null,
       outing.seasonal ? h("span.badge", "Saison") : null),
     h("div.cap",
       h("div.drive",
@@ -664,33 +657,30 @@ async function take(outing, view, ctx) {
     const on = toggleMark(outing, (err) => {
       invalidateNotifs();
       toast(err?.status === 404
-        ? `„${outing.title}“ ist vorbei — dafür lässt sich nichts mehr vormerken.`
+        ? `„${outing.title}“ ist schon vorbei und lässt sich nicht mehr vormerken.`
         : `„${outing.title}“ konnte nicht vorgemerkt werden.`);
     });
     if (on) unseeNotifs();
     invalidateNotifs();
     decide(outing, "ja");
     repaint();
-    toast(on
-      ? `„${outing.title}“ vorgemerkt · ${markNote(outing).replace("Vorgemerkt · ", "")}.`
-      : `„${outing.title}“ ist nicht mehr vorgemerkt.`);
+    toast(markToast(outing, on));
     return;
   }
 
   decide(outing, "ja");
   repaint();
 
-  const nav = navTarget(outing);
   try {
     await setFavourite(outing, true);
-    toast(`„${outing.name}“ ist Favorit · ${nav.note}.`, {
+    toast(`„${outing.name}“ ist gemerkt.`, {
       label: "Navi",
-      run: () => window.open(nav.url, "_blank", "noopener"),
+      run: () => window.open(navTarget(outing).url, "_blank", "noopener"),
     });
   } catch {
-    toast(`„${outing.name}“ konnte nicht gemerkt werden — ${nav.note}.`, {
+    toast(`„${outing.name}“ konnte nicht gemerkt werden.`, {
       label: "Navi",
-      run: () => window.open(nav.url, "_blank", "noopener"),
+      run: () => window.open(navTarget(outing).url, "_blank", "noopener"),
     });
   }
 }

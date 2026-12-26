@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF6EC">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>Mit einem KI-Assistenten fragen · Wohin heute?</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+
+<!-- The offer to use an assistant, and what that means, for somebody who has never done it.
+     Every sentence here was checked: what /mcp logs in src/mcp/public.ts, the Claude link in
+     Anthropic's own documentation. No price or plan is named, because those change. -->
+<link rel="stylesheet" href="/app.css">
+
+<style>
+  /* A standalone text page outside the app shell, like the login screen; tokens come from app.css. */
+  .lp-page {
+    width: min(100%, 640px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding: 32px 22px 48px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .lp-intro { display: flex; flex-direction: column; gap: 8px }
+  .lp-kicker {
+    font-family: var(--mono);
+    font-size: var(--fs-kicker);
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink3);
+  }
+  .lp-title {
+    font-family: var(--display);
+    font-variation-settings: "wdth" 80;
+    font-weight: 700;
+    font-size: 38px;
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .lp-sub { color: var(--ink2); text-wrap: pretty }
+  .lp-page h2 { font-size: 18px; font-weight: 700 }
+  .lp-page p, .lp-page li { text-wrap: pretty }
+  .lp-page ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px }
+  .lp-page a { color: var(--accent) }
+  .lp-page code {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--card);
+    border: 1px solid var(--line2);
+    border-radius: 6px;
+    padding: 1px 5px;
+    overflow-wrap: anywhere;
+  }
+  .lp-page section { display: flex; flex-direction: column; gap: 10px }
+  .lp-page section > *, .lp-intro > * { margin: 0 }
+  .lp-page h3 { font-size: 15px; font-weight: 700; margin-top: 10px }
+  .lp-page textarea {
+    width: 100%;
+    min-height: 150px;
+    border: 1px solid var(--line2);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    padding: 11px 13px;
+  }
+  .lp-page a.btn { text-decoration: none; text-align: center }
+  .lp-page a.btn:not(.primary) { color: inherit }
+  .lp-said { font-size: var(--fs-note); color: var(--ink2) }
+  .lp-said:empty { display: none }
+  .lp-foot {
+    border-top: 1px solid var(--line2);
+    padding-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: var(--fs-note);
+  }
+</style>
+</head>
+<body>
+
+<main class="lp-page">
+  <div class="lp-intro">
+    <span class="lp-kicker">Wohin heute · Freiwillig</span>
+    <h1 class="lp-title">Mit einem <span style="white-space:nowrap">KI-Assistenten</span> fragen.</h1>
+    <p class="lp-sub">Das ist freiwillig. Wohin heute? funktioniert genauso ohne, und du musst dafür nichts einrichten.</p>
+  </div>
+
+  <section>
+    <h2>Wofür das gut ist</h2>
+    <p>Wenn du schon ChatGPT, Gemini oder Claude nutzt, kannst du dort in ganzen Sätzen fragen. Zum Beispiel mit mehreren Wünschen auf einmal oder für ein ganzes Wochenende. Das kann die App selbst nicht.</p>
+  </section>
+
+  <section>
+    <h2>Was du vorher wissen solltest</h2>
+    <ul>
+      <li>Deine Frage geht an den Anbieter des Assistenten, zum Beispiel OpenAI, Google oder Anthropic. Er sieht, was du schreibst. Schreib deshalb keine Namen und keine Adresse hinein.</li>
+      <li>Der Assistent kann bei uns nur lesen: Orte und Termine, die ohnehin öffentlich sind. Über dich, eure Listen und eure Besuche erfährt er von uns nichts.</li>
+      <li>Deinen Chat sehen wir nicht. Schlägt der Assistent bei uns nach, kommen bei uns die Suchangaben an, die er schickt, zum Beispiel „Spielplatz, 30 Minuten“. Aufgezeichnet werden sie nur, wenn dabei ein Fehler passiert.</li>
+      <li>Assistenten machen Fehler und erfinden manchmal etwas. Tipp auf den Link zum Ort und prüf dort nach, bevor ihr losfahrt. Was bei uns nicht steht, wissen wir nicht.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>So geht es</h2>
+    <h3 id="ki-ask">1. Frage kopieren und einfügen</h3>
+    <p>Das geht mit jedem Assistenten. Ändere die Frage, wie du magst.</p>
+    <textarea id="ki-question" aria-labelledby="ki-ask" spellcheck="false">Such auf wohin.jwillmer.de einen Ausflug mit kleinen Kindern für Samstag, rund um Reutlingen, höchstens 30 Minuten Fahrt. Nenn zu jedem Vorschlag den Link und sag dazu, was nicht bekannt ist.</textarea>
+    <button type="button" class="btn primary" id="ki-copy">Frage kopieren</button>
+    <p class="lp-said" id="ki-copied" role="status"></p>
+    <p class="lp-said">ChatGPT und Gemini suchen dafür im Internet. Ob sie dabei unsere Seiten lesen, haben wir nicht in der Hand.</p>
+
+    <h3>2. Claude fest verbinden</h3>
+    <p>Bei Claude kannst du Wohin heute? als Quelle hinzufügen. Dann schlägt Claude direkt in unserer Liste nach.</p>
+    <a class="btn" id="ki-claude" target="_blank" rel="noopener noreferrer" href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Wohin%20heute%3F&amp;connectorUrl=https%3A%2F%2Fwohin.jwillmer.de%2Fmcp">Mit Claude verbinden ↗</a>
+    <p class="lp-said">Claude zeigt dir vorher, was hinzugefügt wird, und du bestätigst es dort. Du kannst es in Claude jederzeit wieder entfernen.</p>
+    <p class="lp-said">Klappt der Knopf nicht, trag diese Adresse in Claude von Hand als Connector ein: <code id="ki-address">https://wohin.jwillmer.de/mcp</code></p>
+    <button type="button" class="btn" id="ki-copy-address">Adresse kopieren</button>
+    <p class="lp-said" id="ki-address-copied" role="status"></p>
+  </section>
+
+  <section id="ki-off">
+    <h2>Brauchst du nicht?</h2>
+    <p>Dann musst du nichts tun. Findet die Suche einmal nichts, erinnert die App in einer Zeile an diese Möglichkeit. Auch das kannst du abstellen.</p>
+    <button type="button" class="btn" id="ki-hide">Hinweis in der Suche nicht mehr zeigen</button>
+    <p class="lp-said" id="ki-hidden" role="status"></p>
+  </section>
+
+  <nav class="lp-foot" aria-label="Rechtliches">
+    <a href="/">Zur App</a>
+    <a href="/impressum">Impressum</a>
+    <a href="/datenschutz">Datenschutz</a>
+    <a href="/daten">Offene Daten</a>
+  </nav>
+</main>
+
+<script type="module">
+  const el = (id) => document.getElementById(id);
+
+  // The page names the public address; on another https address it names that one instead.
+  if (location.protocol === "https:" && location.host !== "wohin.jwillmer.de") {
+    const mcp = `${location.origin}/mcp`;
+    el("ki-address").textContent = mcp;
+    const link = new URL(el("ki-claude").href);
+    link.searchParams.set("connectorUrl", mcp);
+    el("ki-claude").href = link.href;
+    el("ki-question").value = el("ki-question").value.replace("wohin.jwillmer.de", location.host);
+  }
+
+  const copy = async (text, said, ok) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      said.textContent = ok;
+    } catch {
+      said.textContent = "Kopieren ging nicht. Bitte markier den Text und kopier ihn von Hand.";
+    }
+  };
+  el("ki-copy").addEventListener("click", () =>
+    copy(el("ki-question").value, el("ki-copied"), "Kopiert. Öffne jetzt deinen Assistenten und füg die Frage dort ein."));
+  el("ki-copy-address").addEventListener("click", () =>
+    copy(el("ki-address").textContent, el("ki-address-copied"), "Adresse kopiert."));
+
+  // The same key karte.js reads (AI_HINT_KEY).
+  const KEY = "wg.ai.hint.v1";
+  const off = () => { el("ki-hide").hidden = true; el("ki-hidden").textContent = "Der Hinweis ist auf diesem Gerät aus."; };
+  try { if (localStorage.getItem(KEY) === "off") off(); } catch { /* no storage, no hint to switch off */ }
+  el("ki-hide").addEventListener("click", () => {
+    try {
+      localStorage.setItem(KEY, "off");
+      off();
+    } catch {
+      el("ki-hidden").textContent = "Das lässt sich in diesem Browser nicht merken.";
+    }
+  });
+</script>
+</body>
+</html>

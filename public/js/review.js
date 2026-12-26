@@ -14,7 +14,7 @@ import * as api from "./api.js";
 import { guestSession } from "./api.js";
 import { LICENCES, mayReview, mayUpload, refusalText, whoAmI } from "./upload.js";
 import { isDevice } from "./state.js";
-import { clear, h, loadingBlock, section, stateBlock, toast } from "./ui.js";
+import { clear, failBlock, h, loadingBlock, section, stateBlock, toast } from "./ui.js";
 
 const DAY = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "short", year: "numeric" });
 
@@ -64,9 +64,7 @@ function loadError(err, retry) {
   if (err?.unsupported) {
     return stateBlock("Noch nicht eingerichtet.", "Dieser Server nimmt noch keine Fotos an.");
   }
-  return stateBlock(
-    err?.offline ? "Kein Netz." : "Ging schief.",
-    err?.offline ? "Die Liste kommt frisch vom Server." : err?.message,
+  return failBlock(err, "Für diese Liste braucht ihr Internet.",
     h("button.btn", { type: "button", onclick: retry }, "Nochmal"));
 }
 
@@ -108,7 +106,7 @@ export async function renderReview(root, ctx) {
 
 function reviewCard(item, recount) {
   const reason = h("input", {
-    type: "text", maxlength: "500", placeholder: "Grund (optional) — sieht die Person, die es geschickt hat",
+    type: "text", maxlength: "500", placeholder: "Grund (muss nicht sein), sieht die Person, die es geschickt hat",
     "aria-label": "Grund für die Ablehnung",
   });
   const rejectBox = h("div.stack-v.upl-reject", { hidden: true, style: "gap:var(--sp-5)" }, reason);

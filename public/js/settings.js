@@ -20,21 +20,13 @@ import * as api from "./api.js";
 import { household, humanDate, PAYOFF_LABELS, payoffLabel } from "./format.js";
 import { invalidateDeck } from "./deck.js";
 import { markLine } from "./cards.js";
-import { accountNeeded, guestLine } from "./guest-ui.js";
+import { guestLine } from "./guest-ui.js";
 import { photoLinks } from "./review.js";
 import { householdError, householdTitle, previewLines, PENDING_KEY, whenLabel } from "./household.js";
 import {
   cache, checkHousehold, forgetAccount, invalidatePeople, isDevice, meta, people, rememberMembers,
 } from "./state.js";
 import { clear, fill, h, keepFocus, openScreen, openSheet, s, section, toast } from "./ui.js";
-
-/** Rows the mock reserves space for. None of them do anything yet, and they say so. */
-const LATER = [
-  ["Zuhause & Fahrzeiten", "Startadresse und Ringe (10/20/40/60 Min) ändern."],
-  ["Wetterquelle", "Welche Vorhersage das Wetterfenster füttert."],
-  ["Offline-Vorrat", "Kartenausschnitt und Bilder für die Alb vorladen."],
-  ["Daten & Abgleich", "Letzter Abgleich beider Telefone, Stand der Datenbank."],
-];
 
 /** The gear. The header owns the button; this file owns the glyph. */
 export const gearIcon = () => s("svg", {
@@ -55,14 +47,17 @@ s("circle", { cx: 12, cy: 10.45, r: 2.7 }));
  */
 export function openSettings({ refresh, focus = null } = {}) {
   // A guest's family, lists and visits live in this browser and work as they are. Tablets and
-  // a shared household are kept with an account, so those sections say so instead of
-  // offering buttons the server would refuse.
+  // a shared household are kept with an account: `guestLine` names them once at the top, and
+  // their sections, whose buttons the server would refuse, are left out.
   const guest = api.guestSession();
   openSheet("Einstellungen", (close) => {
+    // Filled by `sharingSection`, but shown at the very end: it is for the one household in
+    // many that runs its own Home Assistant.
+    const keySlot = h("div");
     return [
       guest ? guestLine() : null,
 
-      section("Familie", "gilt für den ganzen Haushalt",
+      section("Familie", guest ? "bleibt auf diesem Gerät" : "gilt für den ganzen Haushalt",
         h("button.linkrow", {
           type: "button",
           // The screen sits below the sheet layer, so the sheet has to step aside first.
@@ -71,25 +66,13 @@ export function openSettings({ refresh, focus = null } = {}) {
         h("span.nm", h("b", "Wer gehört dazu"), h("span", householdLine())),
         h("span.mono.dim", "→"))),
 
-      guest
-        ? accountNeeded("Geräte", "Ein Tablet an der Wand stöbert als dein Konto.")
-        : devicesSection(),
-
-      guest
-        ? accountNeeded("Haushalt", "Mit Konto teilt ihr Listen und Besuche auf mehreren Telefonen.")
-        : isDevice() ? null : sharingSection({ focus }),
-
-      section("Später hier", null,
-        h("div.stack-v", { style: "gap:var(--sp-6)" }, ...LATER.map(([name, note]) =>
-          h("button.linkrow.dashed", {
-            type: "button",
-            onclick: () => toast(`„${name}“ ist noch nicht gebaut — der Platz ist reserviert.`),
-          },
-          h("span.nm", h("b", name), h("span", note)))))),
+      guest ? null : devicesSection(),
+      guest || isDevice() ? null : sharingSection({ focus, keySlot }),
 
       guest ? null : photoLinks(),
       accountSection(),
-      sourceSection(),
+      aboutSection(),
+      keySlot,
       footerLine(),
     ];
   }, { wide: true });
@@ -160,12 +143,14 @@ function devicesSection() {
       return;
     }
     if (!slot.firstChild) {
-      fill(slot, section("Geräte", "Tablets ohne eigene Anmeldung", list, tail));
+      fill(slot, section("Tablet für die ganze Familie", null,
+        h("p.note", { style: "margin:0" }, "Zum Beispiel in der Küche. Es zeigt eure Listen und Vorschläge, ohne dass sich dort jemand anmeldet."),
+        list, tail));
       showAdd();
     }
     fill(list, devices.length
       ? devices.map((d) => deviceRow(d))
-      : h("p.note", { style: "margin:0" }, "Noch kein Gerät gekoppelt."));
+      : h("p.note", { style: "margin:0" }, "Noch kein Tablet verbunden."));
   };
 
   /** The code panel, in place of the add button until "Fertig". Laid out like the invite's. */
@@ -173,7 +158,7 @@ function devicesSection() {
     const until = CLOCK.format(new Date(made.expiresAt));
     fill(tail,
       h("div.panel.accent.hhinvite",
-        h("p.note", { style: "margin:0", text: `Auf „${made.name}“ öffnen oder den Code unter /koppeln eingeben:` }),
+        h("p.note", { style: "margin:0", text: `Öffne auf „${made.name}“ diesen Link. Oder öffne dort ${location.host}/koppeln und gib den Code ein:` }),
         h("div.mono.hhcode", { text: made.code }),
         h("p.mono.dim.hhlink", { text: made.link }),
         h("p.mono.dim.hhvalid", { text: `gültig bis ${until} · nur jetzt angezeigt` }),
@@ -184,10 +169,10 @@ function devicesSection() {
   };
 
   const showAdd = () => {
-    const start = h("button.btn.addrow", { type: "button" }, "+ Gerät hinzufügen");
+    const start = h("button.btn.addrow", { type: "button" }, "+ Tablet hinzufügen");
     start.addEventListener("click", () => {
       const nameField = h("input", {
-        type: "text", placeholder: "z. B. Wohnzimmer-Tablet", "aria-label": "Name des Geräts", maxlength: 40,
+        type: "text", placeholder: "z. B. Wohnzimmer-Tablet", "aria-label": "Name des Tablets", maxlength: 40,
       });
       const create = h("button.btn.primary", { type: "button" }, "Code erzeugen");
       create.addEventListener("click", async () => {
@@ -209,7 +194,7 @@ function devicesSection() {
 
   function deviceRow(d) {
     const status = d.pairedAt === null
-      ? "noch nicht gekoppelt"
+      ? "noch nicht verbunden"
       : `zuletzt aktiv ${SEEN.format(new Date(d.lastSeenAt ?? d.pairedAt))}`;
 
     const repair = h("button.btn", { type: "button" }, "Neu koppeln");
@@ -256,7 +241,7 @@ function copyButton(label, value, done) {
       await navigator.clipboard.writeText(value);
       toast(done);
     } catch {
-      toast("Kopieren ging nicht — bitte von Hand abschreiben.");
+      toast("Kopieren ging nicht. Bitte von Hand abschreiben.");
     }
   });
   return btn;
@@ -299,7 +284,8 @@ function takePendingCode() {
 
 /**
  * Who shares this account's data, and the ways in and out: invite, join by code, leave, remove,
- * and the keys the voice assistant uses.
+ * and the keys the voice assistant uses. Those go into `keySlot`, folded and further down: they
+ * are for somebody who runs Home Assistant, and nobody else should have to wonder about them.
  *
  * ABSENT UNLESS THE SERVER ANSWERS. With sign-in off there is no household to share, and on a
  * paired tablet the section is not built at all.
@@ -308,7 +294,7 @@ function takePendingCode() {
  * invited, and what the joiner brings; only "Beitreten" joins. A code from a link is filled in
  * and previewed, never sent as a join.
  */
-function sharingSection({ focus = null } = {}) {
+function sharingSection({ focus = null, keySlot } = {}) {
   const slot = h("div.stack-v.hhsection", { style: "gap:var(--sp-10)" });
   const title = h("h3.hhtitle");
   const members = h("div.stack-v", { style: "gap:var(--sp-6)" });
@@ -338,8 +324,10 @@ function sharingSection({ focus = null } = {}) {
     if (!slot.firstChild) {
       fill(slot,
         section("Haushalt", "wer die App mit dir teilt",
-          title, members, invites, inviteTail, join, leave),
-        section("Sprachassistent", "Schlüssel für die Sprachsteuerung", keys, keyTail));
+          title, members, invites, inviteTail, join, leave));
+      fill(keySlot, h("details.fold",
+        h("summary", "Für Bastler: Sprachsteuerung mit Home Assistant"),
+        h("div.stack-v", { style: "gap:var(--sp-6)" }, keys, keyTail)));
       showInviteStart();
       showKeyStart();
       drawJoin(pending);
@@ -377,7 +365,7 @@ function sharingSection({ focus = null } = {}) {
 
   const drawInvites = (hh) => fill(invites, ...(hh.invites || []).map((inv) =>
     h("div.linkrow.hhrow",
-      h("span.nm", h("b", "Offene Einladung"),
+      h("span.nm", h("b", "Einladung läuft"),
         h("span", `von ${inv.createdBy} · gültig bis ${whenLabel(inv.expiresAt)}`)),
       h("button.btn.dangerq", {
         type: "button",
@@ -414,7 +402,7 @@ function sharingSection({ focus = null } = {}) {
       h("p.note", { style: "margin:0" }, "Schick den Link oder den Code an die Person, die dazukommen soll:"),
       h("div.mono.hhcode", { text: made.code }),
       h("p.mono.dim.hhlink", { text: made.link }),
-      h("p.mono.dim.hhvalid", { text: `gültig bis ${whenLabel(made.expiresAt)} · nur jetzt angezeigt` }),
+      h("p.mono.dim.hhvalid", { text: `gültig bis ${whenLabel(made.expiresAt)}, bitte jetzt verschicken` }),
       h("div.row.hhactions",
         copyButton("Code kopieren", made.code, "Code kopiert."),
         copyButton("Link kopieren", made.link, "Link kopiert.")),
@@ -564,30 +552,37 @@ function scrollToSection(el) {
 
 /** The server's own words for a refused name or a full account; a plain sentence otherwise. */
 function deviceError(err, what) {
-  if (err?.offline) return "Ohne Verbindung geht das nicht.";
+  if (err?.offline) return "Ohne Internet geht das gerade nicht.";
   if (err?.status === 400 || err?.status === 409) return err.message;
-  if (err?.status === 404) return "Dieses Gerät gibt es nicht mehr — die Liste ist neu geladen.";
-  return `${what} ging nicht — der Server hat abgelehnt.`;
+  if (err?.status === 404) return "Dieses Tablet ist nicht mehr verbunden.";
+  return `${what} hat nicht geklappt. Versuch es in ein paar Minuten noch einmal.`;
 }
 
 /** Who is currently in the house, short enough to sit under a row label. */
 function householdLine() {
   const roster = household();
-  if (!roster.length) return cache.people ? "Noch niemand angelegt" : "Konnte gerade nicht geladen werden";
+  if (!roster.length) return cache.people ? "Noch niemand eingetragen" : "Konnte gerade nicht geladen werden";
   const label = (p) => (p.adult || typeof p.age !== "number" ? p.name : `${p.name} ${p.age}`);
   const shown = roster.slice(0, 4).map(label);
   const rest = roster.length - shown.length;
   return shown.join(", ") + (rest ? ` +${rest} weitere` : "");
 }
 
-/** The app is open source, and this is where somebody using it finds that out. */
-const sourceSection = () =>
-  section("Über die App", null,
+const pageRow = (href, name, note) =>
+  h("a.linkrow", { href }, h("span.nm", h("b", name), h("span", note)), h("span.mono.dim", "→"));
+
+/** What the app does with data, who runs it, the offer to ask an assistant, and, last, that it is open source. */
+const aboutSection = () =>
+  section("Über die App", null, h("div.stack-v", { style: "gap:var(--sp-6)" },
+    pageRow("/datenschutz", "Datenschutz", "Was gespeichert wird und wo."),
+    pageRow("/impressum", "Impressum", "Wer die App betreibt."),
+    pageRow("/daten", "Offene Daten", "Woher die Orte und Termine kommen."),
+    pageRow("/ki.html", "Mit einem KI-Assistenten fragen", "Freiwillig. Die App geht genauso ohne."),
     h("a.linkrow", {
       href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
     },
     h("span.nm", h("b", "Quellcode auf GitHub"), h("span", "Open Source. Fehler melden oder für die eigene Region anpassen.")),
-    h("span.mono.dim", "↗")));
+    h("span.mono.dim", "↗"))));
 
 /**
  * The footer: what this app is, how much of the region it holds, and how old that is.
@@ -641,19 +636,18 @@ function openHousehold({ refresh } = {}) {
 
     fill(body,
       h("p.note", { style: "margin:0" },
-        "Das Alter zählt aus dem Geburtsjahr mit, die Vorlieben sortieren den Stapel. "
-        + "Beide Telefone sehen dieselben Personen."),
+        "Das Alter zählt aus dem Geburtsjahr von allein mit. "
+        + (api.guestSession() ? "Die Angaben bleiben auf diesem Gerät." : "Alle im Haushalt sehen dieselben Personen.")),
 
       known ? null : h("div.panel.dashed",
         h("p.note", { style: "margin:0" },
-          "Die Personenliste ist noch nie hier angekommen. Anlegen lässt sich jemand, "
-          + "sobald der Server einmal geantwortet hat.")),
+          "Wer dazugehört, konnte gerade nicht geladen werden. Versucht es später noch einmal.")),
 
       section("Familie", null, rosterGroup(roster.filter((p) => !p.guest), known, redraw,
-        "Noch niemand in der Familie — „Person anlegen“ fügt die erste hinzu.")),
+        "Noch niemand in der Familie. Mit „Person anlegen“ tragt ihr die erste ein.")),
 
       section("Gäste & Freunde", null, rosterGroup(roster.filter((p) => p.guest), known, redraw,
-        "Wer nur manchmal mitkommt, steht hier — Oma, ein Freund aus dem Kindergarten.")),
+        "Wer nur manchmal mitkommt: Oma oder ein Freund aus dem Kindergarten.")),
 
       h("button.btn.addrow", {
         type: "button",
@@ -725,7 +719,7 @@ const MAX_KID_AGE = 17;
  * year, because that is what stays true: the whole point of the server holding this is that
  * a child turns two without anybody editing anything.
  */
-async function personSheet(person, redraw) {
+export async function personSheet(person, redraw) {
   const tags = await payoffTags();
   const isNew = !person;
 
@@ -801,7 +795,7 @@ async function personSheet(person, redraw) {
     drawTags();
 
     const noteField = h("input", {
-      type: "text", value: draft.note, "aria-label": "Was zu beachten ist",
+      type: "text", value: draft.note, "aria-label": "Was ist wichtig?",
       placeholder: "z. B. kurzer Weg, Bank unterwegs",
       oninput: (e) => { draft.note = e.target.value; },
     });
@@ -809,7 +803,7 @@ async function personSheet(person, redraw) {
     const saveBtn = h("button.btn.primary", { type: "button" }, "Speichern");
     saveBtn.addEventListener("click", async () => {
       const name = draft.name.trim();
-      if (!name) { toast("Ohne Namen geht es nicht — wie soll die Person heißen?"); nameField.focus(); return; }
+      if (!name) { toast("Ohne Namen geht es nicht. Wie soll die Person heißen?"); nameField.focus(); return; }
 
       const payload = {
         name,
@@ -843,8 +837,8 @@ async function personSheet(person, redraw) {
       section("Mag am liebsten", tags.length ? "mehrere möglich" : null,
         tags.length
           ? tagRow
-          : h("p.note", { style: "margin:0" }, "Die Payoff-Liste kommt vom Server — ohne Verbindung gibt es hier nichts zu wählen.")),
-      section("Was zu beachten ist", "steht später im Detailblatt", noteField),
+          : h("p.note", { style: "margin:0" }, "Ohne Internet gibt es hier gerade nichts zu wählen.")),
+      section("Was ist wichtig?", null, noteField),
       section("Gehört zum", null, scopeRow),
       saveBtn,
       isNew ? null : removeButton(person, close, redraw),
@@ -876,7 +870,7 @@ function removeButton(person, close, redraw) {
       await reloadRoster();
       close();
       redraw();
-      toast(`„${person.name}“ ist raus.`);
+      toast(`„${person.name}“ ist entfernt.`);
     } catch (err) {
       btn.disabled = false;
       toast(personError(err, "Entfernen"));
@@ -900,21 +894,21 @@ async function reloadRoster() {
  */
 function personError(err, what) {
   if (err?.offline) {
-    return "Ohne Verbindung geht das nicht — die Personen liegen auf dem Server, im Haushalt.";
+    return "Ohne Internet geht das gerade nicht.";
   }
   if (err?.status === 409) {
     // 409 covers deleting the last resident adult and demoting one — to a child, or to a
     // guest. All three leave a household with no grown-up in it, and the app would then be
     // planning a Saturday for nobody who can drive.
-    return "Eine erwachsene Person muss im Haushalt bleiben — sonst weiß die App nicht, für wen sie suchen soll.";
+    return "Eine erwachsene Person muss im Haushalt bleiben, sonst weiß die App nicht, für wen sie suchen soll.";
   }
   if (err?.status === 404) {
-    return "Diese Person kennt der Server nicht mehr — womöglich hat sie das andere Telefon schon entfernt.";
+    return "Diese Person gibt es nicht mehr. Vielleicht hat sie jemand anders schon entfernt.";
   }
   if (err?.status === 400) {
-    return "Der Server hat die Angaben nicht angenommen. Prüft den Namen und das Alter.";
+    return "Das hat nicht geklappt. Prüft den Namen und das Alter.";
   }
-  return `${what} ging nicht — der Server hat abgelehnt.`;
+  return `${what} hat nicht geklappt. Versuch es in ein paar Minuten noch einmal.`;
 }
 
 /**

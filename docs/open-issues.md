@@ -100,9 +100,8 @@ The pattern this project explicitly forbids, still present in one place:
 - **Toggling any notification switch permanently kills the "neue Termine" card.** `notifs.js:62`
   calls `newEventsAmong()` inside `build()`, and that function CONSUMES its baseline; `:163`
   rebuilds on every preference tap. The file's own comment at `:38` names the hazard.
-- **The Leaflet map is never destroyed when you leave Umkreis.** `destroyMap()` has three
-  callers, all inside `karte.js`, all on entry or repaint. Navigating away leaves a live map on a
-  detached container with 1541 `circleMarker`s and Leaflet's window/document listeners attached.
+- ~~The map is never destroyed when you leave Umkreis~~ — **fixed**: `app.js` calls `destroyMap()`
+  on leaving, and the map is MapLibre now.
 - **`notifs.js` is a second implementation of `src/push/schedule.ts` and disagrees with it** — the
   tray and the lock screen will name different events as new (localStorage diff vs the
   `event_announced` table). `GET /api/notifications` already returns the real answer and has no

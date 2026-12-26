@@ -152,7 +152,7 @@ export function openHostScreen(ctx, { filter = {}, current = null } = {}) {
   const list = h("div.hostlist");
   const field = h("input", {
     type: "search",
-    placeholder: "Name eintippen — Gemeinde, Verein, Museum …",
+    placeholder: "Gemeinde, Verein, Museum …",
     "aria-label": "Veranstalter suchen",
     autocomplete: "off",
     autocorrect: "off",
@@ -173,11 +173,11 @@ export function openHostScreen(ctx, { filter = {}, current = null } = {}) {
 
     sub.textContent = query
       ? `${hits.length} ${hits.length === 1 ? "Treffer" : "Treffer"} für „${query}“`
-      : `${counts.total} Veranstalter im Umkreis · ${counts.events} Termine in vier Wochen`;
+      : `${counts.total} Veranstalter · ${counts.events} Termine in vier Wochen`;
 
     if (hits.length === 0) {
       list.replaceChildren(h("div.hostempty",
-        "Kein Veranstalter mit diesem Namen. Vielleicht steht er unter der Gemeinde — oder "
+        "Kein Veranstalter mit diesem Namen. Vielleicht steht er unter der Gemeinde, oder "
         + "er hat in den nächsten vier Wochen nichts angesetzt."));
       return;
     }
@@ -209,9 +209,9 @@ export function openHostScreen(ctx, { filter = {}, current = null } = {}) {
     counts = { total: data.total, events: data.events };
     draw();
   }).catch(() => {
-    sub.textContent = "Der Server antwortet nicht";
+    sub.textContent = "Das hat gerade nicht geklappt.";
     list.replaceChildren(h("div.hostempty",
-      "Die Liste der Veranstalter kommt frisch vom Server. Der Kalender darunter steht noch.",
+      "Die Liste der Veranstalter konnte nicht geladen werden.",
       h("button.btn", { type: "button", style: "display:block;margin:12px auto 0", onclick: load }, "Nochmal")));
   });
   load();

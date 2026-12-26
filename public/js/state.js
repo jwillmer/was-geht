@@ -813,6 +813,7 @@ export async function refreshMarks() {
     marked = items.map((e) => ({
       id: e.id, date: e.next_occurrence || null, title: e.title, recordedBy: e.recordedBy ?? null,
       via: e.via ?? null, viaName: e.viaName ?? null,
+      cancelled: e.cancelled === true, postponed: e.postponed === true, withdrawn: e.withdrawn === true,
     }));
     save(MARKED_KEY, marked);
   } catch {
@@ -904,9 +905,9 @@ const NOTIF_PREFS_KEY = "wg.notifs.v1";
  * be a switch that silently controls nothing.
  */
 export const NOTIF_PREFS = [
-  ["vorgemerkt", "Vorgemerkte Termine", "Am Vortag um 18 Uhr, und am Tag selbst."],
-  ["tagesueberblick", "Was heute läuft", "Ein Überblick, nur wenn im Umkreis etwas ist."],
-  ["neu", "Neue Termine in eurem Umkreis", "Sobald ein Verein oder eine Gemeinde etwas einträgt."],
+  ["vorgemerkt", "Vorgemerkte Termine", "Ab dem Vortag hier, auf dem Sperrbildschirm um 18 Uhr."],
+  ["tagesueberblick", "Was heute läuft", "Ein Überblick, nur wenn in der Nähe etwas ist."],
+  ["neu", "Neue Termine in der Nähe", "Sobald ein Verein oder eine Gemeinde etwas einträgt."],
 ];
 
 export const notifPrefs = {
