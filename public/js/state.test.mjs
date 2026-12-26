@@ -169,3 +169,33 @@ test("a removed tablet on a public server drops the household's mirrors and says
   assert.deepEqual(JSON.parse(store.get("wg.household.v1")), { id: null, members: 1 });
   assert.ok(store.has("wg.guest.v1"));
 });
+
+// ── entries not sent yet, across a session that ran out ───────────────────────────
+
+const HOME = { "wg.household.v1": { id: 4, members: 2 }, "wg.viewer.v1": { kind: "user" } };
+
+test("a session that ran out keeps what was not sent, and the same household's next sign-in still has it", async (t) => {
+  const { load, store, reloads } = browser(t, { ...MIRRORS, ...HOME }, () => (
+    { mode: "google", public: true, viewer: null }
+  ));
+  const api = await import("./api.js");
+  t.after(() => api.setGuestSession(false));
+  await (await load()).loadViewer();
+  assert.equal(reloads.length, 1);
+  assert.equal(store.has("wg.corpus.v1"), false, "the account's data is gone all the same");
+  assert.ok(store.has("wg.outbox.v1"));
+  assert.equal(store.has("wg.household.dropped.v1"), false);
+});
+
+for (const [who, householdId, kept] of [["the same household", 4, true], ["another household", 9, false]]) {
+  test(`signing in again as ${who} ${kept ? "keeps" : "drops"} the waiting entries`, async (t) => {
+    const { load, store } = browser(t, {
+      ...MIRRORS, "wg.household.v1": HOME["wg.household.v1"], "wg.guestsession.v1": true,
+    }, () => ({ mode: "google", public: true, viewer: { kind: "user" }, householdId }));
+    const api = await import("./api.js");
+    t.after(() => api.setGuestSession(false));
+    await (await load()).loadViewer();
+    assert.equal(store.has("wg.outbox.v1"), kept);
+    assert.equal(store.has("wg.household.dropped.v1"), !kept);
+  });
+}

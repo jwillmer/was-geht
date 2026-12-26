@@ -97,6 +97,55 @@ export function toast(message, action, ms = 5200) {
   toastTimer = setTimeout(() => clear(root), ms);
 }
 
+// ── layers over the page ──────────────────────────────────────────────────────────
+
+let onLayers = () => {};
+
+/** `fn()` whenever a sheet or a screen opens or closes. */
+export const watchLayers = (fn) => { onLayers = fn; };
+
+export const layerCount = () => (screenClose ? 1 : 0) + (sheetClose ? 1 : 0);
+
+/** Closes the sheet, or without one the screen: what the phone's back button is for. */
+export const closeTopLayer = () => { if (sheetClose) sheetClose(); else screenClose?.(); };
+
+/**
+ * What lies under a layer cannot be reached while it is open, by Tab or by a screen reader.
+ * `opener` is what had the focus before; it gets it back, or the page does when it is gone.
+ */
+function layersChanged(opener = null) {
+  const app = document.getElementById("app");
+  const screen = document.getElementById("screen-root");
+  app.inert = layerCount() > 0;
+  screen.inert = Boolean(sheetClose);
+  if (opener) {
+    const target = opener.isConnected && !opener.closest("[inert]") ? opener
+      : screenClose && !sheetClose ? screen.firstElementChild : document.getElementById("view");
+    target?.focus({ preventScroll: true });
+  }
+  onLayers();
+}
+
+/**
+ * Redraws `container` and puts the keyboard focus back where it was: on the button with the
+ * same words, or the one that took its place.
+ */
+export function keepFocus(container, redraw) {
+  const had = document.activeElement;
+  if (!had || had === container || !container.contains(had)) { redraw(); return; }
+  const alike = () => [...container.querySelectorAll(had.tagName)].filter((el) => el.classList[0] === had.classList[0]);
+  const at = alike().indexOf(had);
+  redraw();
+  const now = alike();
+  const next = now.find((el) => el.textContent === had.textContent) ?? now[at];
+  (next && !next.disabled ? next : container).focus({ preventScroll: true });
+}
+
+/** The words on the browser tab and in its history, and what a screen reader says on arrival. */
+export function pageTitle(text) {
+  document.title = text ? `${text} · Wohin heute?` : "Wohin heute?";
+}
+
 // ── bottom sheet ──────────────────────────────────────────────────────────────────
 
 let sheetClose = null;
@@ -107,9 +156,13 @@ let sheetClose = null;
  * Closing is always available three ways — the ✕, the backdrop, and Escape — because this
  * runs one-handed on a phone and a sheet that traps you is worse than one you dismiss by
  * accident.
+ *
+ * `focusField` puts the cursor in the first field, for a sheet that is about typing a name.
+ * Everywhere else the phone's keyboard would cover what the sheet is about.
  */
-export function openSheet(title, build, { onClose, wide = false } = {}) {
+export function openSheet(title, build, { onClose, wide = false, focusField = false } = {}) {
   closeSheet();
+  const opener = document.activeElement;
   const root = document.getElementById("sheet-root");
 
   const close = () => {
@@ -117,6 +170,7 @@ export function openSheet(title, build, { onClose, wide = false } = {}) {
     sheetClose = null;
     clear(root);
     document.removeEventListener("keydown", onKey);
+    layersChanged(opener);
     onClose?.();
   };
   const onKey = (e) => { if (e.key === "Escape") close(); };
@@ -137,11 +191,11 @@ export function openSheet(title, build, { onClose, wide = false } = {}) {
   sheetClose = close;
   root.append(backdrop);
   document.addEventListener("keydown", onKey);
-  // Focus a field if there is one; never a button, because a focus ring on the first
-  // rating dot reads as if it were already chosen.
-  const field = sheet.querySelector("input, textarea");
-  if (field) field.focus({ preventScroll: true });
-  else { sheet.tabIndex = -1; sheet.focus({ preventScroll: true }); }
+  // The sheet itself and never a button, because a focus ring on the first rating dot reads as
+  // if it were already chosen.
+  sheet.tabIndex = -1;
+  ((focusField && sheet.querySelector("input, textarea")) || sheet).focus({ preventScroll: true });
+  layersChanged();
   return close;
 }
 
@@ -163,6 +217,7 @@ let screenClose = null;
  */
 export function openScreen(title, build, { onClose, sub } = {}) {
   closeScreen();
+  const opener = document.activeElement;
   const root = document.getElementById("screen-root");
 
   /**
@@ -176,6 +231,7 @@ export function openScreen(title, build, { onClose, sub } = {}) {
     screenClose = null;
     clear(root);
     document.removeEventListener("keydown", onKey);
+    layersChanged(opener);
     if (!silent) onClose?.();
   };
   // Escape belongs to the topmost layer. With a sheet open above this screen, that is the
@@ -198,6 +254,7 @@ export function openScreen(title, build, { onClose, sub } = {}) {
   root.append(el);
   document.addEventListener("keydown", onKey);
   el.focus({ preventScroll: true });
+  layersChanged();
   return () => close();
 }
 

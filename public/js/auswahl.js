@@ -88,7 +88,6 @@ function row(item, navigate, redraw) {
       day ? h("span.kicker", day) : null,
       eventRow(item.card, {
         variant: "start",
-        onOpen: (e) => navigate(`#/termin/${e.id}`),
         onMark: redraw,
       }));
   }

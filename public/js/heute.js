@@ -13,30 +13,18 @@
 
 import * as api from "./api.js";
 import { coin, creditLine, evidenceLine, picture, tagChips } from "./cards.js";
+import { decide, deck, ensureDeck, fetchStack, invalidateDeck, isEvent, loadMore } from "./deck.js";
 import {
-  BUDGETS, budgetCap, budgetLabel, dayDiff, dayHeading, driveMinutes, eventPlace, eventTimes,
-  HOME, household, navTarget, placeLine, relDay, summaryLine, WISHES, withinBudget, youngestAge,
+  BUDGETS, budgetLabel, dayDiff, dayHeading, driveMinutes, eventTimes,
+  HOME, household, navTarget, placeLine, relDay, summaryLine, WISHES, youngestAge,
 } from "./format.js";
 import { invalidateNotifs } from "./notifs.js";
 import {
-  cache, favourites, isMarked, people, rememberMembership, resetSetup, setSetup, setup,
-  stackFilter, toggleMark, unseeNotifs,
+  cache, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
 import { eventRow, markNote } from "./termine.js";
-import { clear, h, loadingBlock, section, stateBlock, toast } from "./ui.js";
-
-/**
- * How far ahead the deck looks for events, and how many it will hold in front.
- *
- * Both are deliberately small. Inside forty minutes there are 32 judged-suitable events but
- * only 13 in the next month, and a deck that opens with twenty cards of things happening in
- * November has stopped answering "was geht heute". Six is a glance.
- */
-const EVENT_HORIZON_DAYS = 14;
-const EVENT_SLOTS = 6;
-
-const isEvent = (card) => card?.kind === "event";
+import { clear, fill, h, keepFocus, loadingBlock, section, stateBlock, toast } from "./ui.js";
 
 const HOURS = ["Zwei Stunden", "Halber Tag", "Ganzer Tag"];
 const RINGS = [10, 20, 40, 60];
@@ -58,102 +46,6 @@ export function group() {
   return { people: members, youngest: youngestAge(members) };
 }
 
-// ── the candidate stack ───────────────────────────────────────────────────────────
-
-// `seen` counts the cards the family has actually decided on. Consumed cards leave `list`,
-// so it is the only thing that can make the counter climb.
-const deck = { list: [], seen: 0, key: null, total: 0, truncated: false, note: null };
-
-const filterKey = () => JSON.stringify(stackFilter()) + setup.novelty + setup.budget;
-
-/**
- * The stack, ordered.
- *
- * With "Entdecken" chosen the ordering is inverted against every recommender instinct:
- * least-endorsed first, because the unknown is the product and the well-documented places
- * are the ones the family already knows about.
- */
-async function fetchStack() {
-  const filter = stackFilter();
-  // In parallel, and the events call fails soft: a stack with nothing in front of it is a
-  // worse answer than one with, but it is still an answer.
-  const [{ items, total, hasTotal }, events] = await Promise.all([
-    api.listOutings(filter),
-    api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, withinDays: EVENT_HORIZON_DAYS, limit: EVENT_SLOTS }),
-  ]);
-
-  // "Nur Bekanntes" has no server-side filter; it is a client-side pass over the same page.
-  const loaded = setup.novelty === "bekannt" ? items.filter((o) => (o.visits || 0) > 0) : items.slice();
-
-  /**
-   * The budget cap, applied here rather than on the server.
-   *
-   * `/api/outings` has no price filter, and giving it one would mean deciding server-side
-   * what an absent fee means — which is exactly the judgement that differs between a place
-   * and an event (see `costOf`). So the rule stays in one place: a place with no fee
-   * recorded is free and survives every cap; a place whose source says "kostenpflichtig"
-   * without an amount cannot be shown to be under one and does not.
-   */
-  const cap = budgetCap(setup.budget);
-  const list = cap === null ? loaded : loaded.filter((o) => withinBudget(o, cap));
-
-  const discover = setup.wishes.includes("entdecken");
-  const byDrive = (a, b) => (a.drive_minutes ?? 999) - (b.drive_minutes ?? 999);
-  list.sort((a, b) => (discover
-    ? (a.endorsement || 0) - (b.endorsement || 0)
-    : (b.endorsement || 0) - (a.endorsement || 0)) || byDrive(a, b));
-
-  // SPLICED IN FRONT, not merged into the sort above. An event is ranked on how soon it is
-  // and an outing on how good it is; interleaving them would need one comparison that answers
-  // both, and there isn't one. "Nur Bekanntes" is asking for places the family has been to,
-  // which no event can be, so the front of the deck is empty then.
-  //
-  // Standing in front of the stack is not standing outside the filter. The ring is already
-  // applied server-side (`maxDriveMinutes` above, and "Zwei Stunden" is folded into it by
-  // `stackFilter`), and the budget is applied here for the same reason it is applied to the
-  // places: only this side knows that an event with no fee recorded is UNKNOWN, not free.
-  //
-  // The wishes and "kühle Orte" deliberately do NOT filter events, and that is not an
-  // oversight. An event card carries no payoff tags and no shade fact — 25 of the 32 upcoming
-  // Termine have no outing behind them to borrow either from. A rule that cannot tell a
-  // Wasser-Termin from a Wald-Termin must decline to judge both rather than delete both.
-  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap));
-
-  // What the counter is allowed to claim. Without a cap the server's total is the whole
-  // matching set. With one, only the page we hold has been priced, so the number is a floor
-  // and the wording has to say which of the two it is rather than passing a page off as a total.
-  const serverKnows = setup.novelty !== "bekannt" && hasTotal;
-  const capped = cap !== null;
-  return {
-    list: [...front, ...list],
-    count: capped || !serverKnows ? list.length + front.length : total + front.length,
-    truncated: capped ? loaded.length < (serverKnows ? total : loaded.length) : serverKnows && total > list.length,
-    note: capped
-      ? `Budget „${budgetLabel(setup.budget)}“ gilt für die ${loaded.length} geladenen Orte`
-      + (serverKnows && total > loaded.length ? ` von ${total} im Umkreis` : "")
-      + (events.length > front.length
-        ? ` — und blendet ${events.length - front.length} Termin${events.length - front.length === 1 ? "" : "e"} ohne Preisangabe aus`
-        : "")
-      : null,
-  };
-}
-
-async function ensureDeck() {
-  const key = filterKey();
-  if (deck.key === key) return;
-  const { list, count, truncated, note } = await fetchStack();
-  deck.list = list;
-  deck.seen = 0;
-  deck.key = key;
-  deck.total = count;
-  deck.truncated = truncated;
-  deck.note = note;
-}
-
-export function invalidateDeck() {
-  deck.key = null;
-}
-
 // ── Was ist heute los? ────────────────────────────────────────────────────────────
 
 /**
@@ -166,8 +58,8 @@ export function invalidateDeck() {
 export async function renderStart(view, ctx) {
   clear(view).append(loadingBlock(2));
 
-  // Fails soft: no events is a normal Tuesday, and a start page that refuses to draw because
-  // the calendar endpoint is down would take the whole app with it.
+  // No events is a normal Tuesday, and a calendar that cannot be read is not the same thing:
+  // the page draws either way, and says which of the two it is.
   //
   // The start page is the UNFILTERED view and shows every Termin that is on today, however
   // much it costs and whatever the family last asked the deck for. Only the ring narrows it,
@@ -177,7 +69,13 @@ export async function renderStart(view, ctx) {
   // the same call — the rows come back sorted by start, so a small limit truncates the FUTURE
   // first, but only until a fortnight holds more than the limit. 32 Termine in the next
   // fourteen days at the widest ring, so 200 is slack, not a guess.
-  const events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+  let events = [];
+  let failed = false;
+  try {
+    events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+  } catch {
+    failed = true;
+  }
   const today = events.filter((e) => dayDiff(e.next_occurrence) === 0);
   const next = events.find((e) => (dayDiff(e.next_occurrence) ?? -1) > 0);
 
@@ -196,15 +94,19 @@ export async function renderStart(view, ctx) {
           ? today.map((ev) => eventRow(ev, {
             variant: "start",
             accent: true,
-            onOpen: (e) => ctx.navigate(`#/termin/${e.id}`),
-            onMark: draw,
+            onMark: () => keepFocus(view, draw),
           }))
           : [h("div.panel.dashed", { style: "border-radius:14px" },
             h("p.note", { style: "margin:0" },
-              next
-                ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
-                : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
-                  + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."))])),
+              failed
+                ? "Die Termine konnten gerade nicht geladen werden."
+                : next
+                  ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
+                  : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
+                    + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."),
+            failed
+              ? h("button.btn", { type: "button", style: "margin-top:12px", onclick: () => renderStart(view, ctx) }, "Nochmal")
+              : null)])),
 
       h("section.stack-v.start-go",
         h("p.note", { style: "margin:0;font-size:var(--fs-base)" },
@@ -307,6 +209,7 @@ export async function renderSetup(view, ctx) {
   clear(view).append(loadingBlock(2));
   await people();
 
+  const redraw = () => keepFocus(view, draw);
   const draw = () => {
     const { youngest } = group();
     const roster = household();
@@ -326,7 +229,7 @@ export async function renderSetup(view, ctx) {
             onclick: () => {
               const next = on ? setup.present.filter((x) => x !== p.id) : [...setup.present, p.id];
               setSetup({ present: next });
-              draw();
+              redraw();
             },
           },
           h("span.av", p.initial),
@@ -335,7 +238,9 @@ export async function renderSetup(view, ctx) {
         roster.length
           ? null
           : h("p.note", { style: "margin:0" },
-            "Noch niemand angelegt. Unter Einstellungen → „Wer gehört dazu“ tragt ihr ein, wer mitkommt."),
+            !cache.people
+              ? "Wer dazugehört, konnte gerade nicht geladen werden."
+              : "Noch niemand angelegt. Unter Einstellungen → „Wer gehört dazu“ tragt ihr ein, wer mitkommt."),
         youngest !== null && youngest <= 2
           ? h("p.note", { style: "margin:0" },
             "Mit einem Einjährigen entscheidet der Kinderwagen alles — und genau das hat bei kaum einem Ort jemand geprüft. "
@@ -343,7 +248,7 @@ export async function renderSetup(view, ctx) {
           : null),
 
       section("Wie viel Zeit habt ihr?", "eine Antwort",
-        h("div.wrap", ...HOURS.map((hh) => chip(hh, setup.hours === hh, () => { setSetup({ hours: hh }); draw(); })))),
+        h("div.wrap", ...HOURS.map((hh) => chip(hh, setup.hours === hh, () => { setSetup({ hours: hh }); redraw(); })))),
 
       section("Worauf habt ihr Lust?", "mehrere möglich",
         h("div.wrap", ...WISHES.map((w) => chip(w.label, setup.wishes.includes(w.id), () => {
@@ -351,14 +256,14 @@ export async function renderSetup(view, ctx) {
             ? setup.wishes.filter((x) => x !== w.id)
             : [...setup.wishes, w.id];
           setSetup({ wishes: next });
-          draw();
+          redraw();
         })))),
 
       section("Wie weit fahren?", "echte Fahrzeit",
-        h("div.wrap", ...RINGS.map((r) => chip(`≤ ${r} Min`, setup.ring === r, () => { setSetup({ ring: r }); draw(); })))),
+        h("div.wrap", ...RINGS.map((r) => chip(`≤ ${r} Min`, setup.ring === r, () => { setSetup({ ring: r }); redraw(); })))),
 
       section("Neu oder bewährt?", "eine Antwort",
-        h("div.wrap", ...NOVELTY.map(([id, label]) => chip(label, setup.novelty === id, () => { setSetup({ novelty: id }); draw(); })))),
+        h("div.wrap", ...NOVELTY.map(([id, label]) => chip(label, setup.novelty === id, () => { setSetup({ novelty: id }); redraw(); })))),
 
       /**
        * Budget. Free is the normal case and the filter says so.
@@ -369,7 +274,7 @@ export async function renderSetup(view, ctx) {
        */
       section("Was darf es kosten?", "pro Person",
         h("div.wrap", ...BUDGETS.map(([id, label]) =>
-          chip(label, setup.budget === id, () => { setSetup({ budget: id }); draw(); }))),
+          chip(label, setup.budget === id, () => { setSetup({ budget: id }); redraw(); }))),
         setup.budget === "frei"
           ? h("p.note", { style: "margin:0" },
             "Orte ohne erfassten Eintritt gelten als kostenlos — Wald, Wiese und Weg kosten nichts. "
@@ -381,7 +286,7 @@ export async function renderSetup(view, ctx) {
       // throw away 92% of the deck on the strength of a field almost nobody has filled —
       // which is the same argument the note under "Wer ist dabei?" already makes.
       section("Sonstiges", "an Hitzetagen",
-        h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); draw(); })),
+        h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); redraw(); })),
         setup.cool
           ? h("p.note", { style: "margin:0" },
             "Nur Höhlen, Wasser und Orte mit erfasstem Schatten. Das ist wenig — dafür sitzt "
@@ -396,31 +301,41 @@ export async function renderSetup(view, ctx) {
         }, "Karten zeigen"),
         h("button.btn.quiet", {
           type: "button",
-          onclick: () => { resetSetup(); invalidateDeck(); draw(); },
+          onclick: () => { resetSetup(); invalidateDeck(); redraw(); },
         }, "Alles zurücksetzen"))));
   };
 
   /** The live "how many places match" line, which is also the honest empty warning. */
+  let counting = 0;
+  let counted = false;
   function countBlock() {
-    const box = h("div.count-line", h("b", "…"), h("span.muted", "wird gezählt"));
+    const box = h("div.count-line", { role: "status" }, h("b", "…"), h("span.muted", "wird gezählt"));
     invalidateDeck();
-    fetchStack().then(({ list, count, truncated, note }) => {
+    // One question for a row of quick taps, and only the last one's answer is shown.
+    clearTimeout(counting);
+    counting = setTimeout(() => count(box), counted ? 250 : 0);
+    counted = true;
+    return box;
+  }
+
+  function count(box) {
+    fetchStack().then(({ list, count, more, note }) => {
+      if (!box.isConnected) return;
       const thin = list.filter((o) => !isEvent(o) && (o.endorsement || 0) < 4).length;
-      clear(box).append(
+      fill(box,
         h("b", String(count)),
         h("span.muted",
           count === 0
             ? "Orte passen dazu. Nimm den Umkreis weiter auf, streich einen Wunsch oder hebe das Budget an."
             : count === 1
               ? "Ort passt dazu — knapp, aber immerhin."
-              : truncated
+              : more
                 ? `Orte passen dazu. Im Stapel liegen die ersten ${list.length}, ${thin} davon kaum beschrieben.`
                 : `Orte passen dazu, ${thin} davon kaum beschrieben.`),
         note ? h("span.mono.dim", { style: "flex-basis:100%" }, note) : null);
     }).catch(() => {
       clear(box).append(h("span.muted", "Der Server antwortet nicht — die Zahl steht erst, wenn er wieder da ist."));
     });
-    return box;
   }
 
   draw();
@@ -436,7 +351,7 @@ export async function renderStack(view, ctx) {
     clear(view).append(stateBlock(
       err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
       err.offline
-        ? "Der Stapel braucht eine Verbindung. Umkreis und Listen laufen aus dem Zwischenspeicher weiter."
+        ? "Der Stapel braucht eine Verbindung. Der Umkreis läuft aus dem Zwischenspeicher weiter."
         : err.message,
       h("button.btn", { type: "button", onclick: () => { invalidateDeck(); renderStack(view, ctx); } }, "Nochmal"),
       h("button.btn", { type: "button", onclick: () => ctx.navigate("#/einstellen") }, "Tag ändern")));
@@ -452,8 +367,8 @@ function drawDeck(view, ctx) {
   const box = h("div.deckwrap");
 
   box.append(h("div.deck-head",
-    h("span", remaining.length ? `Vorschlag ${deck.seen + 1} von ${loaded}` : "Stapel leer"),
-    h("span", deck.truncated
+    h("span", remaining.length ? `Vorschlag ${deck.seen + 1} von ${loaded}` : deck.more ? "Weitere Karten" : "Stapel leer"),
+    h("span", deck.more
       ? `${deck.total} passen · ${deck.list.length} geladen`
       : `${deck.total} passen zur Einstellung`)));
 
@@ -462,7 +377,12 @@ function drawDeck(view, ctx) {
   const deckEl = h("div.deck");
   box.append(deckEl);
 
-  if (!remaining.length) {
+  // Asked for while the last cards are still being looked at, so the stack does not stop there.
+  if (deck.more && remaining.length < 3) fetchMore(deckEl, view, ctx);
+
+  if (!remaining.length && deck.more) {
+    deckEl.append(loadingBlock(2));
+  } else if (!remaining.length) {
     deckEl.append(h("div.deck-empty",
       h("span.display", { style: "font-size:var(--fs-screen)" }, "Stapel durch."),
       h("p.note", { style: "margin:0" },
@@ -478,7 +398,7 @@ function drawDeck(view, ctx) {
   }
 
   const marked = isEvent(current) && isMarked(current.id);
-  box.append(
+  box.append(...[
     h("div.deck-actions",
       h("button.not", {
         type: "button", disabled: !current,
@@ -499,11 +419,28 @@ function drawDeck(view, ctx) {
       h("small", !current ? "" : isEvent(current)
         ? (marked ? "nochmal tippen hebt auf" : "Erinnerung am Vortag")
         : navTarget(current).short))),
+    deck.eventsFailed ? h("p.deck-hint", "Termine konnten gerade nicht geladen werden.") : null,
     h("p.deck-hint", isEvent(current)
       ? "Wischen: links weglegen · rechts vormerken · tippen fürs Detailblatt"
-      : "Wischen: links weglegen · rechts nehmen · tippen für Details"));
+      : "Wischen: links weglegen · rechts nehmen · tippen für Details"),
+  ].filter(Boolean));
 
   clear(view).append(box);
+}
+
+/** The next page of the stack; redraws only when somebody is waiting at its end. */
+function fetchMore(deckEl, view, ctx) {
+  const waiting = () => deckEl.isConnected && !deckEl.querySelector(".deck-card");
+  loadMore().then(() => {
+    if (waiting()) drawDeck(view, ctx);
+  }).catch((err) => {
+    // With cards still on the table there is nothing to say: the next one drawn asks again.
+    if (!waiting()) return;
+    fill(deckEl, stateBlock(
+      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
+      "Es gibt noch mehr Karten, sie konnten gerade nicht geladen werden.",
+      h("button.btn", { type: "button", onclick: () => drawDeck(view, ctx) }, "Nochmal")));
+  });
 }
 
 /**
@@ -686,7 +623,7 @@ function fling(card, dir, done) {
  * because the next `await` added above one of those calls reopens it silently.
  */
 const redrawer = (view, ctx) => () => {
-  if (view.isConnected) drawDeck(view, ctx);
+  if (view.isConnected) keepFocus(view, () => drawDeck(view, ctx));
   else ctx.navigate("#/stapel");
 };
 
@@ -706,22 +643,12 @@ async function dismiss(outing, view, ctx) {
 
   // An event cannot be snoozed: `snooze` writes to the outing row, and there isn't one. It
   // also does not need to be. The thing expires by itself, usually this week.
-  if (isEvent(outing)) {
-    deck.list = deck.list.filter((o) => o !== outing);
-    deck.seen += 1;
-    deck.total = Math.max(0, deck.total - 1);
-    repaint();
-    return;
-  }
-
-  deck.list = deck.list.filter((o) => o.id !== outing.id);
-  deck.seen += 1;
-  // A snooze really does shrink the matching set on the server, so the header count follows.
-  deck.total = Math.max(0, deck.total - 1);
+  decide(outing, "weg");
   repaint();
+  if (isEvent(outing)) return;
 
   try {
-    await api.snooze(outing.id, 28, "nicht heute");
+    await snoozePlace(outing.id);
   } catch (err) {
     toast(`Konnte nicht weggelegt werden: ${err.message}`);
   }
@@ -742,8 +669,7 @@ async function take(outing, view, ctx) {
     });
     if (on) unseeNotifs();
     invalidateNotifs();
-    deck.list = deck.list.filter((o) => o !== outing);
-    deck.seen += 1;
+    decide(outing, "ja");
     repaint();
     toast(on
       ? `„${outing.title}“ vorgemerkt · ${markNote(outing).replace("Vorgemerkt · ", "")}.`
@@ -751,16 +677,12 @@ async function take(outing, view, ctx) {
     return;
   }
 
-  deck.list = deck.list.filter((o) => o.id !== outing.id);
-  deck.seen += 1;
+  decide(outing, "ja");
   repaint();
 
   const nav = navTarget(outing);
   try {
-    const fav = await favourites({ create: true });
-    await api.addToCollection(fav.id, outing.id);
-    rememberMembership(fav.id, outing.id, true);
-    cache.collections = null;
+    await setFavourite(outing, true);
     toast(`„${outing.name}“ ist Favorit · ${nav.note}.`, {
       label: "Navi",
       run: () => window.open(nav.url, "_blank", "noopener"),

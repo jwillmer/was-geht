@@ -18,7 +18,7 @@
 
 import * as api from "./api.js";
 import { household, humanDate, PAYOFF_LABELS, payoffLabel } from "./format.js";
-import { invalidateDeck } from "./heute.js";
+import { invalidateDeck } from "./deck.js";
 import { markLine } from "./cards.js";
 import { accountNeeded, guestLine } from "./guest-ui.js";
 import { photoLinks } from "./review.js";
@@ -26,7 +26,7 @@ import { householdError, householdTitle, previewLines, PENDING_KEY, whenLabel } 
 import {
   cache, checkHousehold, forgetAccount, invalidatePeople, isDevice, meta, people, rememberMembers,
 } from "./state.js";
-import { clear, fill, h, openScreen, openSheet, s, section, toast } from "./ui.js";
+import { clear, fill, h, keepFocus, openScreen, openSheet, s, section, toast } from "./ui.js";
 
 /** Rows the mock reserves space for. None of them do anything yet, and they say so. */
 const LATER = [
@@ -573,7 +573,7 @@ function deviceError(err, what) {
 /** Who is currently in the house, short enough to sit under a row label. */
 function householdLine() {
   const roster = household();
-  if (!roster.length) return "Noch niemand angelegt";
+  if (!roster.length) return cache.people ? "Noch niemand angelegt" : "Konnte gerade nicht geladen werden";
   const label = (p) => (p.adult || typeof p.age !== "number" ? p.name : `${p.name} ${p.age}`);
   const shown = roster.slice(0, 4).map(label);
   const rest = roster.length - shown.length;
@@ -751,12 +751,12 @@ async function personSheet(person, redraw) {
     const tagRow = h("div.wrap");
     const scopeRow = h("div.pickpair");
 
-    const pickPair = (row, options, isOn, choose) => fill(row,
+    const pickPair = (row, options, isOn, choose) => keepFocus(row, () => fill(row,
       ...options.map(([value, label]) => h("button.pickbtn", {
         type: "button",
         "aria-pressed": isOn(value) ? "true" : "false",
         onclick: () => choose(value),
-      }, label)));
+      }, label))));
 
     const drawAge = () => {
       // An adult has no age in this app: nothing in the product depends on it, and asking
@@ -765,7 +765,7 @@ async function personSheet(person, redraw) {
       if (ageBlock.hidden) { clear(ageBlock); return; }
       const step = (delta) => {
         draft.age = Math.min(MAX_KID_AGE, Math.max(0, draft.age + delta));
-        drawAge();
+        keepFocus(ageBlock, drawAge);
       };
       fill(ageBlock,
         h("span.kicker", `Alter · Geburtsjahr ${THIS_YEAR - draft.age}`),
@@ -790,7 +790,7 @@ async function personSheet(person, redraw) {
         "aria-pressed": on ? "true" : "false",
         onclick: () => {
           draft.likes = on ? draft.likes.filter((k) => k !== key) : [...draft.likes, key];
-          drawTags();
+          keepFocus(tagRow, drawTags);
         },
       }, label);
     }));
@@ -849,7 +849,7 @@ async function personSheet(person, redraw) {
       saveBtn,
       isNew ? null : removeButton(person, close, redraw),
     ];
-  });
+  }, { focusField: isNew });
 }
 
 /**

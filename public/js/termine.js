@@ -18,7 +18,7 @@ import {
   summaryLine,
 } from "./format.js";
 import { isMarked, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
-import { clear, h, loadingBlock, s, stateBlock, toast } from "./ui.js";
+import { clear, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
 import { hostLink, hostPicker, learnHostKinds, openHostScreen } from "./veranstalter.js";
 
 /** Four weeks. The number is the tab's promise and is written down once, here. */
@@ -112,8 +112,7 @@ function markButton(ev, after) {
   const btn = h("button.markbtn", {
     type: "button",
     "aria-label": "Vormerken",
-    onclick: (e) => {
-      e.stopPropagation();
+    onclick: () => {
       const on = toggleMark(ev, (err) => {
         // The server refuses exactly one thing: a Termin that has already happened. Redraw
         // from the mirror it just put back, so the bell matches what is actually stored.
@@ -149,8 +148,11 @@ export const eventTags = (ev) => (ev.payoff?.length
  *
  * The time column leads because it is the whole difference between an event and a place, and
  * the bell is a 44px target on the right where a thumb already is.
+ *
+ * The title is a link stretched over the whole row (app.css), so a tap anywhere opens the
+ * Termin, and so do the keyboard and a screen reader.
  */
-export function eventRow(ev, { onOpen, onMark, accent = false, variant = "calendar" } = {}) {
+export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = {}) {
   const { from, to } = eventTimes(ev);
   const marked = isMarked(ev.id);
   const c = costOf(ev);
@@ -175,7 +177,7 @@ export function eventRow(ev, { onOpen, onMark, accent = false, variant = "calend
     ...eventTags(ev),
   ].filter(Boolean);
 
-  return h(`div.evrow${accent ? ".today" : ""}`, { onclick: () => onOpen?.(ev) },
+  return h(`div.evrow${accent ? ".today" : ""}`, null,
     h("div.when",
       // A clock and a word are not the same width. `ganztags` gets the smaller mono so the
       // time column stays one column instead of shoving the title across.
@@ -183,7 +185,7 @@ export function eventRow(ev, { onOpen, onMark, accent = false, variant = "calend
       to ? h("span.till", "bis") : null,
       to ? h("span.end", to) : (runs && from ? h("span.end", "mehrtägig") : null)),
     h("div.what",
-      h("h3", ev.title),
+      h("h3", h("a", { href: `#/termin/${ev.id}` }, ev.title)),
       // The start page has room for a sentence and is answering "what is on"; the calendar is
       // a timetable and answers "when", so it keeps the rows scannable and leaves the prose
       // to the sheet. Same component, two jobs.
@@ -215,11 +217,11 @@ export async function renderTermine(view, ctx) {
   let hosts = { items: [], total: 0, events: 0 };
   try {
     // The bells are drawn from a local mirror; refreshing it first is what makes a Termin the
-    // other phone marked show up here already belled. The organiser list is soft: it decides
-    // one control at the top and must not be able to take the calendar down with it.
+    // other phone marked show up here already belled. The organiser list may fail alone: it
+    // decides one control at the top and must not be able to take the calendar down with it.
     const [list, hostList] = await Promise.all([
-      api.listEvents({ ...CALENDAR_FILTER, hostId }, { soft: false }),
-      api.listHosts(CALENDAR_FILTER),
+      api.listEvents({ ...CALENDAR_FILTER, hostId }),
+      api.listHosts(CALENDAR_FILTER).catch(() => hosts),
       refreshMarks(),
     ]);
     events = list;
@@ -227,12 +229,10 @@ export async function renderTermine(view, ctx) {
     learnHostKinds(hosts.kinds);
   } catch (err) {
     clear(view).append(stateBlock(
-      err.offline ? "Kein Netz." : err.unsupported ? "Der Server kennt noch keine Termine." : "Der Server antwortet nicht.",
+      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
       err.offline
         ? "Termine kommen frisch vom Server — sie laufen ab, deshalb liegt hier keine Kopie."
-        : err.unsupported
-          ? "Dieser Server hat den Termin-Endpunkt noch nicht. Orte und Karte laufen weiter."
-          : err.message,
+        : err.message,
       h("button.btn", { type: "button", onclick: () => renderTermine(view, ctx) }, "Nochmal")));
     return;
   }
@@ -289,8 +289,7 @@ export async function renderTermine(view, ctx) {
         ...group.rows.map((ev) => eventRow(ev, {
           accent: group.diff === 0,
           variant: "calendar",
-          onOpen: (e) => ctx.navigate(`#/termin/${e.id}`),
-          onMark: draw,
+          onMark: () => keepFocus(view, draw),
         }))));
     }
 
@@ -355,10 +354,12 @@ export async function renderEventDetail(view, id, ctx) {
           ? "Termine kommen frisch vom Server; im Zwischenspeicher liegen nur die Orte."
           : err.message,
       h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück"),
+      err.status === 404 ? null : h("button.btn", { type: "button", onclick: () => renderEventDetail(view, id, ctx) }, "Nochmal"),
       h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Zum Kalender")));
     return;
   }
 
+  if (view.isConnected) pageTitle(ev.title);
   api.recordInteraction("opened", [`e${ev.id}`]);
   drawEvent(view, ev, ctx);
 }
@@ -394,7 +395,7 @@ function eventHero(ev, ctx) {
           h("span", "tippen für nächstes Bild"))
         : null,
       h("div.meta", eventPlace(ev)),
-      h("h2", ev.title),
+      h("h1", ev.title),
       // Inside the caption, so a long author wraps and pushes the title up instead of being
       // cut to an ellipsis: the sheet is where the whole credit is readable.
       credit));
