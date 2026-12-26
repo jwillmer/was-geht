@@ -147,15 +147,16 @@ test("a visit nobody could have made is refused with a sentence, a long note is 
 
   assert.equal((await visit({})).status, 201);
   assert.equal((await visit({ note: "x".repeat(5_000), rating: null, kidsAges: [1, 3, 6] })).status, 201);
+  assert.equal((await visit({ kidsAges: [3, null] })).status, 201, "a child without a birth year");
   for (const bad of [
     { note: "x".repeat(5_001) },
-    { weather: "x".repeat(201) },
+    { weather: "x".repeat(5_001) },
     { clientRef: "x".repeat(201) },
     { rating: 99 },
     { rating: "abc" },
     { visitedOn: "gestern" },
     { visitedOn: "2026-02-31" },
-    { kidsAges: Array(21).fill(3) },
+    { kidsAges: Array(101).fill(3) },
     { kidsAges: ["x".repeat(1000)] },
   ]) {
     const res = await visit(bad);

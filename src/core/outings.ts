@@ -14,6 +14,7 @@ import {
   MAX_LIST_NAME,
   MAX_LISTS,
   MAX_NOTE_LENGTH,
+  MAX_PEOPLE,
   MAX_SHORT_TEXT,
   MAX_VISITS,
   recordedRows,
@@ -847,17 +848,23 @@ export function findFallback(
   };
 }
 
-/** What the phone sent for a visit, before it goes into the one table nothing can rebuild. */
+/**
+ * What the phone sent for a visit, before it goes into the one table nothing can rebuild. Refuses
+ * only what the app never sends: a visit made offline and refused here is lost (`js/api.js`).
+ */
 function checkVisit(v: Parameters<typeof addVisit>[2]): void {
-  if (v.visitedOn !== undefined && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
+  if (v.visitedOn != null && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
   if (v.rating != null && !(Number.isInteger(v.rating) && v.rating >= 1 && v.rating <= 5)) {
     throw new LimitError(400, "Die Bewertung geht von 1 bis 5.");
   }
-  if (v.kidsAges != null && !(v.kidsAges.length <= 20 && v.kidsAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 130))) {
+  // A child in the roster without a birth year comes as null, and the visit still counts.
+  const ages = v.kidsAges as unknown;
+  const isAge = (a: unknown): boolean => a === null || (Number.isInteger(a) && Math.abs(a as number) <= 130);
+  if (ages != null && !(Array.isArray(ages) && ages.length <= MAX_PEOPLE && ages.every(isAge))) {
     throw new LimitError(400, "Das Alter der Kinder ist ungültig.");
   }
   checkText("Notiz", v.note, MAX_NOTE_LENGTH);
-  checkText("Wetter", v.weather, MAX_SHORT_TEXT);
+  checkText("Wetter", v.weather, MAX_NOTE_LENGTH);
   checkText("Kennung", v.clientRef, MAX_SHORT_TEXT);
 }
 
