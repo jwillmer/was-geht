@@ -30,7 +30,7 @@ import { markLine, outingRow } from "./cards.js";
 import { CALENDAR_DAYS, eventRow } from "./termine.js";
 import { invalidateNotifs } from "./notifs.js";
 import { checkPhone, reminderLine } from "./reminders.js";
-import { clear, failBlock, fill, h, loadingBlock, openSheet, toast } from "./ui.js";
+import { armedButton, clear, failBlock, fill, h, loadingBlock, openSheet, toast } from "./ui.js";
 
 export async function renderListen(root, { navigate }) {
   clear(root).append(loadingBlock(3));
@@ -116,7 +116,10 @@ function collectionCard(collection, open, redraw) {
       collection.kind === "favourites"
         ? "Nach rechts gewischt oder mit dem Stern gemerkt."
         : api.guestSession() ? "Selbst angelegt." : "Selbst angelegt · für den ganzen Haushalt."),
-    pills);
+    pills,
+    collection.kind !== "favourites" && deviceMayUi("editList")
+      ? h("button.linkbtn", { type: "button", style: "margin-top:6px", onclick: () => editListSheet(collection, redraw) }, "Bearbeiten")
+      : null);
 
   collectionMembers(collection).then(({ items, complete }) => {
     clear(pills);
@@ -411,13 +414,8 @@ export function newListSheet(onDone, outingToAdd = null) {
         toast(`Liste „${name}“ angelegt${outingToAdd ? ". Der Ort ist drin." : "."}`);
         onDone?.();
       } catch (err) {
-        // The server stores a slug per list and it has to be unique, so "Für Regentage" and
-        // "für regentage!" collide — as a raw SQL error, which is nobody's idea of an answer.
-        const clash = /UNIQUE|slug/i.test(err.message || "");
-        toast(err.offline
-          ? "Ohne Internet lässt sich keine Liste anlegen."
-          : clash
-            ? `Eine Liste mit fast diesem Namen gibt es schon. Nimm einen anderen.`
+        toast(err.offline ? "Ohne Internet lässt sich keine Liste anlegen."
+          : err.status === 409 ? err.message
             : failText(err));
       }
     };
@@ -426,6 +424,43 @@ export function newListSheet(onDone, outingToAdd = null) {
       h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: create }, "Anlegen")),
     ];
   }, { focusField: true });
+}
+
+/** Another name for a list, or the end of it. Both need the server's answer, so neither waits for a signal. */
+function editListSheet(collection, onDone) {
+  openSheet("Liste bearbeiten", (close) => {
+    const input = h("input", { type: "text", "aria-label": "Name der Liste" });
+    input.value = collection.name;
+    const change = async (write, done) => {
+      try {
+        await write();
+      } catch (err) {
+        // Deleted on another phone in the meantime: the page shows what there is.
+        if (err.status !== 404) {
+          toast(err.offline || err.timeout ? "Dafür braucht ihr Internet."
+            : err.status === 409 ? err.message
+              : failText(err));
+          return;
+        }
+      }
+      cache.collections = null;
+      close();
+      toast(done);
+      onDone();
+    };
+    const rename = async () => {
+      const name = input.value.trim();
+      if (!name) return;
+      if (name === collection.name) { close(); return; }
+      await change(() => api.renameCollection(collection.id, name), `Die Liste heißt jetzt „${name}“.`);
+    };
+    return [
+      h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: rename }, "Speichern")),
+      ...armedButton("Liste löschen", "Wirklich löschen?",
+        api.guestSession() ? "Die Orte selbst bleiben." : "Sie ist dann für alle im Haushalt weg. Die Orte selbst bleiben.",
+        () => change(() => api.deleteCollection(collection.id), `Liste „${collection.name}“ gelöscht.`)),
+    ];
+  });
 }
 
 /** Puts an outing into (or out of) any list, from the detail sheet. */

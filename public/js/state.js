@@ -592,13 +592,17 @@ const needsServer = ({ kind }) => kind !== "snoozed" && kind !== "hidden";
 
 const withChanges = (items) => changes.reduce(applyChange, items);
 
-function applyChange(items, { id, kind, until }) {
+function applyChange(items, { id, kind, until, on }) {
   if (kind === "hidden") return items.filter((o) => o.id !== id);
   return items.map((o) => {
     if (id !== null && o.id !== id) return o;
     if (kind === "snoozed") return { ...o, snoozed_until: until };
     if (kind === "back") return { ...o, snoozed_until: null };
-    if (kind === "visited") return { ...o, visits: (o.visits || 0) + 1, last_visit: todayKey() };
+    if (kind === "visited") return { ...o, visits: (o.visits || 0) + 1, last_visit: on > (o.last_visit ?? "") ? on : o.last_visit };
+    if (kind === "unvisited") {
+      const visits = Math.max(0, (o.visits || 0) - 1);
+      return { ...o, visits, last_visit: visits ? o.last_visit : null };
+    }
     return o;
   });
 }

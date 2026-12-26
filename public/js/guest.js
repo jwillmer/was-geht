@@ -378,27 +378,25 @@ export function createGuestStore({
     return ok(201, { id });
   });
 
-  /**
-   * Rename a list. The server has no route for this yet; answered like the create, with the
-   * same slug rule, and `{ok:true}` as the other list writes answer.
-   */
+  /** PATCH /api/collections/:id → 200 {id, name} | 400 | 404 | 409; the favourites keep their name. */
   const renameCollection = (id, rawName) => change((doc) => {
+    if (id === FAVOURITES_ID) return ok(400, { error: "Die Favoriten lassen sich nicht umbenennen." });
     const list = listOf(doc, id);
     if (!list) return ok(404, { error: "no such collection" });
     const name = String(rawName ?? "").trim();
     if (!name) return ok(400, { error: "name required" });
     const slug = slugOf(name);
-    const taken = (doc.favouritesMade ? ["favoriten"] : [])
-      .concat(doc.lists.filter((l) => l.id !== id).map((l) => slugOf(l.name)));
+    const taken = ["favoriten"].concat(doc.lists.filter((l) => l.id !== id).map((l) => slugOf(l.name)));
     if (slug && taken.includes(slug)) {
       return ok(409, { error: "Im Haushalt gibt es schon eine Liste mit diesem Namen." });
     }
     list.name = name;
-    return ok(200, { ok: true });
+    return ok(200, { id, name });
   });
 
-  /** Delete a list. No server route yet either; the favourites list is not deletable. */
+  /** DELETE /api/collections/:id → 200 {ok:true} | 400 | 404; the favourites stay. */
   const deleteCollection = (id) => change((doc) => {
+    if (id === FAVOURITES_ID) return ok(400, { error: "Die Favoriten lassen sich nicht löschen." });
     const before = doc.lists.length;
     doc.lists = doc.lists.filter((l) => l.id !== id);
     return doc.lists.length === before ? ok(404, { error: "no such collection" }) : ok(200, { ok: true });
@@ -478,21 +476,11 @@ export function createGuestStore({
     return ok(201, { id, duplicate: false });
   });
 
-  /**
-   * Take a visit back, by `clientRef`, or by place and day (the latest of that day). The app
-   * has no session route for this; the answer is the assistant's, src/api/assist.ts:199.
-   */
-  const undoVisit = ({ clientRef, outingId, visitedOn } = {}) => change((doc) => {
-    let index = -1;
-    if (typeof clientRef === "string") index = doc.visits.findIndex((v) => v.clientRef === clientRef);
-    else {
-      for (let i = doc.visits.length - 1; i >= 0; i -= 1) {
-        if (doc.visits[i].outingId === Number(outingId) && doc.visits[i].visitedOn === visitedOn) { index = i; break; }
-      }
-    }
-    if (index === -1) return ok(404, { error: "no visit recorded for that place and day" });
-    const [gone] = doc.visits.splice(index, 1);
-    return ok(200, { outingId: gone.outingId, visitedOn: gone.visitedOn, removed: true });
+  /** DELETE /api/visits/:id → 200 {ok:true} | 404. */
+  const deleteVisit = (id) => change((doc) => {
+    const before = doc.visits.length;
+    doc.visits = doc.visits.filter((v) => v.id !== id);
+    return doc.visits.length === before ? ok(404, { error: "Diesen Besuch gibt es nicht." }) : ok(200, { ok: true });
   });
 
   // ── snoozes ──────────────────────────────────────────────────────────────────
@@ -801,6 +789,7 @@ export function createGuestStore({
         out.visitLog = [...mine]
           .sort((a, b) => (b.visitedOn.localeCompare(a.visitedOn)) || (a.id - b.id))
           .map((v) => ({
+            id: v.id,
             visited_on: v.visitedOn,
             rating: v.rating,
             note: v.note,
@@ -945,12 +934,15 @@ export function createGuestStore({
     }
     if (method === "PATCH") {
       if ((r = m(/^\/api\/people\/(-?\d+)$/))) return updatePerson(Number(r[1]), body);
+      if ((r = m(/^\/api\/collections\/(-?\d+)$/))) return renameCollection(Number(r[1]), body?.name);
       if ((r = m(/^\/api\/outings\/(\d+)\/facts$/))) return patchFacts(Number(r[1]), body);
       return null;
     }
     if (method === "DELETE") {
       if ((r = m(/^\/api\/events\/(\d+)\/bookmark$/))) return removeBookmark(Number(r[1]));
       if ((r = m(/^\/api\/people\/(-?\d+)$/))) return deletePerson(Number(r[1]));
+      if ((r = m(/^\/api\/visits\/(-?\d+)$/))) return deleteVisit(Number(r[1]));
+      if ((r = m(/^\/api\/collections\/(-?\d+)$/))) return deleteCollection(Number(r[1]));
       if ((r = m(/^\/api\/collections\/(-?\d+)\/items\/(\d+)$/))) return removeFromCollection(Number(r[1]), Number(r[2]));
       return null;
     }
@@ -964,7 +956,7 @@ export function createGuestStore({
     read, isUnsaved,
     ensureFavourites, listCollections, createCollection, renameCollection, deleteCollection,
     addToCollection, removeFromCollection, collectionItems, favourite, unfavourite,
-    addVisit, undoVisit,
+    addVisit, deleteVisit,
     snooze, unsnooze, unsnoozeAll,
     discard, undiscard, listDiscarded,
     patchFacts,

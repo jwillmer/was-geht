@@ -48,7 +48,9 @@ export const DEVICE_CONTROLS = {
   discard: { device: false, routes: [["POST", "/api/outings/:id/discard"]] },
   undiscard: { device: false, routes: [["POST", "/api/outings/:id/undiscard"]] },
   answerFact: { device: false, routes: [["PATCH", "/api/outings/:id/facts"]] },
+  deleteVisit: { device: false, routes: [["DELETE", "/api/visits/:id"]] },
   newList: { device: false, routes: [["POST", "/api/collections"]] },
+  editList: { device: false, routes: [["PATCH", "/api/collections/:id"], ["DELETE", "/api/collections/:id"]] },
   unsnoozeAll: { device: false, routes: [["POST", "/api/outings/unsnooze-all"]] },
 
   // ---- kept on a device

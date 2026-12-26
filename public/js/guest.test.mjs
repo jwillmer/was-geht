@@ -74,7 +74,10 @@ test("lists: create, refuse, rename, items, delete (server.ts:1864, outings.ts:1
   g.addToCollection(-2, 4);
   assert.deepEqual(g.collectionItems(-2), { status: 200, body: { items: [] }, refs: ["o3", "o4"] });
   assert.deepEqual(g.collectionItems(-99).refs, []);
-  assert.deepEqual(g.renameCollection(-2, "Sommer"), { status: 200, body: { ok: true } });
+  assert.deepEqual(g.renameCollection(-2, "Sommer"), { status: 200, body: { id: -2, name: "Sommer" } });
+  assert.equal(g.renameCollection(-2, "FAVORITEN").status, 409);
+  assert.equal(g.renameCollection(-1, "Sterne").status, 400);
+  assert.equal(g.deleteCollection(-1).status, 400);
   assert.deepEqual(g.listCollections().body.collections.map((c) => [c.kind, c.name, c.count]), [
     ["favourites", "Favoriten", 0], ["list", "Sommer", 2],
   ]);
@@ -120,16 +123,15 @@ test("a visit without kidsAges takes the roster's ages as kidAgesFrom does (peop
   assert.deepEqual(g.metaFamily().kids.map((k) => k.name), ["Ben", "Mia", "Nobirth"]);
 });
 
-test("undoing a visit answers as the assistant's undo (assist.ts:199)", () => {
+test("a guest deletes the visit the page shows, and only that one", () => {
   const { g } = store();
-  g.addVisit({ outingId: 2, clientRef: "a", visitedOn: "2026-12-01" });
-  g.addVisit({ outingId: 2, clientRef: "b", visitedOn: "2026-12-02" });
-  assert.deepEqual(g.undoVisit({ clientRef: "a" }), {
-    status: 200, body: { outingId: 2, visitedOn: "2026-12-01", removed: true },
-  });
-  assert.deepEqual(g.undoVisit({ outingId: 2, visitedOn: "2026-12-02" }).status, 200);
-  assert.equal(g.undoVisit({ clientRef: "a" }).status, 404);
-  assert.equal(g.overlay([{ id: 2 }])[0].visits, 0);
+  g.route("POST", "/api/visits", { outingId: 2, clientRef: "a", visitedOn: "2026-12-01" });
+  g.route("POST", "/api/visits", { outingId: 2, clientRef: "b", visitedOn: "2026-12-02" });
+  const log = () => g.overlay({ id: 2, visitLog: [] }).visitLog;
+  const { id } = log().find((v) => v.visited_on === "2026-12-01");
+  assert.deepEqual(g.route("DELETE", `/api/visits/${id}`), { status: 200, body: { ok: true } });
+  assert.deepEqual(log().map((v) => v.visited_on), ["2026-12-02"]);
+  assert.equal(g.route("DELETE", `/api/visits/${id}`).status, 404);
 });
 
 test("snooze answers {until}, and an expired one is ignored on read (server.ts:1655, outings.ts:238)", () => {

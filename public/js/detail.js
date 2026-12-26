@@ -23,7 +23,7 @@ import {
   detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
   skippedFacts,
 } from "./state.js";
-import { clear, failBlock, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
+import { armedButton, clear, failBlock, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
 
 const imageIndex = new Map();
 /** Places whose open questions were unfolded here. */
@@ -136,7 +136,7 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
         : null),
 
     nearbySection(outing),
-    visitsSection(outing),
+    visitsSection(root, outing, ctx),
     sourcesSection(outing),
 
     // Not on a paired device: a permanent decision is not one for whoever walks past the tablet.
@@ -355,7 +355,7 @@ function nearbySection(outing) {
     })));
 }
 
-function visitsSection(outing) {
+function visitsSection(root, outing, ctx) {
   const log = outing.visitLog || [];
   return section("Unsere Besuche", log.length ? `${log.length}×` : null,
     log.length
@@ -374,11 +374,29 @@ function visitsSection(outing) {
             v.rating ? h("span.stars", stars(v.rating)) : h("span.mono.dim", "ohne Note")),
           v.note ? h("p", v.note) : null,
           meta ? h("div.kicker", { style: "margin-top:6px" }, meta) : null,
-          markLine(v));
+          markLine(v),
+          (v.id || v.clientRef) && deviceMayUi("deleteVisit")
+            ? armedButton("Löschen", "Wirklich löschen?", null, () => takeBack(root, outing, v, ctx), "linkbtn")
+            : null);
       }))
       : h("div.panel.dashed", { style: "border-radius:12px" },
         h("p.note", { style: "margin:0" },
           "Hier wart ihr noch nicht.")));
+}
+
+/** Removes one visit, from its own button or from the toast right after it was entered. */
+async function takeBack(root, outing, visit, ctx, here = location.hash) {
+  try {
+    const res = await api.removeVisit({ ...visit, outingId: outing.id });
+    placeChanged(outing.id, { kind: "unvisited", queued: res?.queued === true });
+    toast(res?.queued ? "Besuch gelöscht. Wird übertragen, sobald ihr Internet habt." : "Besuch gelöscht.");
+    const isIt = (v) => (visit.id ? v.id === visit.id : v.clientRef === visit.clientRef);
+    const fresh = await afterWrite(outing, res, { ...outing, visitLog: (outing.visitLog || []).filter((v) => !isIt(v)) });
+    // The toast outlives the page it was made on.
+    if (location.hash === here) draw(root, fresh, ctx, { keepScroll: true });
+  } catch (err) {
+    toast(err.offline || err.timeout ? "Dafür braucht ihr Internet." : failText(err, "Löschen ging nicht"));
+  }
 }
 
 function sourcesSection(outing) {
@@ -447,9 +465,25 @@ function footer(root, outing, ctx) {
  * over time, so it is two taps, the children's ages come pre-filled from the household, and
  * it saves without a signal.
  */
+const FIRST_DAY = "2000-01-01";
+
 function ratingSheet(root, outing, ctx) {
   openSheet("Wie war's?", (close) => {
     let rating = 0;
+
+    const other = h("input", { type: "date", min: FIRST_DAY, max: todayKey(), "aria-label": "Tag des Besuchs", hidden: true });
+    const days = [["Heute", () => todayKey()], ["Gestern", () => { const d = new Date(); d.setDate(d.getDate() - 1); return todayKey(d); }], ["anderer Tag", () => other.value]];
+    let day = days[0][1];
+    const dayRow = h("div.wrap", ...days.map(([label, pick]) => h("button.chip", {
+      type: "button",
+      "aria-pressed": pick === day ? "true" : "false",
+      onclick: (e) => {
+        day = pick;
+        for (const chip of dayRow.children) chip.setAttribute("aria-pressed", chip === e.currentTarget ? "true" : "false");
+        other.hidden = label !== "anderer Tag";
+      },
+    }, label)));
+
     /**
      * Who was along, pre-filled but editable.
      *
@@ -465,7 +499,11 @@ function ratingSheet(root, outing, ctx) {
     const allKids = household().filter((p) => !p.adult);
     const present = new Set(allKids.filter((k) => setup.present.includes(k.id)).map((k) => k.id));
     // A child without a birth year was along all the same, but has no age to put on record.
-    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age).filter((age) => typeof age === "number");
+    // Ages are for the year of the visit, which "anderer Tag" may put in an earlier one.
+    const kidsAges = () => {
+      const yearsAgo = Number(todayKey().slice(0, 4)) - Number(day().slice(0, 4));
+      return allKids.filter((k) => present.has(k.id) && typeof k.age === "number").map((k) => k.age - yearsAgo).filter((age) => age >= 0);
+    };
 
     const whoRow = h("div.wrap");
     // Empty is a real answer — adults scouting a place is a visit worth recording — so it is
@@ -505,22 +543,35 @@ function ratingSheet(root, outing, ctx) {
     const saveBtn = h("button.btn.primary", {
       type: "button",
       onclick: async () => {
+        const visitedOn = day();
+        // A date field can be left empty, and typed past its `min` and `max`.
+        if (!visitedOn || visitedOn < FIRST_DAY || visitedOn > todayKey()) {
+          toast(visitedOn > todayKey() ? "Dieser Tag kommt erst noch." : "An welchem Tag wart ihr da?");
+          return;
+        }
         saveBtn.disabled = true;
         try {
           const visit = {
+            visitedOn,
             rating: rating || null,
             weather: weather.value.trim() || null,
             note: note.value.trim() || null,
           };
           const res = await api.addVisit({ outingId: outing.id, kidsAges: kidsAges(), ...visit });
           close();
-          toast(res?.queued
+          const here = location.hash;
+          let fresh = outing;
+          const entry = { id: res.id, clientRef: res.clientRef, visited_on: visitedOn, kids_ages: JSON.stringify(kidsAges()), ...visit };
+          toast(res.queued
             ? "Besuch gemerkt. Wird gespeichert, sobald ihr Internet habt."
-            : "Besuch gespeichert.");
-          placeChanged(outing.id, { kind: "visited", queued: res?.queued === true });
-          const entry = { visited_on: todayKey(), kids_ages: JSON.stringify(kidsAges()), ...visit };
-          const fresh = await afterWrite(outing, res, { ...outing, visitLog: [entry, ...(outing.visitLog || [])] });
-          draw(root, fresh, ctx);
+            : "Besuch gespeichert.",
+          deviceMayUi("deleteVisit") ? { label: "Rückgängig", run: () => takeBack(root, fresh, entry, ctx, here) } : null, 8000);
+          placeChanged(outing.id, { kind: "visited", on: visitedOn, queued: res.queued === true });
+          fresh = await afterWrite(outing, res, {
+            ...outing,
+            visitLog: [entry, ...(outing.visitLog || [])].sort((a, b) => b.visited_on.localeCompare(a.visited_on)),
+          });
+          if (location.hash === here) draw(root, fresh, ctx);
         } catch (err) {
           saveBtn.disabled = false;
           toast(failText(err));
@@ -529,7 +580,8 @@ function ratingSheet(root, outing, ctx) {
     }, "Eintragen");
 
     return [
-      h("p.note", { style: "margin:0" }, `${outing.name} · heute`),
+      h("p.note", { style: "margin:0" }, outing.name),
+      h("div.stack-v", { style: "gap:var(--sp-7)" }, dayRow, other),
       dots,
       section("Wer war dabei?", "vorbelegt · antippen, wenn es anders war", whoRow, whoNote),
       weather,

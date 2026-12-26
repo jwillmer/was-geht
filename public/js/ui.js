@@ -97,6 +97,30 @@ export function toast(message, action, ms = 5200) {
   toastTimer = setTimeout(() => clear(root), ms);
 }
 
+/**
+ * A button that asks twice, like "Person entfernen": the first tap arms it and shows `warning`
+ * underneath (none when the screen already says it), the second runs `run`. A destructive one
+ * (`.btn.dangerq`, the default) turns solid red once armed; a primary one stays as it is.
+ */
+export function armedButton(label, armedLabel, warning, run, cls = "btn.dangerq") {
+  const note = warning ? h("p.note.hharmed", { hidden: true }, warning) : null;
+  const btn = h(`button.${cls}`, { type: "button" }, label);
+  let armed = false;
+  btn.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      btn.textContent = armedLabel;
+      if (btn.classList.contains("dangerq")) btn.classList.replace("dangerq", "danger");
+      if (note) note.hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    await run();
+    btn.disabled = false;
+  });
+  return [btn, note];
+}
+
 // ── layers over the page ──────────────────────────────────────────────────────────
 
 let onLayers = () => {};

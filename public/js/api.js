@@ -277,6 +277,8 @@ async function durableWrite(method, path, body, label) {
     return answer;
   } catch (err) {
     if (!(err instanceof ApiError) || !unreached(err)) throw err;
+    // Without an answer in time it may have arrived all the same.
+    if (!err.offline) item.unsure = true;
     if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
       throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
     }
@@ -626,15 +628,48 @@ const newClientRef = () => (crypto.randomUUID
  * `clientRef` and `visitedOn` are minted here rather than on the server, because this write
  * can be parked in the outbox: a replay must land as the same visit, on the day it actually
  * happened, not the day the phone found a signal again.
+ *
+ * The answer carries the `clientRef` along, which is what `removeVisit` knows a visit by that has
+ * no number from the server yet.
  */
-export const addVisit = (visit) => durableWrite("POST", "/api/visits", {
-  clientRef: newClientRef(),
-  // The LOCAL day. The comment above promises "the day it actually happened", and the
-  // UTC day is not that day between midnight and 02:00 Berlin -- a visit logged on the
-  // way home from a late Saturday would be filed as Friday, permanently.
-  visitedOn: todayKey(),
-  ...visit,
-}, "Besuch");
+export async function addVisit(visit) {
+  const body = {
+    clientRef: newClientRef(),
+    // The LOCAL day. The comment above promises "the day it actually happened", and the
+    // UTC day is not that day between midnight and 02:00 Berlin -- a visit logged on the
+    // way home from a late Saturday would be filed as Friday, permanently.
+    visitedOn: todayKey(),
+    ...visit,
+  };
+  return { ...await durableWrite("POST", "/api/visits", body, "Besuch"), clientRef: body.clientRef };
+}
+
+/**
+ * Takes a visit back, by its number or, while this phone still holds it, by its `clientRef`. One
+ * that is gone already is a success: that is what was asked for.
+ */
+export async function removeVisit({ id, clientRef, outingId }) {
+  let known = id;
+  if (!known) {
+    // A replay under way may be sending it right now.
+    await flushing?.catch(() => {});
+    const parked = readOutbox().find((item) => item.body?.clientRef === clientRef);
+    if (parked && !parked.unsure) {
+      removeParked(parked.id);
+      return { ok: true };
+    }
+    // Sent, or perhaps sent: the same visit again answers with its number.
+    ({ id: known } = await request("POST", "/api/visits", parked?.body ?? { clientRef, outingId }, { timeout: WRITE_TIMEOUT }));
+    if (parked) removeParked(parked.id);
+    if (!known) return { ok: true };
+  }
+  try {
+    return await durableWrite("DELETE", `/api/visits/${known}`, undefined, "Besuch gelöscht");
+  } catch (err) {
+    if (err.status === 404) return { ok: true };
+    throw err;
+  }
+}
 
 export const snooze = (id, days, reason) =>
   durableWrite("POST", `/api/outings/${id}/snooze`, { days, reason }, "Nicht heute");
@@ -663,6 +698,11 @@ export const createCollection = (name, kind = "list") =>
 
 /** The account's favourites list, made on first use; `{ id }`. A paired device may call it too. */
 export const ensureFavourites = () => request("POST", "/api/favourites", {});
+
+export const renameCollection = (id, name) => request("PATCH", `/api/collections/${id}`, { name });
+
+/** The list and what is on it; the places themselves stay. */
+export const deleteCollection = (id) => request("DELETE", `/api/collections/${id}`);
 
 export const addToCollection = (collectionId, outingId) =>
   request("POST", `/api/collections/${collectionId}/items`, { outingId });

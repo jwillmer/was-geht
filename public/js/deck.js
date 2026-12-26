@@ -241,6 +241,6 @@ onPlaceChanged((id, { kind }) => {
     deck.decided.set(ref, "weg");
     return;
   }
-  if (kind === "back") deck.decided.delete(ref);
+  if (kind === "back" || kind === "unvisited") deck.decided.delete(ref);
   if (kind !== "favourite") deck.stale = true;
 });

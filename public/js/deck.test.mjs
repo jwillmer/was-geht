@@ -131,6 +131,22 @@ for (const guest of [false, true]) {
   });
 }
 
+test("a visit taken back puts the place in the stack again, and off „war ich schon“", async (t) => {
+  server(t, { guest: true });
+  state.setSetup({ novelty: "neu" });
+  await ensureDeck();
+  await state.corpus();
+  const { id, clientRef } = await api.addVisit({ outingId: 1 });
+  state.placeChanged(1, { kind: "visited", on: "2026-12-05" });
+  assert.ok(!ids().includes(1));
+  await api.removeVisit({ id, clientRef, outingId: 1 });
+  state.placeChanged(1, { kind: "unvisited" });
+  await ensureDeck();
+  assert.ok(ids().includes(1));
+  const { visits, last_visit } = (await state.corpus()).items.find((o) => o.id === 1);
+  assert.deepEqual([visits, last_visit], [0, null]);
+});
+
 test("a guest finds a laid-aside place that is not among the nearest", async (t) => {
   server(t, { places: 40, guest: true });
   await state.snoozePlace(33);

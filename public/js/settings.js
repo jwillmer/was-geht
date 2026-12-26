@@ -26,7 +26,7 @@ import { householdError, householdTitle, previewLines, PENDING_KEY, whenLabel } 
 import {
   cache, checkHousehold, forgetAccount, invalidatePeople, isDevice, meta, people, rememberMembers,
 } from "./state.js";
-import { clear, fill, h, keepFocus, openScreen, openSheet, s, section, toast } from "./ui.js";
+import { armedButton, clear, fill, h, keepFocus, openScreen, openSheet, s, section, toast } from "./ui.js";
 
 /** The gear. The header owns the button; this file owns the glyph. */
 export const gearIcon = () => s("svg", {
@@ -245,30 +245,6 @@ function copyButton(label, value, done) {
     }
   });
   return btn;
-}
-
-/**
- * A button that asks twice, like "Person entfernen": the first tap arms it and shows `warning`
- * underneath (none when the screen already says it), the second runs `run`. A destructive one
- * (`.btn.dangerq`, the default) turns solid red once armed; a primary one stays as it is.
- */
-function armedButton(label, armedLabel, warning, run, cls = "btn.dangerq") {
-  const note = warning ? h("p.note.hharmed", { hidden: true }, warning) : null;
-  const btn = h(`button.${cls}`, { type: "button" }, label);
-  let armed = false;
-  btn.addEventListener("click", async () => {
-    if (!armed) {
-      armed = true;
-      btn.textContent = armedLabel;
-      if (btn.classList.contains("dangerq")) btn.classList.replace("dangerq", "danger");
-      if (note) note.hidden = false;
-      return;
-    }
-    btn.disabled = true;
-    await run();
-    btn.disabled = false;
-  });
-  return [btn, note];
 }
 
 /** The invite code from a link (haushalt.js), taken once. */

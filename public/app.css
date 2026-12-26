@@ -713,7 +713,7 @@ a { color: var(--accent); }
   width: 100%; min-height: 78px; border: 1px solid var(--line2); border-radius: 12px;
   background: var(--card); font-size: var(--fs-base); padding: 11px; resize: none;
 }
-.sheet input[type="text"] {
+.sheet input[type="text"], .sheet input[type="date"] {
   flex: 1; min-width: 0; border: 1px solid var(--line2); border-radius: 12px;
   background: var(--card); font-size: var(--fs-base); padding: 12px 14px; outline: 0;
 }

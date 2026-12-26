@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addVisit, flushOutbox, getMeta, patchFacts, pendingWrites, removeBookmark, addBookmark, setDeviceSession,
+  addVisit, flushOutbox, getMeta, patchFacts, pendingWrites, removeBookmark, removeVisit, addBookmark, setDeviceSession,
   setGuestSession, snooze, unsnooze,
 } from "./api.js";
 
@@ -120,7 +120,7 @@ test("more than a hundred entries are all kept", async (t) => {
 test("a gateway that is down at the first attempt parks the entry; a refusal does not", async (t) => {
   for (const status of [502, 503, 504]) {
     const net = phone(t, () => status);
-    assert.deepEqual(await addVisit({ outingId: 1 }), { queued: true }, String(status));
+    assert.equal((await addVisit({ outingId: 1 })).queued, true, String(status));
     assert.equal(net.parked().length, 1);
   }
   for (const status of [400, 401, 500]) {
@@ -179,7 +179,7 @@ test("a visit that gets no answer is parked", async (t) => {
   phone(t, stalled);
   const saved = addVisit({ outingId: 1 });
   t.mock.timers.tick(20_000);
-  assert.deepEqual(await saved, { queued: true });
+  assert.equal((await saved).queued, true);
 });
 
 test("a slow answer is not a missing one: every piece that arrives gives it more time", async (t) => {
@@ -196,4 +196,49 @@ test("a slow answer is not a missing one: every piece that arrives gives it more
   await turn();
   pipe.close();
   assert.deepEqual((await read).tags, []);
+});
+
+const said = (status, body) => new Response(JSON.stringify(body), { status });
+
+test("a visit taken back before it left the phone is never sent", async (t) => {
+  const net = phone(t, offline);
+  const { clientRef, queued } = await addVisit({ outingId: 3 });
+  assert.equal(queued, true);
+  await removeVisit({ clientRef, outingId: 3 });
+  net.answer = () => 201;
+  assert.deepEqual(await flushOutbox(), { sent: 0, left: 0, dropped: [] });
+});
+
+test("a visit the server already has is deleted there, also when the phone never heard its number", async (t) => {
+  // No answer the first time: the server may have it. Asked again it names the visit.
+  const net = phone(t, () => 504);
+  const { clientRef } = await addVisit({ outingId: 3 });
+  const calls = [];
+  net.answer = ({ method, url, body }) => {
+    calls.push(`${method} ${url} ${body?.clientRef === clientRef}`);
+    return said(200, method === "POST" ? { id: 41, duplicate: true } : { ok: true });
+  };
+  await removeVisit({ clientRef, outingId: 3 });
+  assert.deepEqual(calls, ["POST /api/visits true", "DELETE /api/visits/41 false"]);
+  assert.equal(pendingWrites(), 0);
+});
+
+test("a visit sent by the replay in the meantime is still taken back", async (t) => {
+  const net = phone(t, offline);
+  const { clientRef } = await addVisit({ outingId: 3 });
+  net.answer = ({ method }) => said(200, method === "POST" ? { id: 41 } : { ok: true });
+  const replay = flushOutbox();
+  const calls = [];
+  const undo = removeVisit({ clientRef, outingId: 3 });
+  net.answer = ({ method, url }) => { calls.push(`${method} ${url}`); return said(200, method === "POST" ? { id: 41, duplicate: true } : { ok: true }); };
+  await Promise.all([replay, undo]);
+  assert.equal(calls.at(-1), "DELETE /api/visits/41");
+});
+
+test("deleting a visit waits for a signal, and one that is gone already counts as deleted", async (t) => {
+  const net = phone(t, offline);
+  assert.deepEqual(await removeVisit({ id: 7, outingId: 3 }), { queued: true });
+  net.answer = () => 404;
+  assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+  assert.deepEqual(await removeVisit({ id: 7, outingId: 3 }), { ok: true });
 });
