@@ -496,12 +496,20 @@ export function hwNextPage(html: string, pageUrl: string): string | null {
  */
 export const HW_MAX_PAGES = 8;
 
+/**
+ * How much of the calendar was read: `all` of it, `partial` (the list goes on, but we stopped on
+ * purpose at the horizon or the page cap), or `broken` (a page is missing in between or at the
+ * end, or the pager led nowhere sensible). Only the first two say anything about what is absent.
+ */
+export type Coverage = "all" | "partial" | "broken";
+
 export type PagedHarvest = {
   events: MunicipalEvent[];
   /** Pages that answered, page 1 included. */
   pagesFetched: number;
   /** Later pages that failed. Their town keeps what the earlier pages gave. */
   pagesFailed: number;
+  coverage: Coverage;
 };
 
 /**
@@ -532,7 +540,7 @@ export async function collectPages(
   opts: { horizonDay: string; maxPages?: number },
 ): Promise<PagedHarvest> {
   const first = parseFamily(family, firstBody, firstUrl);
-  const result: PagedHarvest = { events: first, pagesFetched: 1, pagesFailed: 0 };
+  const result: PagedHarvest = { events: first, pagesFetched: 1, pagesFailed: 0, coverage: "all" };
   if (family !== "hw_typo3") return result;
 
   const maxPages = opts.maxPages ?? HW_MAX_PAGES;
@@ -542,10 +550,16 @@ export async function collectPages(
   let body = firstBody;
   let page = first;
 
-  while (result.pagesFetched < maxPages) {
-    if (page.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) break;
+  while (true) {
     const next = hwNextPage(body, url);
-    if (!next || visited.has(next)) break;
+    if (!next) break;
+    if (result.pagesFetched >= maxPages || page.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) {
+      result.coverage = "partial";
+      break;
+    }
+    // Every way out from here leaves pages unread that the list says exist.
+    result.coverage = "broken";
+    if (visited.has(next)) break;
     visited.add(next);
 
     let nextBody: string | null;
@@ -566,6 +580,7 @@ export async function collectPages(
     });
     if (fresh.length === 0) break;
     result.events.push(...fresh);
+    result.coverage = "all";
     url = next;
     body = nextBody;
     page = fresh;

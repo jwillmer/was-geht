@@ -1,5 +1,5 @@
 import type { Db } from "../../db/index.ts";
-import { nowIso, tx } from "../../db/index.ts";
+import { tx } from "../../db/index.ts";
 import { cachedFetch, isCached } from "../../lib/http.ts";
 import { ENINGEN, haversineM } from "../../lib/geo.ts";
 import { finishRun, startRun } from "../run.ts";
@@ -231,12 +231,11 @@ export async function geocodeEventVenues(
       Boolean(opts.force),
     );
 
-    const now = nowIso();
     tx(db, () => {
       const write = db.prepare(
         `UPDATE event
             SET lat = ?, lon = ?, coord_precision = 'venue',
-                drive_minutes = coalesce(?, drive_minutes), last_seen_at = ?
+                drive_minutes = coalesce(?, drive_minutes)
           WHERE venue_text = ? AND municipality = ?
             AND starts_at >= date('now')`,
       );
@@ -244,7 +243,7 @@ export async function geocodeEventVenues(
         const m = minutes[i] ?? null;
         if (m !== null) stats.rerouted += 1;
         const res = write.run(
-          l.lat, l.lon, m, now, l.venue.venue_text, l.venue.municipality,
+          l.lat, l.lon, m, l.venue.venue_text, l.venue.municipality,
         );
         stats.events += Number(res.changes);
       });
@@ -315,18 +314,17 @@ async function routeUnrouted(db: Db, force: boolean): Promise<number> {
   if (points.length === 0) return 0;
 
   const minutes = await driveMinutesFor(db, points, force);
-  const now = nowIso();
   let routed = 0;
   tx(db, () => {
     const write = db.prepare(
-      `UPDATE event SET drive_minutes = ?, last_seen_at = ?
+      `UPDATE event SET drive_minutes = ?
         WHERE lat = ? AND lon = ? AND coord_precision = 'venue' AND drive_minutes IS NULL`,
     );
     points.forEach((p, i) => {
       const m = minutes[i] ?? null;
       // OSRM declining to route a point is not a reason to invent a number for it.
       if (m === null) return;
-      write.run(m, now, p.lat, p.lon);
+      write.run(m, p.lat, p.lon);
       routed += 1;
     });
   });

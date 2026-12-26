@@ -14,7 +14,9 @@ import {
   type VenueFamily,
 } from "../sources/venue-events.ts";
 import { effectiveEnd, localNow } from "../../core/time.ts";
-import { mayFetch } from "./harvest-events.ts";
+import { recentTownHistory, USUAL_NIGHTS } from "../town-history.ts";
+import { mayFetch, type TownResult } from "./harvest-events.ts";
+import { markWithdrawn } from "./events-withdraw.ts";
 
 /**
  * Venue calendars into the `event` table: the programme of a place this database publishes.
@@ -68,7 +70,11 @@ export type VenueHarvestStats = {
   withPrice: number;
   withSignup: number;
   pruned: number;
+  /** Rows taken off the lists because the programme stopped listing them. */
+  withdrawn: number;
   byFamily: Record<string, number>;
+  /** What each venue gave, in the shape the towns use, so the same rule can watch them. */
+  byVenue: TownResult[];
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -107,7 +113,9 @@ export async function harvestVenueEvents(
     withPrice: 0,
     withSignup: 0,
     pruned: 0,
+    withdrawn: 0,
     byFamily: {},
+    byVenue: [],
   };
 
   const runId = startRun(db, "harvest-venue-events");
@@ -123,6 +131,7 @@ export async function harvestVenueEvents(
 
     const now = new Date();
     const cutoff = localNow(now);
+    const history = recentTownHistory(db, USUAL_NIGHTS, "venues");
     const lastHit = new Map<string, number>();
 
     const polite = async (host: string): Promise<void> => {
@@ -150,12 +159,14 @@ export async function harvestVenueEvents(
 
       if (!(await mayFetch(db, venue.url, opts.force ?? false))) {
         stats.venuesBlocked++;
+        stats.byVenue.push({ town: venue.venue, events: 0, outcome: "refused" });
         process.stdout.write(`  ${venue.venue}: robots.txt refuses ${host}\n`);
         continue;
       }
 
       await polite(host);
       let body: string;
+      let cached: boolean;
       try {
         const res = await cachedFetch(db, venue.url, {
           timeoutMs: 30_000,
@@ -166,8 +177,10 @@ export async function harvestVenueEvents(
         });
         if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
         body = res.body;
+        cached = res.cached;
       } catch (err) {
         stats.venuesFailed++;
+        stats.byVenue.push({ town: venue.venue, events: 0, outcome: "failed" });
         process.stdout.write(`  ${venue.venue}: ${(err as Error).message}\n`);
         continue;
       }
@@ -177,11 +190,15 @@ export async function harvestVenueEvents(
       stats.parsed += events.length;
       stats.byFamily[venue.family] = (stats.byFamily[venue.family] ?? 0) + events.length;
 
-      const live = events.filter((ev) => {
-        if (effectiveEnd(ev.startsAt, ev.endsAt) >= cutoff) return true;
-        stats.skippedPast++;
-        return false;
-      });
+      const live = events.filter((ev) => effectiveEnd(ev.startsAt, ev.endsAt) >= cutoff);
+      stats.skippedPast += events.length - live.length;
+      const result: TownResult = {
+        town: venue.venue,
+        events: events.length,
+        upcoming: live.length,
+        outcome: cached ? "cached" : "ok",
+      };
+      stats.byVenue.push(result);
 
       // Detail pages are fetched only for events still to come. The page a family will never
       // see is not worth a request, and on this calendar that is 112 of 150 rows.
@@ -216,6 +233,14 @@ export async function harvestVenueEvents(
           if (ev.price) stats.withPrice++;
           if (ev.signup) stats.withSignup++;
         }
+        stats.withdrawn += markWithdrawn(db, {
+          sourceKind: venue.family,
+          prefix: `${venue.outingId}#`,
+          events,
+          coverage: "all",
+          result,
+          history,
+        }, now);
       });
     }
 
@@ -285,7 +310,8 @@ function upsertVenueEvent(
                         starts_at = ?, ends_at = ?, all_day = ?, price = ?, signup = ?,
                         audience = ?,
                         lat = ?, lon = ?, coord_precision = 'venue', drive_minutes = ?,
-                        url = ?, outing_id = ?, last_seen_at = ?
+                        url = ?, outing_id = ?, last_seen_at = ?,
+                        missing_since = NULL, withdrawn_at = NULL
                   WHERE id = ?`,
     ).run(
       ev.title, titleNorm(ev.title), ev.summary, ev.venueText ?? venue.venue, ev.organizer,

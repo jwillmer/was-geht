@@ -8,7 +8,9 @@ import { haversineM } from "../../lib/geo.ts";
 import { MAX_RANGE_DAYS } from "../../core/events.ts";
 import { effectiveEnd, localDay, localNow } from "../../core/time.ts";
 import { finishRun, startRun } from "../run.ts";
+import { recentTownHistory, USUAL_NIGHTS } from "../town-history.ts";
 import { deleteOrRetire, RETIRED_VERDICT } from "./events-retire.ts";
+import { markWithdrawn } from "./events-withdraw.ts";
 import {
   collectPages,
   titleNorm,
@@ -108,7 +110,9 @@ export const attributionOf = (town: CalendarConfig): string =>
 /**
  * What one town's calendar gave on this run, so a calendar that went quiet can be noticed.
  *
- * `events` counts every page of a paginated calendar. `cached` means every page came from the
+ * `events` counts every page of a paginated calendar, `upcoming` the ones of them that are not
+ * over: a page of last year's Termine parses perfectly. `upcoming` is absent on a run from before
+ * it was counted and on a town that was not read. `cached` means every page came from the
  * fetch cache rather than the town's server; its events were still parsed. `failed` and
  * `refused` (robots.txt or an excluded host) are about page 1 only: a later page that fails
  * leaves the town `ok` with what its earlier pages gave, and shows in `pagesFailed`. A
@@ -117,6 +121,7 @@ export const attributionOf = (town: CalendarConfig): string =>
 export type TownResult = {
   town: string;
   events: number;
+  upcoming?: number;
   outcome: "ok" | "cached" | "failed" | "refused";
 };
 
@@ -133,6 +138,8 @@ export type EventHarvestStats = {
   withVenue: number;
   /** Rows deleted because their town left the config. Only ever non-zero on a full run. */
   pruned: number;
+  /** Rows taken off the lists because their calendar stopped listing them. */
+  withdrawn: number;
   byFamily: Record<string, number>;
   /** Calendar pages that answered, page 1 of every town included. */
   pagesFetched: number;
@@ -449,6 +456,7 @@ export async function harvestEvents(
     skippedNoGeo: 0,
     withVenue: 0,
     pruned: 0,
+    withdrawn: 0,
     byFamily: {},
     pagesFetched: 0,
     pagesFailed: 0,
@@ -486,6 +494,7 @@ export async function harvestEvents(
     const cutoff = localNow(new Date());
     // How far ahead a paginated calendar is followed: the widest window the app ever asks for.
     const horizonDay = localDay(new Date(Date.now() + MAX_RANGE_DAYS * 24 * 60 * 60 * 1000));
+    const history = recentTownHistory(db, USUAL_NIGHTS);
     const lastHit = new Map<string, number>();
     const fetchOpts = {
       timeoutMs: 30_000,
@@ -554,7 +563,14 @@ export async function harvestEvents(
 
       const events = paged.events;
       stats.parsed += events.length;
-      stats.byTown.push({ town: town.municipality, events: events.length, outcome: everyPageCached ? "cached" : "ok" });
+      const live = events.filter((ev) => effectiveEnd(ev.startsAt, ev.endsAt) >= cutoff);
+      const result: TownResult = {
+        town: town.municipality,
+        events: events.length,
+        upcoming: live.length,
+        outcome: everyPageCached ? "cached" : "ok",
+      };
+      stats.byTown.push(result);
       stats.byFamily[town.family] = (stats.byFamily[town.family] ?? 0) + events.length;
 
       const place = geo.get(town.municipality);
@@ -567,11 +583,7 @@ export async function harvestEvents(
       }
 
       tx(db, () => {
-        const live = events.filter((ev) => {
-          if (effectiveEnd(ev.startsAt, ev.endsAt) >= cutoff) return true;
-          stats.skippedPast++;
-          return false;
-        });
+        stats.skippedPast += events.length - live.length;
         const toWrite = town.family === "hw_typo3" ? nearestPerRecord(live) : live;
         stats.skippedRepeat += live.length - toWrite.length;
         for (const ev of toWrite) {
@@ -580,6 +592,14 @@ export async function harvestEvents(
           else stats.updated++;
           if (ev.venueText) stats.withVenue++;
         }
+        stats.withdrawn += markWithdrawn(db, {
+          sourceKind: town.family,
+          prefix: `${town.municipality}#`,
+          events,
+          coverage: paged.coverage,
+          result,
+          history,
+        }, new Date());
       });
     }
 
@@ -695,7 +715,8 @@ function upsertEvent(
                                              THEN drive_minutes ELSE ? END,
                         coord_precision = CASE WHEN coord_precision = 'venue'
                                                THEN 'venue' ELSE ? END,
-                        url = ?, source_cancelled = ?, last_seen_at = ?
+                        url = ?, source_cancelled = ?, last_seen_at = ?,
+                        missing_since = NULL, withdrawn_at = NULL
                   WHERE id = ?`,
     ).run(
       ev.title, titleNorm(ev.title), ev.summary, ev.venueText, ev.organizer,

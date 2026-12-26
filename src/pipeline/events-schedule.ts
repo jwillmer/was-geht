@@ -2,7 +2,8 @@ import type { Db } from "../db/index.ts";
 import { hhmm, localDay, TIME_ZONE } from "../core/time.ts";
 import { EVENT_REFRESH_STAGES, refreshEvents, type RefreshSummary } from "./events-refresh.ts";
 import { describeBackup, runBackup, type BackupResult, type BackupSettings } from "./backup.ts";
-import { attentionText, recentTownHistory, silentTowns } from "./attention.ts";
+import { attentionText, silentTowns } from "./attention.ts";
+import { recentTownHistory } from "./town-history.ts";
 import { describeDumps, dumpSettingsFromEnv, ensureTodaysDump, runDumps, type DumpResult, type DumpSettings } from "./dumps.ts";
 
 /**

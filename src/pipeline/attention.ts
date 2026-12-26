@@ -37,38 +37,6 @@ export type NightResult = {
 };
 
 /**
- * The per-town results of the last `n` refreshes that have them, newest first.
- *
- * A refresh whose harvest failed has no per-town results and is skipped rather than read as
- * "every town delivered nothing": the failed stage is already its own reason for a notice.
- * Only the server's nightly runs count: a manual `events:refresh` during the day is not a
- * night, and counting it would let it become the silent second night that never notifies.
- */
-export function recentTownHistory(db: Db, n = 3): TownResult[][] {
-  const rows = db
-    .prepare(
-      `SELECT stats FROM pipeline_run
-        WHERE stage = 'events-refresh' AND finished_at IS NOT NULL AND stats IS NOT NULL
-        ORDER BY id DESC LIMIT 30`,
-    )
-    .all() as Array<{ stats: string }>;
-  const out: TownResult[][] = [];
-  for (const row of rows) {
-    let towns: unknown;
-    try {
-      const stats = JSON.parse(row.stats) as { towns?: unknown; trigger?: unknown };
-      if (stats.trigger !== "nightly") continue;
-      towns = stats.towns;
-    } catch {
-      continue;
-    }
-    if (Array.isArray(towns)) out.push(towns as TownResult[]);
-    if (out.length === n) break;
-  }
-  return out;
-}
-
-/**
  * Towns that delivered events, then nothing two nights running — tonight being the second.
  * `history` is newest first. A town missing from a night (not configured, `--only` run) is
  * not counted as silent on it.

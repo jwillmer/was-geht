@@ -232,7 +232,7 @@ export async function collectHitcom(
   const widget = hitcomWidget(calendarBody, calendarUrl);
   if (!widget) throw new HitcomError(`no list widget on ${calendarUrl}`);
   const maxPages = opts.maxPages ?? HITCOM_MAX_PAGES;
-  const result: PagedHarvest = { events: [], pagesFetched: 1, pagesFailed: 0 };
+  const result: PagedHarvest = { events: [], pagesFetched: 1, pagesFailed: 0, coverage: "broken" };
   const seen = new Set<string>();
   let cards = 0;
   let total = 0;
@@ -263,8 +263,8 @@ export async function collectHitcom(
     total = page.total;
 
     if (fresh.length === 0) { finished = true; break; }
-    if (cards >= page.total) { finished = true; break; }
-    if (page.events.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) { finished = true; break; }
+    if (cards >= page.total) { finished = true; result.coverage = "all"; break; }
+    if (page.events.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) { finished = true; result.coverage = "partial"; break; }
   }
   // The loop ran out of pages with the list still going: a silent cap would look like a quiet
   // calendar. Counted where the attention notice reads it, and logged with what was missed.
