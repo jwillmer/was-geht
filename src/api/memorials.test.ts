@@ -39,6 +39,10 @@ async function setUp() {
   add(9003, "burg", "Burg Hayingen", "burg hayingen", { historic: "castle" });
   // Next to a playground a war memorial says nothing about the playground.
   add(9004, "spielplatz", "Spielplatz", "spielplatz", { memorial: "war_memorial" }, "supporting");
+  // Renamed by hand; what it is built on still says what it is.
+  add(9005, "schlossberg", "Schlossberg", "schlossberg", {}, "anchor", 1);
+  db.exec("UPDATE poi SET name = 'Kriegerdenkmal Schloss' WHERE id = 9005");
+  add(9006, "kz", "KZ Hayingen", "kz hayingen", {}, "anchor", 1);
   db.close();
   return app;
 }
@@ -62,7 +66,7 @@ test("no list for families names a memorial of violence: the app, the open API, 
   for (const path of ["/api/outings?limit=50", "/api/outings?limit=50&maxDriveMinutes=60", "/api/outings?limit=50&payoff=aussicht"]) {
     assert.deepEqual(ids(((await (await fetch(app.origin + path)).json()) as { items: Item[] }).items), OUTINGS, path);
   }
-  for (const query of ["", "?tag=aussicht", "?max_drive_minutes=60", "?town=Hayingen", "?q=Hayingen", "?q=Aussicht", "?bbox=9,48,10,49"]) {
+  for (const query of ["", "?tag=aussicht", "?max_drive_minutes=60", "?town=Hayingen", "?q=Hayingen", "?q=Aussicht", "?q=Burg", "?bbox=9,48,10,49"]) {
     const { data } = (await (await fetch(`${app.origin}/api/public/v1/places${query}`)).json()) as { data: { items: Item[]; total: number } };
     assert.ok(data.items.length > 0 && data.items.every((i) => OUTINGS.includes(i.id)), query);
     assert.equal(data.total, data.items.length, query);
@@ -88,6 +92,9 @@ test("asked for by name, it is found and said to be a memorial and not an outing
     assert.match(found.note ?? "", said);
   }
   assert.deepEqual(ids((await api("?q=Ehrenhain")).data.items), [9002], "told by its OSM element, not by its name");
+  assert.ok(ids((await api("?q=KZ%20Hayingen")).data.items).includes(9006), "its town is most of its name");
+  assert.deepEqual(ids((await api("?q=Schlossberg")).data.items), [9005]);
+  assert.deepEqual((await api("?q=Schloss")).data.items, [], "a word for any castle does not ask for it");
   for (const key of ["9001", "grafeneck"]) {
     const one = await api(`/${key}`);
     assert.equal(one.data.memorial, true);
@@ -95,7 +102,7 @@ test("asked for by name, it is found and said to be a memorial and not an outing
   }
   assert.equal((await api("/burg")).note, undefined);
 
-  for (const key of ["grafeneck", "Grafeneck", "Tötungsanstalt Grafeneck"]) {
+  for (const key of ["grafeneck", "Grafeneck", "Tötungsanstalt Grafeneck", "KZ Hayingen"]) {
     const one = await mcp(app.origin, "get_place", { id_or_slug: key });
     assert.match(JSON.stringify(one), said, key);
   }
@@ -119,5 +126,5 @@ test("the bulk download keeps them, marked", async () => {
   const { features } = JSON.parse(gunzipSync(readFileSync(join(dir, written.find((f) => f.kind === "places")!.name))).toString()) as {
     features: Array<{ id: number; properties: { memorial: boolean } }>;
   };
-  assert.deepEqual(features.map((f) => [f.id, f.properties.memorial]).sort(), [[9001, true], [9002, true], [9003, false], [9004, false]]);
+  assert.deepEqual(features.map((f) => [f.id, f.properties.memorial]).sort(), [[9001, true], [9002, true], [9003, false], [9004, false], [9005, true], [9006, true]]);
 });

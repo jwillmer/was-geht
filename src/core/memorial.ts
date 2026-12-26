@@ -30,16 +30,20 @@ export function isMemorialOfViolence(tags: Readonly<Record<string, string | unde
   return /gedenkstaette/.test(nameNorm) && GEDENKSTAETTE_OF_VIOLENCE_RE.test(nameNorm);
 }
 
-type Row = { id: number; name: string; municipality: string | null; memorial: string | null };
+type Row = { id: number; name: string; municipality: string | null; anchor: string | null; memorial: string | null };
+
+/** What `asksFor` compares a search with: every name of the place, and its town. */
+export type Memorial = { names: string; municipality: string | null };
 
 /**
  * The published places that remember violence, among `ids` or among all, by id. Asked of the main
- * place's OSM element and of the name, as the pipeline does when it takes them out of the stack.
+ * place's own name and OSM element, as the pipeline does when it takes them out of the stack, and
+ * of the card's name, which a person may have changed.
  */
-export function memorialsOfViolence(db: Db, ids?: number[]): Map<number, { name: string; municipality: string | null }> {
+export function memorialsOfViolence(db: Db, ids?: number[]): Map<number, Memorial> {
   const rows = db
     .prepare(
-      `SELECT o.id, o.name, o.municipality, json_extract(p.tags, '$.memorial') AS memorial
+      `SELECT o.id, o.name, o.municipality, p.name AS anchor, json_extract(p.tags, '$.memorial') AS memorial
          FROM outing o
          LEFT JOIN outing_poi op ON op.outing_id = o.id AND op.role = 'anchor'
          LEFT JOIN poi p ON p.id = op.poi_id
@@ -48,17 +52,32 @@ export function memorialsOfViolence(db: Db, ids?: number[]): Map<number, { name:
     .all(...(ids ?? [])) as Row[];
   return new Map(
     rows
-      .filter((r) => isMemorialOfViolence(typeof r.memorial === "string" ? { memorial: r.memorial } : {}, normalizeName(r.name)))
-      .map((r) => [r.id, { name: r.name, municipality: r.municipality }]),
+      .filter((r) => {
+        const tags = typeof r.memorial === "string" ? { memorial: r.memorial } : {};
+        return [r.name, r.anchor ?? ""].some((name) => isMemorialOfViolence(tags, normalizeName(name)));
+      })
+      .map((r) => [r.id, { names: `${r.name} ${r.anchor ?? ""}`, municipality: r.municipality }]),
   );
 }
 
+/** What many a harmless place is called as well: "Schloss" asks for castles, not for the memorial in one. */
+const COMMON_WORDS = new Set(
+  "schloss burg ruine turm kirche kloster kapelle park garten wald berg see platz stein weg friedhof haus muehle hoehle museum".split(" "),
+);
+/** Two letters that nobody types by chance; `queryWords` drops words this short. */
+const SHORT_WORDS = ["kz", "ns"];
+
 /**
- * Whether somebody who searches for `q` means this very place: one of the words is in its name. Its
- * town does not count, because a family that asks what there is in that town did not ask for it.
+ * Whether somebody who searches for `q` means this very place: one of the words is in its name, and
+ * is neither its town nor a word for any castle or wood. A family that asks what there is in that
+ * town, or for a castle, did not ask for it.
  */
-export function asksFor(q: string, place: { name: string; municipality: string | null }): boolean {
-  const name = ` ${normalizeName(place.name)}`;
-  const town = ` ${normalizeName(place.municipality ?? "")} `;
-  return queryWords(q).map((w) => normalizeName(w)).some((w) => w.length > 2 && name.includes(` ${w}`) && !town.includes(` ${w} `));
+export function asksFor(q: string, { names, municipality }: Memorial): boolean {
+  const name = new Set(normalizeName(names).split(" "));
+  const town = new Set(normalizeName(municipality ?? "").split(" "));
+  const words = [
+    ...queryWords(q).flatMap((w) => normalizeName(w).split(" ")).filter((w) => w.length > 2 && !COMMON_WORDS.has(w) && !town.has(w)),
+    ...normalizeName(q).split(" ").filter((w) => SHORT_WORDS.includes(w)),
+  ];
+  return words.some((w) => name.has(w));
 }
