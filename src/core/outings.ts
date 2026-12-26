@@ -7,6 +7,7 @@ import { kidAgesFrom } from "./people.ts";
 import { localDay } from "./time.ts";
 import { inList, townValues } from "./town.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
+import { modeOf, searchPlaces, type SearchMode } from "./search.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
 
 type DeviceNamer = ReturnType<typeof deviceNamer>;
@@ -48,9 +49,9 @@ export type OutingFilter = {
    */
   order?: "longest_ago";
   /**
-   * The text search used when the semantic one is unavailable: name and municipality, then
-   * tags (labels, keys and everyday words for them, see `TAG_WORDS`), then the summary. Ranked
-   * in that order, each by drive time.
+   * The text search used when the semantic one is unavailable (`core/search.ts`): the exact
+   * name, then name and municipality, then tags and summary, then everyday words for what a
+   * place is. Ranked in that order, each by drive time.
    */
   q?: string;
   /** Only places in this municipality — `Tübingen`, `tuebingen`. See `core/town.ts`. */
@@ -337,102 +338,16 @@ const hydrate = (r: Row, viaName: DeviceNamer): OutingSummary => {
   };
 };
 
-/**
- * Everyday words for the tags they mean, for the text search when the model is off.
- *
- * The family — and the voice assistant reading for them — says "Zoo" where the corpus says
- * `tiere`, and without the model nothing bridges the two: `q=Zoo` found 0 places while 27 carry
- * the tag. Keys are normalised (`normalizeName`) and matched against the WHOLE query, not word by
- * word, so "Burg Hohenzollern" stays a name search rather than turning into every castle there is.
- * Only tags the seed migrations create; a word for a tag that does not exist would match nothing.
- */
-const TAG_WORDS: Readonly<Record<string, readonly string[]>> = {
-  zoo: ["tiere"], tierpark: ["tiere"], wildpark: ["tiere"], tiere: ["tiere"],
-  streichelzoo: ["tiere"], wildgehege: ["tiere"],
-  baden: ["wasser"], schwimmen: ["wasser"], planschen: ["wasser"], wasserspielplatz: ["wasser"],
-  hoehle: ["hoehle"], hoehlen: ["hoehle"],
-  burg: ["burg"], burgen: ["burg"], ruine: ["burg"], burgruine: ["burg"],
-  aussicht: ["aussicht"], aussichtsturm: ["aussicht"], turm: ["aussicht"],
-  rutsche: ["rutschen"], rutschen: ["rutschen"],
-  grillen: ["feuer", "grillstelle"], grillplatz: ["feuer", "grillstelle"],
-  grillstelle: ["feuer", "grillstelle"], feuerstelle: ["feuer", "grillstelle"],
-  spielplatz: ["spielplatz"],
-};
-
-/**
- * The tag ids a text query means: an everyday word from `TAG_WORDS`, a tag's key, its label, or
- * one whole word of its label ("Ruine" in "Burg & Ruine"). The tag table is a few dozen rows, so
- * this is read and compared per request rather than kept in sync with a cache.
- */
-function tagIdsFor(db: Db, query: string): number[] {
-  const q = normalizeName(query);
-  if (q === "") return [];
-  const words = new Set(TAG_WORDS[q] ?? []);
-  const tags = db.prepare("SELECT id, key, label FROM tag").all() as Array<{
-    id: number;
-    key: string;
-    label: string;
-  }>;
-  return tags
-    .filter((t) => {
-      const label = normalizeName(t.label);
-      return words.has(t.key) || t.key === q || label === q || ` ${label} `.includes(` ${q} `);
-    })
-    .map((t) => t.id);
-}
-
-/** `%text%` for LIKE … ESCAPE '\', so a `%` or `_` typed by somebody is just a character. */
-const likeContaining = (text: string): string => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-
-/**
- * One search term against a place: its name or municipality, one of its tags, or its summary.
- * `name_norm` is normalised, so the term is too: "Höhle" has to find `…hoehle…`. A term that
- * normalises to nothing (punctuation only) keeps its own text rather than matching all.
- */
-function termMatch(db: Db, term: string): {
-  where: string; params: Array<string | number>;
-  nameSql: string; nameParams: string[]; tagSql: string; tagParams: Array<string | number>;
-} {
-  const nameLike = likeContaining(normalizeName(term) || term.toLowerCase());
-  const muniLike = likeContaining(term.toLowerCase());
-  const tags = inList("ot.tag_id", tagIdsFor(db, term));
-  const tagSql = `EXISTS (SELECT 1 FROM outing_tag ot WHERE ot.outing_id = o.id AND ${tags.sql})`;
-  const nameSql = `(o.name_norm LIKE ? ESCAPE '\\' OR o.municipality LIKE ? ESCAPE '\\')`;
-  // LIKE folds ASCII case only, so "höhle" would miss "Höhle": both spellings are tried.
-  return {
-    where: `(${nameSql} OR ${tagSql} OR o.summary LIKE ? ESCAPE '\\' OR o.summary LIKE ? ESCAPE '\\')`,
-    params: [nameLike, muniLike, ...tags.params, likeContaining(term), likeContaining(term.toLowerCase())],
-    nameSql, nameParams: [nameLike, muniLike], tagSql, tagParams: tags.params,
-  };
-}
-
-/**
- * Words that say nothing about a place, dropped before the word-by-word match: a wish like
- * "Höhle, wo die Kinder klettern können" has to come down to "Höhle" and "klettern".
- */
-const FILLER_WORDS = new Set([
-  "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer",
-  "und", "oder", "mit", "ohne", "für", "fuer", "von", "vom", "zum", "zur", "bei", "beim",
-  "im", "in", "am", "an", "auf", "aus", "nach", "um", "zu", "wo", "was", "wie", "wir", "man",
-  "es", "ist", "sind", "kann", "können", "koennen", "gibt", "gehen", "wollen", "mal", "auch",
-  "kinder", "kind", "kids", "familie", "heute", "etwas", "irgendwo", "schön", "schoen", "toll",
-]);
-
-/** The words of a query worth matching one by one: no filler, nothing shorter than three letters. */
-export function queryWords(q: string): string[] {
-  return [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}-]+/u)
-    .filter((w) => w.length >= 3 && !FILLER_WORDS.has(w)))];
-}
-
 /** Built once, used by both the page query and the count, so the two can never disagree. */
 function buildWhere(
   db: Db,
+  userId: number,
   filter: OutingFilter,
 ): {
   sql: string;
   params: Array<string | number>;
-  /** With `q`: 0 for a name match, 1 for a tag match, 2 for a summary match. */
-  rank: { sql: string; params: Array<string | number> } | null;
+  /** With `q`: the `SearchTier` of each match, best first. */
+  rank: { sql: string; params: string[] } | null;
 } {
   /**
    * `published` alone, and `candidate` is a WAITING ROOM rather than a second deck.
@@ -494,20 +409,16 @@ function buildWhere(
                   WHERE e.household_id = ${VIEWER_HOUSEHOLD} AND e.key_kind = 'outing_id'
                     AND e.key = CAST(o.id AS TEXT))`,
   );
-  let rank: { sql: string; params: Array<string | number> } | null = null;
+  let rank: { sql: string; params: string[] } | null = null;
   if (filter.q) {
-    const whole = termMatch(db, filter.q);
-    // A wish of several words ("Höhle klettern") rarely appears as one phrase anywhere, so a
-    // place also matches when EVERY meaningful word matches it on its own. Whole-phrase
-    // matches keep their rank; places found only word by word come after them.
-    const words = queryWords(filter.q);
-    const each = words.length > 1 ? words.map((w) => termMatch(db, w)) : [];
-    const eachSql = each.length ? ` OR (${each.map((t) => t.where).join(" AND ")})` : "";
-    where.push(`(${whole.where}${eachSql})`);
-    params.push(...whole.params, ...each.flatMap((t) => t.params));
+    // As JSON lists rather than one placeholder per id: a wide word finds hundreds of places.
+    const found = [...searchPlaces(db, userId, filter.q)];
+    const tier = (t: number): string => JSON.stringify(found.filter(([, own]) => own === t).map(([id]) => id));
+    where.push("o.id IN (SELECT value FROM json_each(?))");
+    params.push(JSON.stringify(found.map(([id]) => id)));
     rank = {
-      sql: `CASE WHEN ${whole.nameSql} THEN 0 WHEN ${whole.tagSql} THEN 1 ELSE 2 END`,
-      params: [...whole.nameParams, ...whole.tagParams],
+      sql: `CASE ${[0, 1, 2, 3].map((t) => `WHEN o.id IN (SELECT value FROM json_each(?)) THEN ${t}`).join(" ")} ELSE 4 END`,
+      params: [0, 1, 2, 3].map(tier),
     };
   }
   if (filter.town !== undefined) {
@@ -582,7 +493,7 @@ function buildWhere(
 export const MAX_EXCLUDE_IDS = 2000;
 
 export function listOutings(db: Db, userId: number, filter: OutingFilter = {}): OutingSummary[] {
-  const { sql, params, rank } = buildWhere(db, filter);
+  const { sql, params, rank } = buildWhere(db, userId, filter);
   const limit = Math.min(filter.limit ?? 200, 1000);
   const offset = filter.offset ?? 0;
 
@@ -658,7 +569,7 @@ export function favouritesCollection(db: Db, userId: number, create: boolean): n
  * filter predicate is the only part that matters here.
  */
 export function countOutings(db: Db, userId: number, filter: OutingFilter = {}): number {
-  const { sql, params } = buildWhere(db, filter);
+  const { sql, params } = buildWhere(db, userId, filter);
   const row = db
     .prepare(`SELECT count(*) AS n FROM outing o WHERE ${sql}`)
     .get({ viewer: userId }, ...params) as { n: number };
@@ -666,17 +577,17 @@ export function countOutings(db: Db, userId: number, filter: OutingFilter = {}):
 }
 
 /**
- * Which text search answered `filter.q`: `name` when every hit matched on its name or
- * municipality — what this search always was, kept for callers that read it — and `text` when
- * a tag or a summary brought in something a name search would not have found.
+ * Which text search answered `filter.q`, by its weakest hit: `name` when every one matched on its
+ * name or municipality, `text` when a tag or a summary brought one in, `synonym` when an everyday
+ * word did ("Schwimmbad" for a Freibad). `readingsOf` in `core/search.ts` says what it was read as.
  */
-export function textSearchMode(db: Db, userId: number, filter: OutingFilter): "name" | "text" {
-  const { sql, params, rank } = buildWhere(db, filter);
+export function textSearchMode(db: Db, userId: number, filter: OutingFilter): SearchMode {
+  const { sql, params, rank } = buildWhere(db, userId, filter);
   if (!rank) return "name";
   const row = db
-    .prepare(`SELECT EXISTS (SELECT 1 FROM outing o WHERE ${sql} AND ${rank.sql} > 0) AS beyond`)
-    .get({ viewer: userId }, ...params, ...rank.params) as { beyond: number };
-  return row.beyond ? "text" : "name";
+    .prepare(`SELECT max(${rank.sql}) AS weakest FROM outing o WHERE ${sql}`)
+    .get({ viewer: userId }, ...rank.params, ...params) as { weakest: number | null };
+  return modeOf(row.weakest ?? 0);
 }
 
 export type OutingDetail = OutingSummary & {

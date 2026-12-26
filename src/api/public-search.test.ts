@@ -219,9 +219,24 @@ test("a name leads to its record, or to the closest ones when it is not exact or
   assert.equal((await mcp("get_event", { id: "Kasperle-Theater" })).data.matches[0].title, "Kasperletheater");
 });
 
+test("an everyday word finds places, and the answer says what it was read as", async () => {
+  const expected = { matched: "synonym", read_as: [{ word: "regen", as: "als drinnen erfasst" }] };
+  const q = "Wo kann man bei Regen hin?";
+  const viaApi = await api(`/places?q=${encodeURIComponent(q)}`);
+  assert.deepEqual(names(viaApi.data), ["Museum", "Karls- und Bärenhöhle", "Fernhöhle"]);
+  assert.deepEqual(viaApi.data.search, expected);
+  assert.deepEqual((await api(`/places?format=geojson&q=${encodeURIComponent(q)}`)).search, expected);
+  const viaMcp = (await mcp("search_places", { q })).data;
+  assert.deepEqual(names(viaMcp), names(viaApi.data));
+  assert.deepEqual(viaMcp.search, expected);
+
+  assert.deepEqual((await api("/places?q=Nebelh%C3%B6hle")).data.search, { matched: "name" });
+  assert.ok(!("search" in (await api("/places?limit=1")).data), "no q, no remark");
+});
+
 test("an empty answer says why and what would find something", async () => {
   for (const [args, query, expected] of [
-    [{ q: "Höhle für einen Dreijährigen bei Regen" }, "q=H%C3%B6hle+f%C3%BCr+einen+Dreij%C3%A4hrigen+bei+Regen", /"höhle" 5, .*"regen" 0/],
+    [{ q: "Höhle für einen Dreijährigen bei Regen" }, "q=H%C3%B6hle+f%C3%BCr+einen+Dreij%C3%A4hrigen+bei+Regen", /"höhle" 5, "dreijährigen" 0, "regen" 3/],
     [{ tags: ["gibtsnicht"] }, "tag=gibtsnicht", /No place has the tag "gibtsnicht"\. Tags in use: .*hoehle/],
     [{ town: "Atlantis" }, "town=Atlantis", /no place in "Atlantis"/],
     [{ tags: ["hoehle"], max_drive_minutes: 5 }, "tag=hoehle&max_drive_minutes=5", /one filter is left out: max_drive_minutes 5/],

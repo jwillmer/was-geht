@@ -1536,3 +1536,29 @@ Under "Nur kostenlos" stay 583 (531 without look-at-only). Every place in `open_
   carry the same tags as a hole in a rock, so caves are never open ground.
 - **Observation towers are mostly unknown**: some take a coin at the top. Only 24/7 counts.
 - **Not checked:** whether a single ruin in `open_ground` has a gate or a money box after all.
+
+## Search: everyday words (2026-12-26)
+
+The live server has no language model, so its text search has to understand "Schwimmbad" by itself.
+`core/search.ts` with the table in `core/search-words.ts` does, for the app, the API and the MCP
+server. Places within 60 minutes, before and after:
+
+| Search | Before | After | Read as |
+|--------|-------:|------:|---------|
+| Schwimmbad | 1 | 76 | Freibad, Hallenbad |
+| Baden | 395 | 76 | the same; "Baden-Württemberg" had matched |
+| Tiere streicheln | 0 | 9 | petting zoos, goats, ponies |
+| Wo kann man bei Regen hin? | 0 | 29 | recorded as indoors |
+| etwas für Oma mit Rollator | 0 | 34 | recorded as fit for a pushchair (from OSM's `wheelchair`) |
+| Schatten | 0 | 36 | recorded shade |
+| Rodeln | 0 | 2 | summer toboggan run (twice in the data) |
+| Zug | 20 | 5 | railway; before, "Zugang" and "Bezug" |
+| Dino | 0 | 1 | natural history museum |
+| Eis | 231 | 0 | nothing recorded; before, every "Landkreis" |
+
+- **A tag is a weak reading.** `aussicht` sits on 281 places, most of them castles, so "Turm" by tag
+  offered 285 "towers". Tags reach a word only where the word means the tag, and rank last.
+- **Conditions use recorded facts only.** "Regen" by text found two caves that flood after rain.
+- **Words left out because the data has nothing:** Eis, Schlitten, Traktor, Hexen, Hitze.
+- **"ohne" is not a filler word.** Dropped, "ohne Schatten" would find the shady places.
+- **Cost:** about 7 ms a pass over the corpus once the summaries are folded, three passes a page.

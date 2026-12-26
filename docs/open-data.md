@@ -106,7 +106,17 @@ the dumps for bulk reads.
 All filters apply together. Several tags (`tag=spielen,wasser`) mean the place has all of them.
 There is no age filter, because no ages are recorded.
 
-An answer can carry three remarks:
+### Words in `q`
+
+`q` takes German words, whole questions included: "Wo kann man bei Regen hin?" comes down to
+"Regen". Every meaningful word has to match, and the best match comes first: the exact name, then
+name and town, then tags and summary, then everyday words that stand for something else in the data
+("Schwimmbad" for pools, "Rollator" for places recorded as fit for a pushchair). A word that names a
+condition is answered from recorded facts only, so "Regen" finds the few places recorded as indoors
+and not every place that would do. The app, this API and the MCP server share the search and its
+word table (`src/core/search-words.ts`).
+
+An answer can carry four remarks:
 
 - `ignored`, beside `data`: query parameters this route does not have. The answer is **not**
   filtered by them.
@@ -115,7 +125,11 @@ An answer can carry three remarks:
 - `data.not_recorded`, with `indoor` or `max_drive_minutes`: how many places match everything else
   but have no record of that fact. They are not in the list, and they are not a "no".
 
-With `format=geojson` all three are members of the collection.
+- `data.search`, with `q`: `matched` is how the weakest item matched (`name`, `text` or `synonym`),
+  and with `synonym`, `read_as` lists each everyday word and its reading, in German:
+  `{"word": "regen", "as": "als drinnen erfasst"}`. Show the reading with the results.
+
+With `format=geojson` all four are members of the collection.
 
 ## Dumps
 

@@ -12,7 +12,8 @@ import {
 } from "./events.ts";
 import { localDay } from "./time.ts";
 import { namesTown, townValues } from "./town.ts";
-import { countOutings, listOutings, queryWords, type OutingFilter } from "./outings.ts";
+import { countOutings, listOutings, textSearchMode, type OutingFilter } from "./outings.ts";
+import { queryWords, readingsOf, type Reading, type SearchMode } from "./search.ts";
 import { normalizeName } from "../lib/geo.ts";
 import type {
   PublicEvent,
@@ -122,6 +123,11 @@ export type Page<T> = {
    * of that one. They are not in `items`, and leaving them out unsaid would read as "no".
    */
   not_recorded?: { indoor?: number; drive_minutes?: number };
+  /**
+   * With `q` on places: the weakest way an item matched. `synonym` means an everyday word stood
+   * for something else, and `read_as` says what, so "Regen" is not taken for "suits any rain".
+   */
+  search?: { matched: SearchMode; read_as?: Reading[] };
 };
 
 const clampLimit = (n: number | undefined): number =>
@@ -453,13 +459,20 @@ export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext 
     ...(query.indoor ? { indoor: countPlaces(db, query, "indoor") } : {}),
     ...(query.maxDriveMinutes !== undefined ? { drive_minutes: countPlaces(db, query, "drive_minutes") } : {}),
   };
+  const total = countOutings(db, PUBLIC_VIEWER, filter);
   return {
-    total: countOutings(db, PUBLIC_VIEWER, filter),
+    total,
     limit,
     offset,
     items: hydratePlaces(db, page, ctx),
+    ...(query.q && total > 0 ? { search: howMatched(db, query.q, filter) } : {}),
     ...(Object.keys(notRecorded).length > 0 ? { not_recorded: notRecorded } : {}),
   };
+}
+
+function howMatched(db: Db, q: string, filter: OutingFilter): { matched: SearchMode; read_as?: Reading[] } {
+  const matched = textSearchMode(db, PUBLIC_VIEWER, filter);
+  return matched === "synonym" ? { matched, read_as: readingsOf(q) } : { matched };
 }
 
 /** A caller's own words inside a hint: enough to recognise them, never a page of them. */

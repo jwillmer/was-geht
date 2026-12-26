@@ -203,6 +203,7 @@ function sendGeoJson(
       limit: page.limit,
       offset: page.offset,
       ...(page.not_recorded ? { not_recorded: page.not_recorded } : {}),
+      ...(page.search ? { search: page.search } : {}),
       ...remarks,
       features: collection.features,
     },
@@ -501,6 +502,18 @@ const pageOfRef = (ref: string) => ({
               "With indoor or max_drive_minutes: how many places match everything else but have no record of it. They are not in items.",
             properties: { indoor: { type: "integer" }, drive_minutes: { type: "integer" } },
           },
+          search: {
+            type: "object",
+            description:
+              "With q: how the weakest item matched. name: name or town; text: tags or summary; synonym: an everyday German word stood for something else, and read_as says what.",
+            properties: {
+              matched: { type: "string", enum: ["name", "text", "synonym"] },
+              read_as: {
+                type: "array",
+                items: { type: "object", properties: { word: str, as: str } },
+              },
+            },
+          },
         }
       : {}),
     items: { type: "array", items: { $ref: ref } },
@@ -553,7 +566,7 @@ export function openApi(origin: string): unknown {
               type: "boolean",
               enum: [true],
             }),
-            qp("q", "Words in the name, town, tags or summary; every word has to match. One or two nouns work best."),
+            qp("q", "German words in the name, town, tags or summary; every word has to match. Everyday words work too (Schwimmbad, Regen), and data.search says how they were read. One or two nouns work best."),
             ...pageParams,
           ],
           responses: listResponses("#/components/schemas/PublicPlace"),
