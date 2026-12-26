@@ -80,10 +80,11 @@
      exact pairing on every kicker. Named by ROLE rather than by size, so a component says
      what it is and the value stays checkable in one place. No `font-size` literal exists
      anywhere else in this file. */
-  --fs-kicker: 10.5px;    /* mono, uppercase, tracked — kickers, badges, deck hints */
-  --fs-mono: 11px;        /* mono at rest: meta lines, legends, tab labels */
-  --fs-mono-lg: 11.5px;   /* mono inside a control: sort chips, the "kein Text" line */
-  --fs-num: 12px;         /* mono carrying a value: distances, star rows */
+  --fs-kicker: 10.5px;    /* mono, uppercase, tracked — tab labels */
+  --fs-mono: 11px;        /* tags and badges: a word or two, tracked */
+  --fs-info: 12.5px;      /* the smallest text that says something: meta lines, labels under a
+                             value, hints. Always in normal case; below this is decoration */
+  --fs-num: 12.5px;       /* mono carrying a value: distances, star rows */
   --fs-num-lg: 12.5px;
   --fs-xs: 13px;          /* the smallest sans that is still prose */
   --fs-note: 13.5px;      /* secondary prose: notes, sub-lines, toasts */
@@ -160,7 +161,7 @@
      On a landscape desktop the square cap binds and the card sits centred with space beside
      it. That is not a bug to fix: a portrait object cannot fill a landscape window and stay
      portrait, and a 1400x470 pancake is not the card this app is built around. */
-  --deck-h: max(220px, calc(100dvh - 372px));
+  --deck-h: max(220px, calc(100dvh - 384px));
   --col: var(--deck-h);
 
   /* The two surfaces that genuinely earn a wide window — the whole reason the shell widens
@@ -289,7 +290,7 @@ a { color: var(--accent); }
   font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .14em;
   text-transform: uppercase; color: var(--ink3);
 }
-.mono { font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .04em; }
+.mono { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; }
 .muted { color: var(--ink2); }
 .dim { color: var(--ink3); }
 .display {
@@ -311,7 +312,7 @@ a { color: var(--accent); }
   border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600;
 }
 .chip.ghost { border-style: dashed; background: transparent; }
-.chip.sm { min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; }
+.chip.sm { min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; }
 
 .btn {
   border: 1px solid var(--line2); background: var(--card); color: var(--ink);
@@ -323,7 +324,7 @@ a { color: var(--accent); }
 /* A quiet way to take something away: a real button, red text, no fill until it is armed. */
 .btn.dangerq { color: var(--danger); background: transparent; }
 .btn.dangerq:hover:not(:disabled) { border-color: var(--danger); }
-.btn.quiet { border: 0; background: transparent; color: var(--ink3); font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; min-height: 40px; }
+.btn.quiet { border: 0; background: transparent; color: var(--ink3); font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; min-height: 40px; }
 
 .panel { border: 1px solid var(--line2); background: var(--card); border-radius: 16px; padding: 14px; }
 .panel.dashed { border-style: dashed; background: transparent; }
@@ -390,7 +391,7 @@ a { color: var(--accent); }
 .who button[aria-pressed="true"] .av { background: var(--accent); color: var(--accent-ink); }
 .who .nm { display: flex; flex-direction: column; align-items: flex-start; line-height: var(--lh-tight); }
 .who .nm b { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-.who .nm span { font-family: var(--mono); font-size: var(--fs-mono); color: var(--ink3); }
+.who .nm span { font-family: var(--mono); font-size: var(--fs-info); color: var(--ink3); }
 .who button[aria-pressed="true"] .nm span { color: inherit; opacity: .7; }
 
 .count-line { display: flex; align-items: baseline; gap: var(--sp-6); }
@@ -400,7 +401,7 @@ a { color: var(--accent); }
 
 .deck-head {
   display: flex; justify-content: space-between; align-items: baseline;
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   color: var(--ink3); margin-bottom: 9px;
 }
 .deck { position: relative; height: var(--deck-h); }
@@ -417,7 +418,7 @@ a { color: var(--accent); }
 .deck-card .cap .drive { display: flex; align-items: baseline; gap: var(--sp-6); margin-bottom: 5px; }
 .deck-card .cap .drive b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-stat-lg); color: #fff; line-height: var(--lh-flush); }
 .deck-card .cap .drive span {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   color: rgba(255,255,255,.72);
 }
 .deck-card .cap h2 {
@@ -429,12 +430,12 @@ a { color: var(--accent); }
   margin: 7px 0 0; font-size: var(--fs-sm); line-height: var(--lh-snug); color: rgba(255,255,255,.86);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.deck-card .cap p.nosum { color: rgba(255,255,255,.7); font-family: var(--mono); font-size: var(--fs-mono-lg); letter-spacing: .04em; }
+.deck-card .cap p.nosum { color: rgba(255,255,255,.7); font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; }
 .deck-card .foot {
   position: absolute; left: 0; right: 0; bottom: 0; height: 60px; padding: 0 14px;
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8);
 }
-.deck-card .foot .tags { display: flex; gap: var(--sp-3); overflow: hidden; }
+.deck-card .foot .tags { flex: 0 0 auto; max-width: 70%; display: flex; gap: var(--sp-3); overflow: hidden; }
 /* The credit line along the bottom edge of a photograph (`creditLine` in cards.js). White on a
    dark band, like every other word over a picture, so it reads the same in light and dark mode.
    One line: the author shrinks to an ellipsis first, because licence and source are the parts
@@ -443,10 +444,10 @@ a { color: var(--accent); }
   position: absolute; left: 0; right: 0; bottom: 0;
   display: flex; align-items: baseline; gap: 5px; white-space: nowrap; overflow: hidden;
   padding: 4px 10px; background: rgba(10,11,12,.58); color: rgba(255,255,255,.88);
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .04em; line-height: var(--lh-snug);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: 0; line-height: var(--lh-snug);
 }
 .photocredit > * { flex-shrink: 0; }
-.photocredit > :first-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.photocredit > :first-child { flex-shrink: 1; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; }
 .photocredit .sep { opacity: .55; }
 .photocredit a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255,255,255,.45); text-underline-offset: 2px; }
 .deck-card .photocredit { bottom: 60px; }
@@ -467,15 +468,15 @@ a { color: var(--accent); }
 .deck-actions .take { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 .deck-actions b { font-weight: 700; font-size: var(--fs-base); }
 .deck-actions .not b { font-weight: 600; font-size: var(--fs-md); }
-.deck-actions small { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
+.deck-actions small { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3); }
 .deck-actions .take small { color: inherit; opacity: .78; }
 .deck-actions .details {
-  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   color: var(--ink); padding: 12px 14px;
 }
 .deck-hint {
-  margin-top: 9px; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3); text-align: center;
+  margin-top: 9px; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--ink3); text-align: center;
 }
 .deck-empty {
   position: absolute; inset: 0; border: 1px dashed var(--line2); border-radius: 20px;
@@ -496,7 +497,7 @@ a { color: var(--accent); }
   scrollbar-width: none;
 }
 .sortbar::-webkit-scrollbar { display: none; }
-.sortbar .chip { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .04em; }
+.sortbar .chip { flex: 0 0 auto; min-height: 40px; padding: 8px 12px; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; }
 
 #map { height: var(--map-h); margin: 0 var(--pad); border: 1px solid var(--line2); border-radius: 16px; overflow: hidden; background: var(--sunk); }
 /* `#map` outranks MapLibre's own sheet, which loads after this one. */
@@ -505,13 +506,13 @@ a { color: var(--accent); }
 .map-note {
   position: absolute; z-index: 2; top: 10px; left: 50%; transform: translateX(-50%);
   padding: 6px 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line2);
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink2);
   pointer-events: none; white-space: nowrap;
 }
 #map .maplibregl-ctrl-attrib { font-size: 11px; }
 .map-legend {
   display: flex; gap: var(--sp-10); flex-wrap: wrap; padding: 10px var(--pad) 0;
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; color: var(--ink2);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink2);
 }
 .map-legend span { display: inline-flex; align-items: center; gap: var(--sp-4); }
 .map-legend i { width: 9px; height: 9px; border-radius: 50%; display: block; }
@@ -526,9 +527,8 @@ a { color: var(--accent); }
 .rowitem .txt { min-width: 0; flex: 1; }
 .rowitem .txt b { display: block; font-weight: 600; font-size: var(--fs-base); line-height: var(--lh-snug); letter-spacing: -.01em; }
 .rowitem .txt span {
-  display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3); margin-top: 3px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: block; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--ink3); margin-top: 3px; line-height: var(--lh-snug); text-wrap: pretty;
 }
 .rowitem .min { font-family: var(--mono); font-weight: 600; font-size: var(--fs-base); color: var(--ink2); }
 
@@ -539,7 +539,7 @@ a { color: var(--accent); }
 }
 .minicard .thumb { width: 62px; height: 62px; border-radius: 10px; overflow: hidden; flex: 0 0 auto; position: relative; background: var(--sunk); }
 .minicard b { font-family: var(--display); font-variation-settings: "wdth" 78; font-weight: 700; font-size: var(--fs-row); line-height: var(--lh-tight); }
-.minicard span { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; color: var(--ink2); margin-top: 3px; }
+.minicard span { display: block; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink2); margin-top: 3px; }
 /* The thumbnail's credit, under the card rather than over a 62 px picture. */
 .minicard + .photocredit {
   position: static; margin: 6px var(--pad) 0; padding: 0 2px; background: none; color: var(--ink3);
@@ -567,9 +567,9 @@ a { color: var(--accent); }
 .cells i.gem { background: var(--gem); }
 .bar { height: 6px; border-radius: 3px; background: var(--sunk); margin-top: 5px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); }
-.stat { flex: 1; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.stat { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
 .stat b { font-family: var(--mono); font-weight: 600; font-size: var(--fs-stat); }
-.stat span { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); margin-top: 4px; }
+.stat span { display: block; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3); margin-top: 4px; }
 
 /* ── DETAIL ─────────────────────────────────────────────────────────────────────── */
 
@@ -582,13 +582,13 @@ a { color: var(--accent); }
 }
 .detail .hero .notice {
   position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 14px;
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   color: rgba(255,255,255,.9); background: rgba(10,11,12,.45);
   border: 1px solid rgba(255,255,255,.26); padding: 5px 8px; border-radius: 4px;
   max-width: 58%; text-align: right; line-height: var(--lh-snug);
 }
 .detail .hero .cap { position: absolute; left: 16px; right: 16px; bottom: 14px; }
-.detail .hero .cap .meta { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.74); margin-bottom: 5px; }
+.detail .hero .cap .meta { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: rgba(255,255,255,.74); margin-bottom: 5px; }
 .detail .hero .cap h1 {
   margin: 0; font-family: var(--display); font-variation-settings: "wdth" 76;
   font-weight: 700; font-size: var(--fs-display); line-height: var(--lh-title); letter-spacing: -.015em; color: #fff; hyphens: auto;
@@ -596,7 +596,7 @@ a { color: var(--accent); }
 .detail .hero .dots { display: flex; gap: var(--sp-4); align-items: center; margin-bottom: 12px; }
 .detail .hero .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.38); box-shadow: 0 0 0 1px rgba(0,0,0,.35); display: block; }
 .detail .hero .dots i.on { background: #fff; }
-.detail .hero .dots span { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.72); margin-left: 3px; }
+.detail .hero .dots span { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: rgba(255,255,255,.72); margin-left: 3px; }
 /* On the sheet the credit is the caption's last line, full width and wrapping, never cut. */
 .detail .hero.has-credit .cap { bottom: 0; }
 .detail .hero .cap .photocredit {
@@ -623,9 +623,9 @@ a { color: var(--accent); }
   background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
 }
 .factgrid div { background: var(--card); padding: 10px 12px; }
-.factgrid dt { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); margin: 0; }
+.factgrid dt { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3); margin: 0; }
 .factgrid dd { margin: 2px 0 0; font-size: var(--fs-md); font-weight: 600; }
-.factgrid .byus { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-top: 2px; }
+.factgrid .byus { font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--accent); margin-top: 2px; }
 
 .q {
   border: 1px dashed var(--line2); border-radius: 11px; padding: 10px 12px;
@@ -633,15 +633,15 @@ a { color: var(--accent); }
 }
 .q.key { border-color: var(--accent); border-style: solid; background: var(--card); }
 .q .lbl { flex: 1; font-size: var(--fs-md); min-width: 120px; }
-.q .lbl small { display: block; font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.q .lbl small { display: block; font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--accent); }
 .q .opts { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
 .q .opts button {
   border: 1px solid var(--line2); background: var(--card); color: var(--ink2); border-radius: 999px;
   padding: 10px 13px; min-height: 44px;
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
 }
 
-.chipline { display: inline-flex; align-items: baseline; gap: var(--sp-4); border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 11px; white-space: nowrap; }
+.chipline { display: inline-flex; align-items: baseline; gap: var(--sp-4); border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 11px; max-width: 100%; }
 .chipline span { font-family: var(--mono); font-size: var(--fs-num); color: var(--ink2); }
 /* The "N weitere Punkte" tail of "In der Nähe" is a count of what did not fit, not a
    place you can walk to. Both spans, because `.chipline span` outranks any colour set
@@ -750,7 +750,7 @@ a { color: var(--accent); }
 .toast button {
   border: 1px solid rgba(255,255,255,.4); background: transparent; color: var(--paper);
   border-radius: 999px; padding: 8px 12px; min-height: 40px;
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; white-space: nowrap;
 }
 
 /* ── loading / error / offline ──────────────────────────────────────────────────── */
@@ -760,7 +760,7 @@ a { color: var(--accent); }
 .state h2 { margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700; font-size: var(--fs-sheet); text-wrap: balance; }
 .offline-bar {
   background: var(--warn); color: var(--gem-ink); text-align: center;
-  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; text-transform: uppercase;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   padding: 5px 10px;
 }
 
@@ -825,6 +825,7 @@ a { color: var(--accent); }
 .hhcode { font-size: 2rem; letter-spacing: .12em; text-align: center; user-select: all; }
 .hhkey { font-size: var(--fs-sm); word-break: break-all; user-select: all; padding: 12px 14px;
   border: 1px solid var(--line2); border-radius: 12px; background: var(--card); }
+.sheet-body > :empty { display: none; }
 .fold > summary { cursor: pointer; padding: 10px 0; font-size: var(--fs-xs); color: var(--ink2); }
 .hhsection .row > input { flex: 1; min-width: 0; min-height: 48px; }
 .hhtitle {
@@ -858,12 +859,12 @@ a { color: var(--accent); }
 
 /* Who wrote an entry in a shared household: "von Anna", "vom Tablet", "per Sprache". Quiet on
    purpose — it answers "wer war das?" without competing with the entry itself. */
-.hhmark { display: block; font-family: var(--mono); font-size: var(--fs-kicker); color: var(--ink3); letter-spacing: .04em; }
+.hhmark { display: block; font-family: var(--mono); font-size: var(--fs-info); color: var(--ink3); letter-spacing: .02em; }
 .pill-item .hhmark { display: inline; margin-left: 2px; }
 
 .appline {
   margin: 0; text-align: center; text-wrap: pretty;
-  font-family: var(--mono); font-size: var(--fs-mono); letter-spacing: .06em; color: var(--ink3);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3);
 }
 
 /* ── Haushalt & Gäste ───────────────────────────────────────────────────────────── */
@@ -973,7 +974,7 @@ a { color: var(--accent); }
 }
 .panel.daylight .txt { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .panel.daylight p { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-snug); text-wrap: pretty; }
-.panel.daylight .mono.dim { font-size: var(--fs-kicker); line-height: var(--lh-tight); text-wrap: pretty; }
+.panel.daylight .mono.dim { line-height: var(--lh-tight); text-wrap: pretty; }
 .sunglyph { display: block; }
 
 /* The two ways into an outing. Wide, because they are the only thing on the screen the family
@@ -985,15 +986,10 @@ a { color: var(--accent); }
 }
 .btn.bigaction b { font-weight: 700; font-size: var(--fs-action); }
 .btn.bigaction small {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--ink3);
 }
 .btn.primary.bigaction small { color: inherit; opacity: .8; }
-/* The primary's sub-line names three things to decide, so it is set as a label. The quiet
-   one repeats a setting the family already chose, so it is set as the setting: mono, but in
-   the case it was written in — `≤ 40 Min` uppercased is `≤ 40 MIN`, which reads as shouting a
-   number back at them. */
-.btn.bigaction:not(.primary) small { text-transform: none; letter-spacing: .02em; }
 
 /* The block holding the two ways in, ruled off from today above it. On a wide screen it
    stands beside today as a panel instead (see "a wall tablet" below). */
@@ -1036,8 +1032,8 @@ a { color: var(--accent); }
 }
 /* The start time is the one number on the card, so it is the one coloured thing. */
 .evrow .when b { font-weight: 600; font-size: var(--fs-md); color: var(--accent); line-height: var(--lh-flush); }
-.evrow .when b.allday { font-size: var(--fs-mono); letter-spacing: .02em; }
-.evrow .when .till { font-size: var(--fs-kicker); color: var(--ink3); letter-spacing: .04em; }
+.evrow .when b.allday { font-size: var(--fs-info); letter-spacing: .02em; }
+.evrow .when .till { font-size: var(--fs-info); color: var(--ink3); letter-spacing: .02em; }
 .evrow .when .end { font-size: var(--fs-num); color: var(--ink2); letter-spacing: .02em; }
 
 .evrow .what { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -1058,12 +1054,12 @@ a { color: var(--accent); }
 .evrow .markbtn, .notif .x { position: relative; z-index: 1; }
 .evrow .wrap { gap: var(--sp-4); }
 .evmeta {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3); text-wrap: pretty;
+  font-size: var(--fs-xs); line-height: var(--lh-snug);
+  color: var(--ink3); text-wrap: pretty;
 }
 .marknote {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--accent);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--accent);
 }
 
 /* A 44px target that looks like an icon rather than a button, until it is on. */
@@ -1089,7 +1085,7 @@ a { color: var(--accent); }
 }
 .dayhead .display { font-size: var(--fs-card); }
 .dayhead .mono {
-  font-size: var(--fs-kicker); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3);
+  font-size: var(--fs-info); letter-spacing: .02em; color: var(--ink3);
 }
 /* Today is the only coloured day on the screen, so it is findable without reading a date. */
 .daygroup.today .dayhead { border-bottom-color: var(--accent); border-bottom-width: 2px; }
@@ -1126,8 +1122,8 @@ a { color: var(--accent); }
  */
 .coin {
   display: inline-flex; align-items: center; gap: var(--sp-2);
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .08em;
-  text-transform: uppercase; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  white-space: nowrap;
   padding: 4px 7px; border-radius: 4px;
   border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
 }
@@ -1184,8 +1180,8 @@ a { color: var(--accent); }
 
 .deck-card .foot .right {
   display: flex; align-items: center; gap: var(--sp-4);
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: rgba(255,255,255,.72);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: rgba(255,255,255,.72);
 }
 
 /* ── a Termin's own sheet ───────────────────────────────────────────────────────── */
@@ -1224,8 +1220,8 @@ a { color: var(--accent); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .hostrow .nm span {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3);
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--ink3);
 }
 .hostrow .go { flex: 0 0 auto; display: flex; align-items: center; color: var(--ink3); }
 .hostrow .go.mono { font-family: var(--mono); font-size: var(--fs-num-lg); color: var(--accent); }
@@ -1325,8 +1321,8 @@ a { color: var(--accent); }
 
 /* A line of type that stands alone under something, not inside it. */
 .hint {
-  font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;
-  text-transform: uppercase; color: var(--ink3); text-wrap: pretty;
+  font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
+  color: var(--ink3); text-wrap: pretty;
 }
 
 /* ── wider than a phone ──────────────────────────────────────────────────────────
@@ -1406,14 +1402,13 @@ a { color: var(--accent); }
   .sheet.wide { max-width: 1040px; }
   .sheet.wide > .sheet-body { display: block; columns: 2; column-gap: 32px; }
   .sheet.wide > .sheet-body > * { break-inside: avoid; margin-bottom: 20px; }
-  .sheet.wide > .sheet-body > :empty { display: none; }
   /* Haushalt and Sprachassistent arrive as one block; it may split between its parts. */
   .sheet.wide > .sheet-body > .hhsection { break-inside: auto; }
   .sheet.wide > .sheet-body > .hhsection > * { break-inside: avoid; }
   .sheet.wide > .sheet-body > .appline { column-span: all; margin-bottom: 0; }
 
   :root {
-    --fs-kicker: 11.5px; --fs-mono: 12px; --fs-mono-lg: 12.5px; --fs-num: 13px; --fs-num-lg: 13.5px;
+    --fs-kicker: 11.5px; --fs-mono: 12px; --fs-info: 13.5px; --fs-num: 13.5px; --fs-num-lg: 13.5px;
     --fs-xs: 14px; --fs-note: 15px; --fs-sm: 15.5px; --fs-md: 16px; --fs-base: 17px;
     --fs-lede: 17.5px; --fs-action: 18px; --fs-row: 19px; --fs-card: 20px; --fs-card-lg: 21px;
     --rail: 112px;

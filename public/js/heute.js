@@ -416,8 +416,8 @@ function drawDeck(view, ctx) {
         : navTarget(current).short))),
     deck.eventsFailed ? h("p.deck-hint", "Termine konnten gerade nicht geladen werden.") : null,
     h("p.deck-hint", isEvent(current)
-      ? "Wischen: links weglegen, rechts vormerken. Tippen: mehr dazu."
-      : "Wischen: links weglegen, rechts merken. Tippen: mehr dazu."),
+      ? "← weglegen · vormerken → · tippen: mehr"
+      : "← weglegen · merken → · tippen: mehr"),
   ].filter(Boolean));
 
   clear(view).append(box);

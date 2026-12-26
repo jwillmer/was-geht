@@ -123,7 +123,7 @@ const TITLES = {
   "meine-fotos": ["Meine Fotos", null],
   einstellen: ["Wie soll heute sein?", null],
   stapel: ["Wohin heute?", null],
-  termine: ["Termine", "Nächste vier Wochen, bis 60 Minuten Fahrt"],
+  termine: ["Termine", "Vier Wochen, bis 60 Min Fahrt"],
   listen: ["Listen", HOME.name],
   umkreis: ["Umkreis", HOME.name],
   auswahl: ["Auswahl", null],
