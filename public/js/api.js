@@ -65,6 +65,12 @@ export const setDeviceSession = (isDevice) => {
   deviceSession = isDevice;
 };
 
+/** Whether a person is signed in as far as this browser knows; state.js hands it in. */
+let accountSession = () => false;
+export const setAccountSession = (isAccount) => {
+  accountSession = isAccount;
+};
+
 /**
  * Whether `/auth/me` said this server is public and nobody is signed in; state.js hands it in
  * when it reads `/auth/me`. A paired device is never a guest, whatever the server says: it
@@ -263,8 +269,12 @@ export function dropOutbox() {
  *
  * Only the writes the family authors themselves are queued — a visit, a snooze, an answered
  * question. Collection edits and discards need a server id back, so they surface the error.
+ *
+ * `typed` is for what somebody wrote: it is parked also when the session has run out, because
+ * signing in loads a new page and the text would be gone. The answer then says `signIn` too.
+ * The next sign-in sends it if it is the same household's (`loadViewer`).
  */
-async function durableWrite(method, path, body, label) {
+async function durableWrite(method, path, body, label, { typed = false } = {}) {
   // A guest's write lands in this browser and cannot be cut off by a lost signal; there is
   // nothing to park, and a guest's write must never be replayed to the server later.
   if (guestSession()) return request(method, path, body);
@@ -277,12 +287,15 @@ async function durableWrite(method, path, body, label) {
     if (still.length !== parked.length) writeOutbox(still);
     return answer;
   } catch (err) {
-    if (!(err instanceof ApiError) || !unreached(err)) throw err;
+    if (!(err instanceof ApiError)) throw err;
+    const signIn = typed && err.status === 401 && accountSession();
+    if (!unreached(err) && !signIn) throw err;
     if (mayHaveArrived(err, signal)) item.unsure = true;
     if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
+      if (signIn) throw err;
       throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
     }
-    return { queued: true };
+    return signIn ? { queued: true, signIn } : { queued: true };
   }
 }
 
@@ -658,7 +671,7 @@ export async function addVisit(visit) {
     visitedOn: todayKey(),
     ...visit,
   };
-  return { ...await durableWrite("POST", "/api/visits", body, "Besuch"), clientRef: body.clientRef };
+  return { ...await durableWrite("POST", "/api/visits", body, "Besuch", { typed: true }), clientRef: body.clientRef };
 }
 
 /**
@@ -774,7 +787,7 @@ export const removeDevice = (id) => request("DELETE", `/api/devices/${id}`);
  * to unknown, which is the correct state for something nobody has checked (ADR 0002).
  */
 export const patchFacts = (id, fields) =>
-  durableWrite("PATCH", `/api/outings/${id}/facts`, fields, "Antwort");
+  durableWrite("PATCH", `/api/outings/${id}/facts`, fields, "Antwort", { typed: true });
 
 // ── the shared household (`src/api/household.ts`) ──────────────────────────────────
 // A signed-in person only: a device session is refused all of these.

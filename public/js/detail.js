@@ -15,7 +15,7 @@ import {
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, OPEN_INTRO, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
-import { savedText } from "./guest-ui.js";
+import { accountToast, savedText } from "./guest-ui.js";
 import { listPickerSheet } from "./listen.js";
 import { placeUrl, shareButton } from "./share.js";
 import { photoButton } from "./upload.js";
@@ -310,6 +310,10 @@ async function answer(root, outing, def, value, ctx) {
     const fresh = await afterWrite(outing, res, withFact(outing, def, value));
     draw(root, fresh, ctx, { keepScroll: true });
 
+    if (res?.signIn) {
+      accountToast("Gemerkt. Melde dich wieder an, dann wird es gespeichert.");
+      return;
+    }
     toast(res?.queued
       ? "Gemerkt. Wird gespeichert, sobald ihr Internet habt."
       : savedText(), {
@@ -584,7 +588,8 @@ function ratingSheet(root, outing, ctx) {
           const here = location.hash;
           let fresh = outing;
           const entry = { id: res.id, clientRef: res.clientRef, visited_on: visitedOn, kids_ages: JSON.stringify(kidsAges()), ...visit };
-          toast(res.queued
+          if (res.signIn) accountToast("Besuch gemerkt. Melde dich wieder an, dann wird er gespeichert.");
+          else toast(res.queued
             ? "Besuch gemerkt. Wird gespeichert, sobald ihr Internet habt."
             : "Besuch gespeichert.",
           deviceMayUi("deleteVisit") ? { label: "Rückgängig", run: () => takeBack(root, fresh, entry, ctx, here) } : null, 8000);

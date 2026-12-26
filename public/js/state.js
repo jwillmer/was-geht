@@ -173,6 +173,7 @@ export const isReloading = () => reloading;
 
 export const isDevice = () => viewer?.kind === "device";
 api.setDeviceSession(isDevice);
+api.setAccountSession(() => viewer?.kind === "user");
 export const deviceName = () => (isDevice() ? viewer.deviceName || "Tablet" : null);
 
 // ── the shared household ──────────────────────────────────────────────────────────

@@ -145,7 +145,7 @@ function drawHeader(route) {
     // The start page shows the daylight window in its own panel, so repeating it in the
     // header directly above would be the same sentence twice on one screen.
     route.name === "einstellen" ? daylightLine(HOME.lat, HOME.lon, now) : null,
-    pending ? `${pending} ${pending === 1 ? "Eintrag wird" : "Einträge werden"} gespeichert, sobald ihr Internet habt` : null,
+    pending ? `${pending} ${pending === 1 ? "Eintrag wird" : "Einträge werden"} gespeichert, sobald ihr ${guestSession() ? "wieder angemeldet seid" : "Internet habt"}` : null,
     guestSession() && isUnsaved() ? "Dieser Browser speichert nichts, eure Einträge gehen beim Schließen verloren" : null,
   ].filter(Boolean);
 
@@ -401,14 +401,16 @@ onCorpusArrived(() => {
  * drawn without their entries and marks. There is no polling, so the check is one `/auth/me`
  * when the window comes back into view (at most once a minute). A changed member count
  * refetches and redraws, but never under an open sheet or screen — redrawing closes them — so
- * it waits for the next return then. A different household reloads the page (`loadViewer`).
+ * it waits for the next return then. A different household, or a session that has run out,
+ * reloads the page (`loadViewer`), so under an open one, where somebody may be writing, it is not
+ * even asked.
  */
 let lastHouseholdCheck = 0;
 let redrawOwed = false;
 async function recheckHousehold() {
   if (document.visibilityState !== "visible") return;
   const now = Date.now();
-  if (now - lastHouseholdCheck >= 60_000) {
+  if (!overlayOpen() && now - lastHouseholdCheck >= 60_000) {
     lastHouseholdCheck = now;
     await loadViewer();
   }

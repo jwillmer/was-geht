@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addVisit, flushOutbox, getMeta, patchFacts, pendingWrites, removeBookmark, removeVisit, addBookmark, setDeviceSession,
-  setGuestSession, snooze, unsnooze,
+  setAccountSession, setGuestSession, snooze, unsnooze,
 } from "./api.js";
 
 /**
@@ -27,6 +27,7 @@ function phone(t, answer) {
   Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true, writable: true });
   setGuestSession(false);
   setDeviceSession(() => false);
+  setAccountSession(() => true);
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const call = { method: init.method, url: String(url), body: init.body ? JSON.parse(init.body) : null, signal: init.signal };
     const result = await net.answer(call);
@@ -128,7 +129,7 @@ test("a gateway that is down at the first attempt parks the entry; a refusal doe
     assert.equal((await addVisit({ outingId: 1 })).queued, true, String(status));
     assert.equal(net.parked().length, 1);
   }
-  for (const status of [400, 401, 500]) {
+  for (const status of [400, 403, 500]) {
     phone(t, () => status);
     await assert.rejects(addVisit({ outingId: 1 }), (err) => err.status === status);
     assert.equal(pendingWrites(), 0);
@@ -258,6 +259,32 @@ test("a replay without an answer may have arrived, so the visit is deleted on th
   net.answer = ({ method, url }) => { calls.push(`${method} ${url}`); return said(200, method === "POST" ? { id: 41, duplicate: true } : { ok: true }); };
   await removeVisit({ clientRef, outingId: 3 });
   assert.deepEqual(calls, ["POST /api/visits", "DELETE /api/visits/41"]);
+});
+
+test("what somebody typed waits for the next sign-in when the session has run out", async (t) => {
+  const net = phone(t, () => 401);
+  assert.equal((await addVisit({ outingId: 3, note: "schön" })).signIn, true);
+  assert.deepEqual(await patchFacts(4, { cost_note: "Spende" }), { queued: true, signIn: true });
+  net.answer = () => 201;
+  assert.deepEqual(await flushOutbox(), { sent: 2, left: 0, dropped: [] });
+  assert.equal(net.sent[0].body.note, "schön");
+
+  // The server said no, so it has nothing: taken back here is taken back.
+  net.answer = () => 401;
+  const { clientRef } = await addVisit({ outingId: 3 });
+  assert.deepEqual(await removeVisit({ clientRef, outingId: 3 }), { ok: true });
+  assert.equal(pendingWrites(), 0);
+});
+
+test("a tap can be made again after the sign-in, and nobody signs in on a tablet or never had an account", async (t) => {
+  phone(t, () => 401);
+  await assert.rejects(snooze(2, 28), { status: 401 });
+  setAccountSession(() => false);
+  await assert.rejects(addVisit({ outingId: 3 }), { status: 401 });
+  setDeviceSession(() => true);
+  await assert.rejects(addVisit({ outingId: 3 }), { gone: true });
+  setDeviceSession(() => false);
+  assert.equal(pendingWrites(), 0);
 });
 
 /** A server that keeps visits, reached over a line that can break after a request has arrived. */
