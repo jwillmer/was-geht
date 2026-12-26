@@ -1,7 +1,18 @@
 import type { Db } from "../db/index.ts";
-import { dayOf, eventRange, getEvent, listEvents, listHosts, MAX_RANGE_DAYS, type EventCard } from "./events.ts";
+import {
+  dayOf,
+  eventRange,
+  getEvent,
+  listEvents,
+  listHosts,
+  MAX_RANGE_DAYS,
+  timeLabel,
+  type EventCard,
+} from "./events.ts";
 import { localDay } from "./time.ts";
-import { countOutings, listOutings } from "./outings.ts";
+import { namesTown, townValues } from "./town.ts";
+import { countOutings, listOutings, queryWords, type OutingFilter } from "./outings.ts";
+import { normalizeName } from "../lib/geo.ts";
 import type {
   PublicEvent,
   PublicFacts,
@@ -40,6 +51,7 @@ const PUBLIC_VIEWER = 0;
 
 export const MAX_PUBLIC_LIMIT = 500;
 const DEFAULT_PUBLIC_LIMIT = 100;
+const DAY_MS = 86_400_000;
 
 /**
  * The rendition width a published picture links to: the larger of the two `photos:store` writes
@@ -76,6 +88,12 @@ export type PlaceQuery = {
   bbox?: [number, number, number, number];
   town?: string;
   tag?: string;
+  /** The place carries every one of these. */
+  tags?: string[];
+  /** Places with no recorded drive time are left out, and counted in `not_recorded`. */
+  maxDriveMinutes?: number;
+  /** Only places RECORDED as indoors; those with no record are counted in `not_recorded`. */
+  indoor?: true;
   q?: string;
   limit?: number;
   offset?: number;
@@ -93,7 +111,17 @@ export type EventQuery = {
   offset?: number;
 };
 
-export type Page<T> = { total: number; limit: number; offset: number; items: T[] };
+export type Page<T> = {
+  total: number;
+  limit: number;
+  offset: number;
+  items: T[];
+  /**
+   * With `indoor` or `maxDriveMinutes`: how many places match everything else but have no record
+   * of that one. They are not in `items`, and leaving them out unsaid would read as "no".
+   */
+  not_recorded?: { indoor?: number; drive_minutes?: number };
+};
 
 const clampLimit = (n: number | undefined): number =>
   n === undefined || !Number.isFinite(n) ? DEFAULT_PUBLIC_LIMIT : Math.max(1, Math.min(MAX_PUBLIC_LIMIT, Math.floor(n)));
@@ -122,6 +150,14 @@ function photo(r: ImageRow, origin: string): PublicPhoto | null {
     attribution: r.attribution,
     source_url: r.source_url,
   };
+}
+
+/**
+ * A place's address in the app. By slug, which says where it leads and which `/ort/…` opens; by id
+ * for a slug that would not come through as one path segment, or that reads as an id.
+ */
+function placeUrl(origin: string, id: number, slug: string): string {
+  return `${origin}/ort/${/^[a-z0-9-]+$/.test(slug) && !/^\d+$/.test(slug) ? slug : id}`;
 }
 
 /** `?, ?, ?` for an IN list. Callers never pass an empty list. */
@@ -337,27 +373,25 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
         osm: (osm.get(id) ?? []).map((o) => o.external_id).sort(),
         photos: (images.get(id) ?? []).flatMap((i) => photo(i, origin) ?? []),
         updated_at: r.updated_at,
-        app_url: `${origin}/#/ort/${r.id}`,
+        app_url: placeUrl(origin, r.id, r.slug),
       },
     ];
   });
 }
 
-/**
- * Places, the deck's order: search rank first when there is a `q`, then drive time.
- *
- * The search itself — name, municipality, tag words, summary — and the `town` match are
- * `listOutings`'s, asked for nobody (`PUBLIC_VIEWER`) and with `look_at_only` places included.
- * It is handed the visible ids (and the `bbox`, which it has no filter for) as an `ids`
- * restriction, so its own `status = 'published'` and the corpus-discard clause in `VISIBLE` both
- * hold, and the page and the total are counted over the same set.
- */
-export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext = {}): Page<PublicPlace> {
-  const limit = clampLimit(query.limit);
-  const offset = clampOffset(query.offset);
+const INDOOR = "(SELECT f.indoor FROM outing_facts f WHERE f.outing_id = o.id)";
 
+const tagsOf = (query: PlaceQuery): string[] => [
+  ...new Set([...(query.tag ? [query.tag] : []), ...(query.tags ?? [])]),
+];
+
+/**
+ * The query as the deck readers' filter. `missing` asks for the places that match everything else
+ * and have no record of that one fact, instead of those that satisfy it.
+ */
+function placeFilter(db: Db, query: PlaceQuery, missing?: "indoor" | "drive_minutes"): OutingFilter {
   const where = [VISIBLE];
-  const params: number[] = [];
+  const params: Array<number | string> = [];
   if (query.bbox) {
     const [west, south, east, north] = query.bbox;
     if (![west, south, east, north].every(Number.isFinite) || west > east || south > north) {
@@ -366,21 +400,172 @@ export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext 
     where.push("o.lon BETWEEN ? AND ? AND o.lat BETWEEN ? AND ?");
     params.push(west, east, south, north);
   }
+  // One clause per tag, not the deck's `payoff`, which is any of them: "Spielplatz am Wasser"
+  // means both, and a caller told "these have wasser and spielen" must be able to say so.
+  for (const tag of tagsOf(query)) {
+    where.push("EXISTS (SELECT 1 FROM outing_tag ot JOIN tag t ON t.id = ot.tag_id WHERE ot.outing_id = o.id AND t.key = ?)");
+    params.push(tag);
+  }
+  if (missing === "indoor") where.push(`${INDOOR} IS NULL`);
+  else if (query.indoor) where.push(`${INDOOR} = 1`);
+  if (missing === "drive_minutes") where.push("o.drive_minutes IS NULL");
+
   const visible = (
     db.prepare(`SELECT o.id FROM outing o WHERE ${where.join(" AND ")}`).all(...params) as Array<{ id: number }>
   ).map((r) => r.id);
-
-  const filter = {
+  return {
     includeLookAtOnly: true,
     includeSnoozed: true,
     ids: visible,
     ...(query.q ? { q: query.q } : {}),
     ...(query.town ? { town: query.town } : {}),
-    ...(query.tag ? { payoff: [query.tag] } : {}),
+    ...(query.maxDriveMinutes !== undefined && missing !== "drive_minutes"
+      ? { maxDriveMinutes: query.maxDriveMinutes }
+      : {}),
   };
+}
+
+const countPlaces = (db: Db, query: PlaceQuery, missing?: "indoor" | "drive_minutes"): number =>
+  countOutings(db, PUBLIC_VIEWER, placeFilter(db, query, missing));
+
+/**
+ * Places, the deck's order: search rank first when there is a `q`, then drive time.
+ *
+ * The search itself — name, municipality, tag words, summary — and the `town` match are
+ * `listOutings`'s, asked for nobody (`PUBLIC_VIEWER`) and with `look_at_only` places included.
+ * It is handed the visible ids (and the filters it does not have: `bbox`, all of several tags,
+ * `indoor`) as an `ids`
+ * restriction, so its own `status = 'published'` and the corpus-discard clause in `VISIBLE` both
+ * hold, and the page and the total are counted over the same set.
+ */
+export function publicPlaces(db: Db, query: PlaceQuery = {}, ctx: PublicContext = {}): Page<PublicPlace> {
+  const limit = clampLimit(query.limit);
+  const offset = clampOffset(query.offset);
+
+  const filter = placeFilter(db, query);
   // The page and its total through the same `buildWhere`, so the two cannot disagree.
   const page = listOutings(db, PUBLIC_VIEWER, { ...filter, limit, offset }).map((o) => o.id);
-  return { total: countOutings(db, PUBLIC_VIEWER, filter), limit, offset, items: hydratePlaces(db, page, ctx) };
+  const notRecorded = {
+    ...(query.indoor ? { indoor: countPlaces(db, query, "indoor") } : {}),
+    ...(query.maxDriveMinutes !== undefined ? { drive_minutes: countPlaces(db, query, "drive_minutes") } : {}),
+  };
+  return {
+    total: countOutings(db, PUBLIC_VIEWER, filter),
+    limit,
+    offset,
+    items: hydratePlaces(db, page, ctx),
+    ...(Object.keys(notRecorded).length > 0 ? { not_recorded: notRecorded } : {}),
+  };
+}
+
+/** A caller's own words inside a hint: enough to recognise them, never a page of them. */
+const quoted = (s: string): string => `"${s.length > 60 ? `${s.slice(0, 60)}…` : s}"`;
+
+/** The words a search would be tried again with, most callers sending a whole sentence. */
+const MAX_HINT_WORDS = 6;
+
+/** `höhle 76, regen 3`: what each word finds on its own, for a search that found nothing. */
+function perWord(q: string, count: (word: string) => number): string | null {
+  const words = queryWords(q).slice(0, MAX_HINT_WORDS);
+  if (words.length < 2) return null;
+  return `Tried alone: ${words.map((w) => `${quoted(w)} ${count(w)}`).join(", ")}.`;
+}
+
+/**
+ * Why a place search found nothing and what would find something, for a program that would
+ * otherwise report "there is nothing". Asked only when the total is 0.
+ */
+export function placesHint(db: Db, query: PlaceQuery): string {
+  const out: string[] = [];
+  const tags = tagsOf(query);
+  if (tags.length > 0) {
+    const used = publicTags(db).filter((t) => t.places > 0).map((t) => t.key);
+    const unused = tags.filter((t) => !used.includes(t));
+    if (unused.length > 0) {
+      out.push(`No place has the tag ${unused.map(quoted).join(", ")}. Tags in use: ${used.join(", ")}.`);
+    }
+  }
+  if (query.town && countPlaces(db, { town: query.town }) === 0) {
+    out.push(
+      `We have no place in ${quoted(query.town)}. The data covers about an hour's drive around Eningen unter Achalm.`,
+    );
+  }
+  if (query.q && countPlaces(db, { q: query.q }) === 0) {
+    out.push(
+      `Nothing matches all of ${quoted(query.q)}. Use one or two nouns.`,
+      ...[perWord(query.q, (w) => countPlaces(db, { q: w }))].filter((s) => s !== null),
+    );
+  }
+  const { bbox, town, maxDriveMinutes, indoor, q } = query;
+  const given: Array<[string, PlaceQuery]> = [
+    ...(q ? [["q", { q }] as [string, PlaceQuery]] : []),
+    ...(town ? [["town", { town }] as [string, PlaceQuery]] : []),
+    ...(tags.length > 0 ? [["tags", { tags }] as [string, PlaceQuery]] : []),
+    ...(bbox ? [["bbox", { bbox }] as [string, PlaceQuery]] : []),
+    ...(maxDriveMinutes !== undefined ? [["max_drive_minutes", { maxDriveMinutes }] as [string, PlaceQuery]] : []),
+    ...(indoor ? [["indoor", { indoor }] as [string, PlaceQuery]] : []),
+  ];
+  if (given.length > 1) {
+    const without = given
+      .map(([name]) => [name, countPlaces(db, Object.assign({}, ...given.filter(([n]) => n !== name).map(([, f]) => f)))] as const)
+      .filter(([, n]) => n > 0);
+    if (without.length > 0) out.push(`Places when one filter is left out: ${without.map(([name, n]) => `${name} ${n}`).join(", ")}.`);
+  }
+  return out.join(" ") || "Nothing in the data matches. That does not mean there is no such place.";
+}
+
+/** How alike two normalised names are, 0 to 1: the letter pairs they share (Dice). */
+function likeness(a: string, b: string): number {
+  const pairs = (s: string): string[] => Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2));
+  const left = pairs(a);
+  const right = pairs(b);
+  if (left.length + right.length === 0) return 0;
+  const total = left.length + right.length;
+  let shared = 0;
+  for (const p of left) {
+    const at = right.indexOf(p);
+    if (at < 0) continue;
+    right.splice(at, 1);
+    shared++;
+  }
+  return (2 * shared) / total;
+}
+
+/** Below this two names have little more in common than being German. */
+const MIN_LIKENESS = 0.5;
+
+/** What `placesNamed` and `eventsNamed` found: everything so named, or else the closest names. */
+export type Named<T> = { exact: boolean; total: number; items: T[] };
+
+/**
+ * The rows called `name`, or failing that those whose name comes closest: names that contain it
+ * ("Bärenhöhle" in "Karls- und Bärenhöhle") before names that are merely spelled alike. Rows of
+ * equal rank keep their order.
+ */
+function byName<R>(rows: R[], nameOf: (r: R) => string, name: string): { exact: boolean; rows: R[] } {
+  const wanted = normalizeName(name);
+  if (wanted === "") return { exact: false, rows: [] };
+  const named = rows.map((row) => ({ row, norm: normalizeName(nameOf(row)) }));
+  const exact = named.filter((r) => r.norm === wanted);
+  if (exact.length > 0) return { exact: true, rows: exact.map((r) => r.row) };
+  return {
+    exact: false,
+    rows: named
+      .map(({ row, norm }) => ({ row, score: likeness(norm, wanted) + (wanted.length >= 3 && norm.includes(wanted) ? 1 : 0) }))
+      .filter((r) => r.score >= MIN_LIKENESS)
+      .sort((a, b) => b.score - a.score)
+      .map((r) => r.row),
+  };
+}
+
+/** Public places by name, for a caller that has no id or slug. */
+export function placesNamed(db: Db, name: string, limit: number, ctx: PublicContext = {}): Named<PublicPlace> {
+  const rows = db
+    .prepare(`SELECT o.id, o.name FROM outing o WHERE ${VISIBLE} ORDER BY o.drive_minutes IS NULL, o.drive_minutes, o.id`)
+    .all() as Array<{ id: number; name: string }>;
+  const found = byName(rows, (r) => r.name, name);
+  const ids = found.rows.slice(0, limit).map((r) => r.id);
+  return { exact: found.exact, total: found.rows.length, items: hydratePlaces(db, ids, ctx) };
 }
 
 /** One place by id or slug; null when it does not exist or is not public (the route says 404). */
@@ -402,6 +587,28 @@ function visibleOutings(db: Db, ids: number[]): Set<number> {
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * A Termin's start and end on the Berlin clock, through the two readers the app's cards use, so
+ * the open data and the app cannot name different hours. A bare date where no time is known.
+ *
+ * A start at exactly 00:00 is a date some calendar exported as an instant, not a time anybody
+ * should be told to arrive at; its end at 00:00 then closes the day before.
+ */
+function localStamps(e: EventCard): { starts_local: string; ends_local: string | null } {
+  const start = dayOf(e.starts_at);
+  const clock = timeLabel(e.starts_at, e.all_day);
+  const dated = clock === null || clock === "00:00";
+  const starts_local = dated ? start : `${start}T${clock}`;
+  if (e.ends_at === null) return { starts_local, ends_local: null };
+  const end = dayOf(e.ends_at);
+  const endClock = timeLabel(e.ends_at, e.all_day);
+  if (endClock === null) return { starts_local, ends_local: end };
+  if (dated && endClock === "00:00" && end > start) {
+    return { starts_local, ends_local: new Date(Date.parse(`${end}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10) };
+  }
+  return { starts_local, ends_local: `${end}T${endClock}` };
+}
+
 function toPublicEvent(e: EventCard, places: Set<number>, origin: string): PublicEvent {
   return {
     id: e.id,
@@ -409,6 +616,7 @@ function toPublicEvent(e: EventCard, places: Set<number>, origin: string): Publi
     summary: e.summary,
     starts_at: e.starts_at,
     ends_at: e.ends_at,
+    ...localStamps(e),
     all_day: e.all_day,
     municipality: e.municipality,
     venue_text: e.venue_text,
@@ -424,11 +632,13 @@ function toPublicEvent(e: EventCard, places: Set<number>, origin: string): Publi
     family: e.family,
     // A venue that is not itself public would be a link to a 404.
     outing_id: e.outing_id !== null && places.has(e.outing_id) ? e.outing_id : null,
+    drive_minutes_from_eningen: e.drive_minutes,
     // A venue's pictures only when the venue itself is public: a rejected place's photograph
     // must not leave the house on a Termin's back.
     photos: e.images
       .filter((i) => i.rights === "free" && (i.subject !== "outing" || (e.outing_id !== null && places.has(e.outing_id))))
       .flatMap((i) => photo(i, origin) ?? []),
+    app_url: `${origin}/termine/${e.id}`,
   };
 }
 
@@ -445,6 +655,36 @@ function toPublicEvent(e: EventCard, places: Set<number>, origin: string): Publi
 export function publicEvents(db: Db, query: EventQuery = {}, ctx: PublicContext = {}): Page<PublicEvent> {
   const limit = clampLimit(query.limit);
   const offset = clampOffset(query.offset);
+  const matched = matchingEvents(db, query, ctx);
+  return { total: matched.length, limit, offset, items: publishEvents(db, matched.slice(offset, offset + limit), ctx) };
+}
+
+function publishEvents(db: Db, cards: EventCard[], ctx: PublicContext): PublicEvent[] {
+  const places = visibleOutings(db, cards.flatMap((e) => (e.outing_id === null ? [] : [e.outing_id])));
+  const origin = trimOrigin(ctx);
+  return cards.map((e) => toPublicEvent(e, places, origin));
+}
+
+/** The cards that contain `q` in one of the fields a reader would look in. */
+function eventsWith(cards: EventCard[], q: string): EventCard[] {
+  const needle = q.trim().toLocaleLowerCase("de");
+  return needle
+    ? cards.filter((e) =>
+        [e.title, e.summary, e.venue_text, e.organizer, e.municipality, e.host_name].some(
+          (s) => s?.toLocaleLowerCase("de").includes(needle),
+        ),
+      )
+    : cards;
+}
+
+/**
+ * Whether the source called the Termin off. Read as optional, since a card need not carry either
+ * field; one that does must not leave the house as something to drive to.
+ */
+const calledOff = (e: EventCard & { cancelled?: unknown; withdrawn?: unknown }): boolean =>
+  Boolean(e.cancelled) || Boolean(e.withdrawn);
+
+function matchingEvents(db: Db, query: EventQuery, ctx: PublicContext): EventCard[] {
   const range = eventRange(query.from ?? null, query.to ?? null);
   if (typeof range === "string") throw new PublicInputError(range);
 
@@ -458,21 +698,58 @@ export function publicEvents(db: Db, query: EventQuery = {}, ctx: PublicContext 
       limit: Number.MAX_SAFE_INTEGER,
     },
     ctx.now,
-  );
+  ).filter((e) => !calledOff(e));
 
-  const needle = query.q?.trim().toLocaleLowerCase("de");
-  const matched = needle
-    ? cards.filter((e) =>
-        [e.title, e.summary, e.venue_text, e.organizer, e.municipality, e.host_name].some(
-          (s) => s?.toLocaleLowerCase("de").includes(needle),
-        ),
-      )
-    : cards;
+  return query.q ? eventsWith(cards, query.q) : cards;
+}
 
-  const page = matched.slice(offset, offset + limit);
-  const places = visibleOutings(db, page.flatMap((e) => (e.outing_id === null ? [] : [e.outing_id])));
-  const origin = trimOrigin(ctx);
-  return { total: matched.length, limit, offset, items: page.map((e) => toPublicEvent(e, places, origin)) };
+/** Today in Eningen, `YYYY-MM-DD`: a caller's own idea of the date is often months old. */
+export const publicToday = (ctx: PublicContext = {}): string => localDay(ctx.now ?? new Date());
+
+/**
+ * Why an event search found nothing. The one that matters: a town none of our calendars covers.
+ * "0 events in Reutlingen" is true of the data and false of Reutlingen.
+ */
+export function eventsHint(db: Db, query: EventQuery, ctx: PublicContext = {}): string {
+  const out: string[] = [];
+  const today = publicToday(ctx);
+  if (query.to && query.to < today) out.push(`These dates are over: today is ${today}.`);
+
+  const { q, ...rest } = query;
+  const hosts = publicHosts(db, ctx);
+  if (query.host && !hosts.some((h) => h.id === query.host)) {
+    out.push(`There is no organiser with the id ${quoted(query.host)}; take one from the list of hosts.`);
+  }
+  if (query.town) {
+    const town = query.town;
+    const covered =
+      hosts.some((h) => namesTown(h.name, town)) ||
+      townValues(db, "SELECT DISTINCT municipality AS v FROM event WHERE municipality != ''", town).length > 0;
+    out.push(
+      covered
+        ? `None of our calendars lists an event for this search in ${quoted(town)}; there may still be some.`
+        : `${quoted(town)} is not among our event sources, so we do not know what is on there. That is not the same as nothing being on.`,
+    );
+    const { town: _, ...elsewhere } = query;
+    out.push(`Events when the town filter is left out: ${matchingEvents(db, elsewhere, ctx).length}.`);
+  }
+  if (q) {
+    const cards = matchingEvents(db, rest, ctx);
+    if (cards.length > 0) {
+      out.push(
+        `Nothing contains ${quoted(q)}. Use one word.`,
+        ...[perWord(q, (w) => eventsWith(cards, w).length)].filter((s) => s !== null),
+        `Events when q is left out: ${cards.length}.`,
+      );
+    }
+  }
+  return out.join(" ") || "None of our calendars lists an event for this search. That does not mean nothing is on.";
+}
+
+/** Public Termine by title, soonest first: a course that meets weekly has one row a date. */
+export function eventsNamed(db: Db, title: string, limit: number, ctx: PublicContext = {}): Named<PublicEvent> {
+  const found = byName(matchingEvents(db, {}, ctx), (e) => e.title, title);
+  return { exact: found.exact, total: found.rows.length, items: publishEvents(db, found.rows.slice(0, limit), ctx) };
 }
 
 /**
@@ -483,10 +760,10 @@ export function publicEvents(db: Db, query: EventQuery = {}, ctx: PublicContext 
  */
 export function publicEvent(db: Db, id: number, ctx: PublicContext = {}): PublicEvent | null {
   const card = getEvent(db, id, ctx.now);
-  if (!card || card.full) return null;
+  if (!card || card.full || calledOff(card)) return null;
   if (card.drive_minutes !== null && card.drive_minutes > 60) return null;
   const now = ctx.now ?? new Date();
-  if (dayOf(card.starts_at) > localDay(new Date(now.getTime() + MAX_RANGE_DAYS * 86_400_000))) return null;
+  if (dayOf(card.starts_at) > localDay(new Date(now.getTime() + MAX_RANGE_DAYS * DAY_MS))) return null;
   const places = visibleOutings(db, card.outing_id === null ? [] : [card.outing_id]);
   return toPublicEvent(card, places, trimOrigin(ctx));
 }

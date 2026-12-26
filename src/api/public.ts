@@ -7,6 +7,8 @@ import type { Db } from "../db/index.ts";
 import {
   MAX_PUBLIC_LIMIT,
   PublicInputError,
+  eventsHint,
+  placesHint,
   publicEvent,
   publicEvents,
   publicHosts,
@@ -106,7 +108,13 @@ function send(
   res.end(req.method === "HEAD" ? undefined : bytes);
 }
 
-const envelope = (data: unknown) => ({ licence: LICENCE, data });
+/**
+ * What an answer says about the question, beside the data: parameters this API does not have, and
+ * why a list came back empty. Only there when there is something to say.
+ */
+type Remarks = { ignored?: string[]; hint?: string };
+
+const envelope = (data: unknown, remarks: Remarks = {}) => ({ licence: LICENCE, ...remarks, data });
 const problem = (message: string) => ({ licence: LICENCE, error: message });
 
 /**
@@ -136,6 +144,28 @@ function bbox(q: URLSearchParams): PlaceQuery["bbox"] {
   return parts as [number, number, number, number];
 }
 
+/** `true` or nothing. `false` is refused: the data cannot tell "outdoors" from "nobody looked". */
+function indoor(q: URLSearchParams): true | undefined {
+  const raw = text(q, "indoor");
+  if (raw === undefined) return undefined;
+  if (raw === "true" || raw === "1") return true;
+  throw new PublicInputError("indoor can only be true (places recorded as indoors); leave it out for all places");
+}
+
+const PAGE_PARAMS = ["limit", "offset", "format"];
+const PLACE_PARAMS = ["bbox", "town", "tag", "max_drive_minutes", "indoor", "q", ...PAGE_PARAMS];
+const EVENT_PARAMS = ["from", "to", "town", "host", "q", ...PAGE_PARAMS];
+
+/**
+ * The parameter names this route does not have. They are answered rather than refused, because
+ * callers append their own; but an answer that kept quiet about `max_drive=30` would be read as
+ * filtered by it.
+ */
+function ignoredParams(sub: string, q: URLSearchParams): string[] {
+  const known = sub === "/places" ? PLACE_PARAMS : sub === "/events" ? EVENT_PARAMS : [];
+  return [...new Set(q.keys())].filter((k) => !known.includes(k)).slice(0, 20).map((k) => k.slice(0, 60));
+}
+
 function geojsonWanted(q: URLSearchParams): boolean {
   const format = q.get("format");
   if (format === null || format === "" || format === "json") return false;
@@ -156,6 +186,7 @@ function sendGeoJson(
   origin: string,
   page: Page<unknown>,
   collection: { type: "FeatureCollection"; features: unknown[] },
+  remarks: Remarks,
 ): void {
   send(
     req,
@@ -170,6 +201,8 @@ function sendGeoJson(
       total: page.total,
       limit: page.limit,
       offset: page.offset,
+      ...(page.not_recorded ? { not_recorded: page.not_recorded } : {}),
+      ...remarks,
       features: collection.features,
     },
     "application/geo+json; charset=utf-8",
@@ -267,7 +300,7 @@ const ROUTES: Array<{ path: string; summary: string }> = [
   { path: "/api/public/v1", summary: "This index." },
   { path: "/api/public/v1/openapi.json", summary: "OpenAPI 3.1 description of every route." },
   { path: "/api/public/v1/licence", summary: "The licence everything here is published under." },
-  { path: "/api/public/v1/places", summary: "Places: bbox, town, tag, q, limit, offset, format=geojson." },
+  { path: "/api/public/v1/places", summary: "Places: bbox, town, tag, max_drive_minutes, indoor, q, limit, offset, format=geojson." },
   { path: "/api/public/v1/places/{idOrSlug}", summary: "One place by id or slug." },
   { path: "/api/public/v1/events", summary: "Termine: from, to, town, host, q, limit, offset, format=geojson." },
   { path: "/api/public/v1/events/{id}", summary: "One Termin by id." },
@@ -318,19 +351,24 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
   },
   walk_km: nullable("number"),
   ascent_m: nullable("number"),
-  look_at_only: { type: "boolean" },
-  seasonal: { type: "boolean" },
+  look_at_only: { type: "boolean", description: "true: nothing recorded there for a child to do; a place to look at." },
+  seasonal: { type: "boolean", description: "false means nothing is recorded, not that it is open all year." },
   tags: { type: "array", items: str, description: "Tag keys; /tags maps them to labels." },
-  endorsement: { type: "integer" },
-  drive_minutes_from_eningen: nullable("integer"),
+  endorsement: {
+    type: "integer",
+    minimum: 0,
+    maximum: 10,
+    description: "How strongly independent sources vouch for the place. Not a visitor rating.",
+  },
+  drive_minutes_from_eningen: { ...nullable("integer"), description: "By car from Eningen unter Achalm." },
   cost: {
     type: "object",
-    description: "Admission as recorded. All null is usually free; note covers the rest.",
+    description: "Admission as recorded. 0 is free; null is unknown, not free. note is what is known without an amount.",
     properties: { adult_cents: nullable("integer"), child_cents: nullable("integer"), note: nullable("string") },
   },
   facts: {
     type: "object",
-    description: "The corpus's facts. null means nobody knows. 0/1 flags as stored.",
+    description: "The corpus's facts. null means nobody knows, never no. Flags: 0 no, 1 yes; shade 2 is yes too.",
     properties: {
       age_min: nullable("integer"),
       age_max: nullable("integer"),
@@ -365,15 +403,23 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
   osm: { type: "array", items: str, description: "OSM element ids: node/240094529, way/28619867." },
   photos: { type: "array", items: { $ref: "#/components/schemas/PublicPhoto" } },
   updated_at: { type: "string", format: "date-time" },
-  app_url: { type: "string", format: "uri" },
+  app_url: { type: "string", format: "uri", description: "The place in the app." },
 };
 
 const EVENT_PROPS: Record<(typeof PUBLIC_KEYS_EVENT)[number], unknown> = {
   id: { type: "integer" },
   title: str,
   summary: nullable("string"),
-  starts_at: str,
-  ends_at: nullable("string"),
+  starts_at: {
+    type: "string",
+    description: "As the source wrote it: a date, a UTC or offset stamp, or a Berlin time without a zone. To show a time, use starts_local.",
+  },
+  ends_at: { ...nullable("string"), description: "As the source wrote it; see starts_at." },
+  starts_local: {
+    type: "string",
+    description: "On the clock in Europe/Berlin: 2026-12-27T15:00, or 2026-12-27 where no time is known.",
+  },
+  ends_local: { ...nullable("string"), description: "Like starts_local. null: no end is stated." },
   all_day: { type: "boolean" },
   municipality: str,
   venue_text: { ...nullable("string"), description: "The source's own words for the venue. Never geocoded." },
@@ -388,9 +434,18 @@ const EVENT_PROPS: Record<(typeof PUBLIC_KEYS_EVENT)[number], unknown> = {
   coord_precision: nullable("string"),
   price: nullable("string"),
   signup: nullable("string"),
-  family: { type: "string", enum: ["accepted", "open"] },
+  family: {
+    type: "string",
+    enum: ["accepted", "open"],
+    description: "accepted: the source names children or a fitting age. open: for everyone by its kind.",
+  },
   outing_id: { ...nullable("integer"), description: "The published place it happens at." },
+  drive_minutes_from_eningen: {
+    ...nullable("integer"),
+    description: "By car from Eningen unter Achalm, to the municipality's centre unless coord_precision is venue.",
+  },
   photos: { type: "array", items: { $ref: "#/components/schemas/PublicPhoto" } },
+  app_url: { type: "string", format: "uri", description: "The Termin in the app." },
 };
 
 const qp = (name: string, description: string, schema: unknown = str) => ({ name, in: "query", description, schema });
@@ -408,7 +463,17 @@ const enveloped = (data: unknown) => ({
     "application/json": {
       schema: {
         type: "object",
-        properties: { licence: { $ref: "#/components/schemas/Licence" }, data },
+        required: ["licence", "data"],
+        properties: {
+          licence: { $ref: "#/components/schemas/Licence" },
+          ignored: {
+            type: "array",
+            items: str,
+            description: "Query parameters this route does not have. The answer is NOT filtered by them.",
+          },
+          hint: { type: "string", description: "Only on an empty list: why nothing matched and what to try." },
+          data,
+        },
       },
     },
   },
@@ -419,6 +484,16 @@ const pageOfRef = (ref: string) => ({
     total: { type: "integer" },
     limit: { type: "integer" },
     offset: { type: "integer" },
+    ...(ref.endsWith("PublicPlace")
+      ? {
+          not_recorded: {
+            type: "object",
+            description:
+              "With indoor or max_drive_minutes: how many places match everything else but have no record of it. They are not in items.",
+            properties: { indoor: { type: "integer" }, drive_minutes: { type: "integer" } },
+          },
+        }
+      : {}),
     items: { type: "array", items: { $ref: ref } },
   },
 });
@@ -451,19 +526,25 @@ export function openApi(origin: string): unknown {
     servers: [{ url: `${origin}${BASE}` }],
     externalDocs: { url: `${origin}/daten` },
     paths: {
-      "/": { get: { summary: "Index of the routes.", responses: { "200": enveloped({ type: "object" }) } } },
-      "/openapi.json": { get: { summary: "This document.", responses: { "200": { description: "OK" } } } },
+      "/": { get: { operationId: "getIndex", summary: "Index of the routes.", responses: { "200": enveloped({ type: "object" }) } } },
+      "/openapi.json": { get: { operationId: "getOpenApi", summary: "This document.", responses: { "200": { description: "OK" } } } },
       "/licence": {
-        get: { summary: "The licence.", responses: { "200": enveloped({ $ref: "#/components/schemas/Licence" }) } },
+        get: { operationId: "getLicence", summary: "The licence.", responses: { "200": enveloped({ $ref: "#/components/schemas/Licence" }) } },
       },
       "/places": {
         get: {
+          operationId: "searchPlaces",
           summary: "Places, search rank first when q is given, then drive time.",
           parameters: [
             qp("bbox", "west,south,east,north in degrees."),
             qp("town", "Municipality or district."),
-            qp("tag", "A tag key from /tags."),
-            qp("q", "Free-text search."),
+            qp("tag", "A tag key from /tags. Several, separated by commas: the place carries all of them."),
+            qp("max_drive_minutes", "At most this many minutes by car from Eningen unter Achalm.", { type: "integer", minimum: 0 }),
+            qp("indoor", "true: only places recorded as indoors. Most places have no record; not_recorded counts them.", {
+              type: "boolean",
+              enum: [true],
+            }),
+            qp("q", "Words in the name, town, tags or summary; every word has to match. One or two nouns work best."),
             ...pageParams,
           ],
           responses: listResponses("#/components/schemas/PublicPlace"),
@@ -471,6 +552,7 @@ export function openApi(origin: string): unknown {
       },
       "/places/{idOrSlug}": {
         get: {
+          operationId: "getPlace",
           summary: "One place.",
           parameters: [{ name: "idOrSlug", in: "path", required: true, schema: str }],
           responses: {
@@ -481,13 +563,14 @@ export function openApi(origin: string): unknown {
       },
       "/events": {
         get: {
+          operationId: "searchEvents",
           summary: "Termine in date order. Without from/to: the coming weeks.",
           parameters: [
             qp("from", "YYYY-MM-DD; give with to.", { type: "string", format: "date" }),
             qp("to", "YYYY-MM-DD; give with from.", { type: "string", format: "date" }),
             qp("town", "Municipality."),
             qp("host", "An organiser id from /hosts."),
-            qp("q", "Free-text search."),
+            qp("q", "Text in the title, summary, venue, organiser or town, matched as one phrase."),
             ...pageParams,
           ],
           responses: listResponses("#/components/schemas/PublicEvent"),
@@ -495,6 +578,7 @@ export function openApi(origin: string): unknown {
       },
       "/events/{id}": {
         get: {
+          operationId: "getEvent",
           summary: "One Termin.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
           responses: {
@@ -505,24 +589,28 @@ export function openApi(origin: string): unknown {
       },
       "/hosts": {
         get: {
+          operationId: "listHosts",
           summary: "Organisers.",
           responses: { "200": enveloped({ type: "array", items: { $ref: "#/components/schemas/PublicHost" } }) },
         },
       },
       "/tags": {
         get: {
+          operationId: "listTags",
           summary: "Tags.",
           responses: { "200": enveloped({ type: "array", items: { $ref: "#/components/schemas/PublicTag" } }) },
         },
       },
       "/dumps": {
         get: {
+          operationId: "listDumps",
           summary: "Manifest of the daily dumps: files with date, bytes, sha256 and feature count.",
           responses: { "200": enveloped({ type: "object" }), "404": errorResponse("No dump written yet.") },
         },
       },
       "/dumps/places-latest.geojson.gz": {
         get: {
+          operationId: "downloadPlaces",
           summary: "Newest places dump. ETag is the file's sha256.",
           responses: {
             "200": { description: "gzipped GeoJSON", content: { "application/gzip": {} } },
@@ -533,6 +621,7 @@ export function openApi(origin: string): unknown {
       },
       "/dumps/events-latest.geojson.gz": {
         get: {
+          operationId: "downloadEvents",
           summary: "Newest Termine dump. ETag is the file's sha256.",
           responses: {
             "200": { description: "gzipped GeoJSON", content: { "application/gzip": {} } },
@@ -610,7 +699,9 @@ export function handlePublic(req: IncomingMessage, res: ServerResponse, ctx: Pub
 function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext, path: string, q: URLSearchParams): void {
   const { db, origin } = ctx;
   const builder = { origin, ...(ctx.now ? { now: ctx.now } : {}) };
-  const ok = (data: unknown) => send(req, res, origin, 200, envelope(data));
+  const ignored = ignoredParams(path.slice(BASE.length), q);
+  const remarks: Remarks = ignored.length > 0 ? { ignored } : {};
+  const ok = (data: unknown, hint: Remarks = {}) => send(req, res, origin, 200, envelope(data, { ...remarks, ...hint }));
   const notFound = (what = "not found") => send(req, res, origin, 404, problem(what));
 
   if (!path.startsWith(BASE) || (path.length > BASE.length && path[BASE.length] !== "/")) return notFound();
@@ -632,18 +723,23 @@ function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext,
   if (sub === "/places") {
     const box = bbox(q);
     const town = text(q, "town");
-    const tag = text(q, "tag");
+    const tags = q.getAll("tag").flatMap((t) => t.split(",")).map((t) => t.trim()).filter((t) => t !== "");
+    const maxDriveMinutes = integer(q, "max_drive_minutes");
+    const inside = indoor(q);
     const search = text(q, "q");
     const query: PlaceQuery = {
       ...(box ? { bbox: box } : {}),
       ...(town ? { town } : {}),
-      ...(tag ? { tag } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(maxDriveMinutes !== undefined ? { maxDriveMinutes } : {}),
+      ...(inside ? { indoor: inside } : {}),
       ...(search ? { q: search } : {}),
       ...pageOf(q),
     };
     const geo = geojsonWanted(q);
     const page = publicPlaces(db, query, builder);
-    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items)) : ok(page);
+    const hint = page.total === 0 ? { hint: placesHint(db, query) } : {};
+    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items), { ...remarks, ...hint }) : ok(page, hint);
   }
   if (sub.startsWith("/places/")) {
     const key = segment(sub.slice("/places/".length));
@@ -667,7 +763,8 @@ function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext,
     };
     const geo = geojsonWanted(q);
     const page = publicEvents(db, query, builder);
-    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items)) : ok(page);
+    const hint = page.total === 0 ? { hint: eventsHint(db, query, builder) } : {};
+    return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items), { ...remarks, ...hint }) : ok(page, hint);
   }
   if (sub.startsWith("/events/")) {
     const key = segment(sub.slice("/events/".length));
