@@ -84,7 +84,8 @@ globalThis.fetch = async (input, init) => {
 };
 
 const OFFLINE = `--import=data:text/javascript,${encodeURIComponent(
-  `const answer = ${fakeUpstream.toString()}; globalThis.fetch = (input) => answer(String(input));`,
+  `const answer = ${fakeUpstream.toString()}; const real = globalThis.fetch;
+   globalThis.fetch = (input, init) => String(input).startsWith("http://127.0.0.1:") ? real(input, init) : answer(String(input));`,
 )}`;
 
 export type Env = Record<string, string | undefined>;

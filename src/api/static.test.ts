@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -153,4 +153,13 @@ test("after an update one fresh page is the whole new release, and an old addres
   assert.equal(old.status, 200);
   assert.equal(await old.text(), changed);
   assert.equal(old.headers.get("cache-control"), "no-store", "nobody keeps new content under the old address");
+});
+
+test("one file that cannot be read takes no page down with it", async () => {
+  const publicDir = join(scratchDir(), "public");
+  cpSync(PUBLIC_DIR, publicDir, { recursive: true });
+  symlinkSync(join(publicDir, "nowhere.js"), join(publicDir, "js", "weg.js"));
+  const map = importMap(await createStaticFiles({ publicDir, origin: "http://localhost" }).page("index.html"));
+  assert.ok(map["/js/app.js"], "the rest is named as ever");
+  assert.ok(!("/js/weg.js" in map));
 });

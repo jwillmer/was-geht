@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import { openDb } from "../db/index.ts";
 import { startScheduler } from "../push/schedule.ts";
 import { refreshSettingsFromEnv, startEventsRefresh } from "../pipeline/events-schedule.ts";
@@ -20,19 +21,38 @@ const { auth, vapid } = config;
 const db = openDb(config.dbPath);
 // Opened after `openDb`, which creates and migrates the file.
 const publicDb = openReadOnlyDb(config.dbPath);
-const server = createServer(createApp(config, db, { publicDb }));
+const answer = createApp(config, db, { publicDb });
+
+/** The connections open right now, each with whether a request on it is being answered. */
+const connections = new Map<Socket, boolean>();
+const server = createServer((req, res) => {
+  const { socket } = req;
+  connections.set(socket, true);
+  res.on("close", () => {
+    if (!connections.has(socket)) return;
+    connections.set(socket, false);
+    if (stopping) socket.destroySoon();
+  });
+  answer(req, res);
+});
+server.on("connection", (socket) => {
+  connections.set(socket, false);
+  socket.on("close", () => connections.delete(socket));
+});
 
 /** Undoes what the start below set going; each clock adds its own. */
 const clocks: Array<() => void> = [];
 
-/** How long a request that is under way may still take once the process is told to stop. */
+/** How long what is under way may still take once the process is told to stop. */
 const STOP_WITHIN_MS = 5_000;
 
 /**
  * A clean stop. In the container this is process 1, and Linux drops a signal process 1 does not
  * handle: without this every update waited out Docker's ten seconds and was then killed.
  *
- * No new request is taken, the ones under way are finished, the database is closed. A second
+ * Nothing new is taken on, and the process ends by itself once nothing is left to do. That covers
+ * the requests under way and also what no request waits for: a reminder already handed to the
+ * push service must be written down as sent, or the next start sends it a second time. A second
  * signal, or `STOP_WITHIN_MS`, ends it there and then: the journal undoes a half-written change.
  */
 let stopping = false;
@@ -41,17 +61,19 @@ function stop(signal: NodeJS.Signals): void {
   stopping = true;
   console.log(`${signal}: stopping`);
   for (const stopClock of clocks) stopClock();
-  // A connection kept open for a next request would hold the stop up for as long as it stays idle.
-  setInterval(() => server.closeIdleConnections(), 100).unref();
+  server.close();
+  // A connection nothing is being answered on would keep the process up for as long as the other
+  // side likes, also one opened ahead of time that never asked anything. Node's own
+  // `closeIdleConnections` leaves the latter alone.
+  for (const [socket, answering] of connections) if (!answering) socket.destroy();
   setTimeout(() => {
-    console.error(`stopping: a request was still running after ${STOP_WITHIN_MS / 1000}s`);
+    console.error(`stopping: not everything was finished after ${STOP_WITHIN_MS / 1000}s`);
     process.exit(1);
   }, STOP_WITHIN_MS).unref();
-  server.close(() => {
+  process.on("exit", (code) => {
     publicDb.close();
     db.close();
-    console.log("stopped");
-    process.exit(0);
+    if (code === 0) console.log("stopped");
   });
 }
 process.on("SIGTERM", stop);

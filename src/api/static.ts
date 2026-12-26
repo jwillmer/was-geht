@@ -122,6 +122,9 @@ export function createStaticFiles({ publicDir, origin }: {
     return hash;
   }
 
+  /** Files already reported as missing, so the log says it once and not for every page. */
+  const unreadable = new Set<string>();
+
   /** The hashed address of every file a page or a module may name, by its bare one. */
   async function hashedUrls(): Promise<Map<string, string>> {
     const modules = (await readdir(join(publicDir, "js"))).filter((f) => f.endsWith(".js")).sort();
@@ -129,7 +132,18 @@ export function createStaticFiles({ publicDir, origin }: {
       ...["/app.css", "/push-client.js", ...modules.map((f) => `/js/${f}`)].map((url): [string, string] => [url, join(publicDir, url)]),
       ...VENDOR_FILES,
     ];
-    return new Map(await Promise.all(all.map(async ([url, file]) => [url, `${url}?v=${await hashOf(file)}`] as const)));
+    const urls = new Map<string, string>();
+    await Promise.all(all.map(async ([url, file]) => {
+      try {
+        urls.set(url, `${url}?v=${await hashOf(file)}`);
+        unreadable.delete(file);
+      } catch (err) {
+        // Named by its bare address, so what needs this one file fails and the page does not.
+        if (!unreadable.has(file)) console.error(`static: ${url} cannot be read: ${(err as Error).message}`);
+        unreadable.add(file);
+      }
+    }));
+    return urls;
   }
 
   /** Without a trailing slash, safe inside an HTML attribute. */
