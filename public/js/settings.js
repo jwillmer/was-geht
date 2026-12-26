@@ -612,7 +612,7 @@ function openHousehold({ refresh } = {}) {
 
     fill(body,
       h("p.note", { style: "margin:0" },
-        "Das Alter zählt aus dem Geburtsjahr von allein mit. "
+        "Ein Spitzname genügt. Das Alter zählt aus dem Geburtsjahr von allein mit. "
         + (api.guestSession() ? "Die Angaben bleiben auf diesem Gerät." : "Alle im Haushalt sehen dieselben Personen.")),
 
       known ? null : h("div.panel.dashed",
