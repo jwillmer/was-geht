@@ -730,8 +730,9 @@ test("/api/meta names whom to write to only where strangers use the app and an a
     [{ WASGEHT_AUTH: "off", WASGEHT_OPERATOR_EMAIL: contact }, undefined],
   ] as const) {
     const app = await startApp(env);
-    const meta = (await (await fetch(`${app.origin}/api/meta`)).json()) as { contact?: string };
-    assert.equal(meta.contact, expected);
+    const meta = (await (await fetch(`${app.origin}/api/meta`)).json()) as { contact?: string[] };
+    // In two parts, so a collector of addresses reading the answer finds none.
+    assert.deepEqual(meta.contact, expected?.split("@"));
     assert.equal("contact" in meta, expected !== undefined);
   }
 });

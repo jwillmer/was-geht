@@ -1572,7 +1572,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     json(res, 200, {
       ...metadata(db, userId),
       // Whom to tell about a mistake. Only where strangers use the app: at home everybody knows.
-      ...(auth.publicMode === true && config.operatorEmail !== null ? { contact: config.operatorEmail } : {}),
+      ...(auth.publicMode === true && config.operatorEmail !== null ? { contact: config.operatorEmail.split("@") } : {}),
       // `kids` and `ages` are the view of the roster the front end already reads, kept
       // exactly as they were; `people` is the fuller answer the editable roster needs.
       // Both now come from the `person` table, so they cannot describe different families.

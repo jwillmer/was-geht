@@ -62,7 +62,8 @@
   window.addEventListener("error", broke, true);
   var timer = setInterval(function () {
     var view = document.getElementById("view");
-    var started = view && view.children.length > 0;
+    // The facts the server writes for a shared link (data-server) are not the app.
+    var started = view && view.querySelector(":scope > :not([data-server])") !== null;
     seconds++;
     note.hidden = started || seconds < (failed ? 3 : 20);
     if (started) {

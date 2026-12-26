@@ -215,7 +215,7 @@ fills them into the pages from
 | `WASGEHT_OPERATOR_ADDRESS` | `#op-address`; a newline (or a literal `\n`, for `.env` files) becomes a line break |
 | `WASGEHT_OPERATOR_EMAIL` | `#op-email` |
 
-With guest mode on (`WASGEHT_PUBLIC=on`), `/api/meta` also gives the e-mail address as `contact`, so
+With guest mode on (`WASGEHT_PUBLIC=on`), `/api/meta` also gives the e-mail address as `contact`, in two parts (before and after the @), so
 that the app can offer to report a mistake. There it stands in plain text, unlike on the pages, which
 hide it from address harvesters.
 
