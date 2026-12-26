@@ -122,6 +122,7 @@ test("the server names itself, says it is read-only and ODbL, and lists exactly 
   const client = await connect();
   try {
     assert.equal(client.getServerVersion()?.name, "was-geht");
+    assert.equal(client.getServerVersion()?.title, "Wohin heute?", "the name a user knows the app by");
     const instructions = client.getInstructions() ?? "";
     assert.match(instructions, /read-only/);
     assert.match(instructions, /ODbL-1\.0/);
@@ -130,7 +131,12 @@ test("the server names itself, says it is read-only and ODbL, and lists exactly 
       tools.map((t) => t.name).sort(),
       ["dataset_info", "get_event", "get_place", "list_hosts", "list_tags", "search_events", "search_places"],
     );
-    for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true, t.name);
+    for (const t of tools) {
+      assert.equal(t.annotations?.readOnlyHint, true, t.name);
+      assert.ok(t.title, t.name);
+      assert.ok(t.description!.length < 2048, `${t.name}: a client may cut the rest`);
+    }
+    assert.ok(instructions.length < 2048);
   } finally {
     await client.close();
   }
@@ -143,13 +149,12 @@ test("every tool answers from the public model, with the licence and no househol
     assert.equal(places.total, 1);
     assert.equal(places.limit, 5);
     assert.equal(places.items[0].id, placeId);
-    assert.deepEqual(places.items[0].photos.map((p: { url: string }) => p.url), [
-      `${ORIGIN}/media/cafebabecafebabe-1080.webp`,
-    ]);
-    assert.equal(data(await call(client, "search_places", { tag: "burg" })).total, 1);
+    assert.equal(data(await call(client, "search_places", { tags: ["burg"] })).total, 1);
     assert.equal(data(await call(client, "search_places", { bbox: [9.0, 48.0, 9.1, 48.1] })).total, 0);
 
-    assert.equal(data(await call(client, "get_place", { id_or_slug: "burgruine" })).id, placeId);
+    const full = data(await call(client, "get_place", { id_or_slug: "burgruine" }));
+    assert.equal(full.id, placeId);
+    assert.deepEqual(full.photos.map((p: { url: string }) => p.url), [`${ORIGIN}/media/cafebabecafebabe-1080.webp`]);
     assert.equal(data(await call(client, "get_place", { id_or_slug: placeId })).name, "Burgruine");
 
     const events = data(await call(client, "search_events", {}));
@@ -181,7 +186,9 @@ test("not found, bad input and over-limit come back as tool errors, not protocol
       ["get_event", { id: 99999 }],
       ["search_places", { bbox: [9.3, 48.4, 9.2, 48.5] }],
       ["search_events", { from: "2026-09-12" }],
-      ["search_places", { limit: 101 }],
+      ["search_places", { limit: 26 }],
+      ["search_places", { indoor: false }],
+      ["get_event", { id: "Gibt es nicht" }],
     ] as const) {
       const r = await call(client, name, args);
       assert.equal(r.isError, true, `${name} ${JSON.stringify(args)}`);
@@ -211,6 +218,13 @@ test("HTTP: GET and DELETE are 405, preflight is open to any origin, other paths
   assert.equal(post.status, 200);
   assert.equal(post.headers.get("access-control-allow-origin"), "*");
   assert.equal(post.headers.get("mcp-session-id"), null, "stateless: no session");
+
+  const slash = await fetch(new URL("/mcp/", url), {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  assert.equal(slash.status, 200, "a pasted trailing slash is the same address");
 
   assert.equal((await fetch(new URL("/mcp/x", url))).status, 404);
   const big = await fetch(url, {
