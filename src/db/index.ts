@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { readdirSync, readFileSync, mkdirSync } from "node:fs";
+import { readdirSync, readFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -115,14 +115,56 @@ export function openDb(path: string = DB_PATH): Db {
    */
   db.exec("PRAGMA cache_size = -65536");
 
+  copyBeforeMigrating(db, process.env["WASGEHT_BACKUP_DIR"]?.trim());
   migrate(db);
   return db;
 }
 
+/** How many copies made before a migration are kept, beside the nightly ones. */
+const SCHEMA_COPIES = 3;
+const SCHEMA_COPY = /^was-geht-schema-\d{4}\.db$/;
+
+/**
+ * A copy of the database as it is, before a migration changes it, when `WASGEHT_BACKUP_DIR` is set.
+ *
+ * An update can only be taken back together with the data from before it, and the nightly copy is
+ * up to a day old. Named after the schema it holds, so a container that restarts over a failing
+ * migration rewrites the same copy instead of pushing the good ones out. The nightly rotation
+ * (`pipeline/backup.ts`) does not count these.
+ *
+ * A copy that fails is an error in the log and nothing more: a migration that fails rolls back by
+ * itself, and an app that stays down because a backup disk is full helps nobody.
+ */
+function copyBeforeMigrating(db: Db, dir: string | undefined): void {
+  const version = userVersion(db);
+  if (!dir || version === 0 || version >= latestVersion()) return;
+  const name = `was-geht-schema-${String(version).padStart(4, "0")}.db`;
+  const temp = join(dir, `.${name}.partial`);
+  try {
+    rmSync(temp, { force: true });
+    db.prepare("VACUUM INTO ?").run(temp);
+    renameSync(temp, join(dir, name));
+    const older = readdirSync(dir)
+      .filter((f) => SCHEMA_COPY.test(f) && f !== name)
+      .sort((a, b) => statSync(join(dir, b)).mtimeMs - statSync(join(dir, a)).mtimeMs);
+    for (const f of older.slice(SCHEMA_COPIES - 1)) rmSync(join(dir, f));
+    console.log(`[db] copied the database to ${name} before migrating it`);
+  } catch (err) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      /* the directory itself is the problem, and is named below */
+    }
+    console.error(`[db] no copy before migrating from schema ${version}: writing to ${dir} failed: ${(err as Error).message}`);
+  }
+}
+
+const migrationFiles = (): string[] => readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+
+const latestVersion = (): number => Number(migrationFiles().at(-1)?.slice(0, 4) ?? 0);
+
 export function migrate(db: Db): number {
-  const files = readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
+  const files = migrationFiles();
 
   const current = userVersion(db);
   let applied = 0;

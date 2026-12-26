@@ -381,6 +381,11 @@ WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
   directory is logged as `backup: FAILED in <dir> — <cause>` (an error line), counts as a failed
   step for the nightly notice, and never stops the server or the refresh.
 - About 80 MB per copy today, so 14 copies need about 1.2 GB.
+- **Before an update changes the schema** the server makes one more copy, `was-geht-schema-NNNN.db`,
+  where NNNN is the schema version inside it. To go back to the previous release, stop the
+  container, put that copy in place of `was-geht.db` and start the old image. The newest three are
+  kept, apart from the nightly ones. If it cannot be written, the log says
+  `[db] no copy before migrating` and the update goes on.
 - By hand: `pnpm pipeline backup:run` (the same copy, with the same settings, into the same
   directory). To restore, stop the container and put a copy in place of `was-geht.db`.
 
