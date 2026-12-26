@@ -1,4 +1,5 @@
 import type { Db } from "../db/index.ts";
+import { ADMISSION_EVIDENCE_SQL, admissionOf } from "./admission.ts";
 import {
   dayOf,
   eventRange,
@@ -197,6 +198,7 @@ type PlaceRow = {
   cost_adult_cents: number | null;
   cost_child_cents: number | null;
   cost_note: string | null;
+  admission_evidence: string | null;
   age_min: number | null;
   age_max: number | null;
   duration_minutes: number | null;
@@ -241,6 +243,7 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
               o.walk_km, o.ascent_m, o.look_at_only, o.seasonal, o.endorsement,
               o.drive_minutes, o.updated_at,
               f.cost_adult_cents, f.cost_child_cents, f.cost_note,
+              ${ADMISSION_EVIDENCE_SQL} AS admission_evidence,
               f.age_min, f.age_max, f.duration_minutes, f.stroller_ok, f.carrier_needed,
               f.toilets, f.changing_table, f.food_onsite, f.picnic_ok, f.bbq_ok, f.shade,
               f.indoor, f.opening_hours, f.season_mask, f.weather
@@ -360,6 +363,7 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
         endorsement: r.endorsement,
         drive_minutes_from_eningen: r.drive_minutes,
         cost: { adult_cents: r.cost_adult_cents, child_cents: r.cost_child_cents, note: r.cost_note },
+        admission: admissionOf(r),
         facts,
         sources: (sources.get(id) ?? []).map(
           (s): PublicSource => ({

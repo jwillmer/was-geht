@@ -20,6 +20,7 @@ import {
   type Page,
   type PlaceQuery,
 } from "../core/public.ts";
+import { ADMISSIONS } from "../core/admission.ts";
 import { LICENCE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
 
 /**
@@ -365,6 +366,14 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
     type: "object",
     description: "Admission as recorded. 0 is free; null is unknown, not free. note is what is known without an amount.",
     properties: { adult_cents: nullable("integer"), child_cents: nullable("integer"), note: nullable("string") },
+  },
+  admission: {
+    type: "string",
+    enum: ADMISSIONS,
+    description:
+      "How to read cost. free and price: recorded for this place. The other three: nothing is recorded, so never call the place free. " +
+      "open_ground: a kind of place without a till (playground, trail, ruin). usually_charged: a kind that often charges " +
+      "(pool, museum, zoo, show cave). unknown: we cannot tell.",
   },
   facts: {
     type: "object",

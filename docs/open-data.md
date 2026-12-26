@@ -39,7 +39,7 @@ Each response carries the licence twice, so it survives being copied:
 
 **Places** — the published outings: name, slug, short summary, coordinates, municipality and
 district, parking, walking distance and ascent, whether it is look-only or seasonal, payoff
-tags, endorsement, drive time from Eningen, cost, the corpus-level facts that have evidence,
+tags, endorsement, drive time from Eningen, cost and how to read it (`admission`), the corpus-level facts that have evidence,
 `sources[]` (where each fact came from, with its own licence and attribution), the OSM
 elements it is built on, free photos, `updated_at` and a link into the app (`app_url`,
 `/ort/<slug>`).
@@ -68,6 +68,7 @@ Fields that are easy to misread:
 | Field | Meaning |
 |-------|---------|
 | `cost.adult_cents`, `cost.child_cents` | `0` is free. `null` is **unknown, not free**: most places have no record, places with an entrance fee among them. `cost.note` is what is known without an amount. |
+| `admission` | How far `cost` can be read. `free` and `price` are recorded for this place. The other three mean that **nothing is recorded**, and say only what kind of place it is: `open_ground` has no till as a rule (playground, trail, ruin), `usually_charged` often has one (pool, museum, zoo, show cave), `unknown` is neither. Do not show any of these three as "free". |
 | `facts.*` | `null` is unknown, never "no". Flags are `0` no and `1` yes; `shade` also has `2`, which is yes too. No place has an age (`age_min`, `age_max`) today. |
 | `facts.indoor` | `1` recorded as indoors, `0` recorded as outdoors, `null` not looked at, which is most places. |
 | `look_at_only` | `true`: nothing is recorded there for a child to do. |

@@ -1,5 +1,6 @@
 import type { Db } from "../db/index.ts";
 import { nowIso, tx } from "../db/index.ts";
+import { ADMISSION_EVIDENCE_SQL, admissionOf, type Admission } from "./admission.ts";
 import { geohashNameKey, haversineM, normalizeName } from "../lib/geo.ts";
 import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
@@ -126,17 +127,24 @@ export type OutingSummary = {
    *
    * On the card so the deck can show what a place costs without fetching every detail sheet,
    * and so the budget filter can run over the same rows the deck already holds. All three
-   * are usually NULL, and for a PLACE that is a meaningful answer rather than a gap: a forest
-   * playground with no fee recorded anywhere is free. `cost_note` is the case that is neither
-   * — "kostenpflichtig, Betrag unbekannt" is a source stating there IS a charge without
-   * saying how much, and it must never be rounded down to free.
+   * are usually NULL, which means nobody recorded anything: `admission` below says what that
+   * may be read as. `cost_note` is the case that is neither — "kostenpflichtig, Betrag
+   * unbekannt" is a source stating there IS a charge without saying how much, and it must never
+   * be rounded down to free.
    */
   cost_adult_cents: number | null;
   cost_child_cents: number | null;
   cost_note: string | null;
+  /**
+   * The one rule for price labels and "Nur kostenlos" (which takes `free` and `open_ground`),
+   * worked out from the three columns above, the viewer's own answers included. See
+   * `core/admission.ts`.
+   */
+  admission: Admission;
 };
 
-type Row = Omit<OutingSummary, "payoff" | "field_layers" | "snoozed_via_name"> & {
+type Row = Omit<OutingSummary, "payoff" | "field_layers" | "snoozed_via_name" | "admission"> & {
+  admission_evidence: string | null;
   payoff_csv: string | null;
   field_layers: string;
   /** `{"shade":"1"}` — this viewer's own answers, or null when they have none. */
@@ -288,6 +296,7 @@ const baseSelect = (freeImagesOnly?: boolean): string => {
            WHERE f.outing_id = o.id)                                  AS cost_child_cents,
          (SELECT cost_note FROM outing_facts f
            WHERE f.outing_id = o.id)                                  AS cost_note,
+         ${ADMISSION_EVIDENCE_SQL}                                    AS admission_evidence,
          -- Whatever this viewer's household answered by hand, as one small JSON object per row rather
          -- than a statement per card. hydrate() lays it over the three cost columns above and
          -- marks those fields as a human layer; see core/facts.ts.
@@ -298,7 +307,7 @@ const baseSelect = (freeImagesOnly?: boolean): string => {
 };
 
 const hydrate = (r: Row, viaName: DeviceNamer): OutingSummary => {
-  const { payoff_csv, field_layers, user_facts_json, ...rest } = r;
+  const { payoff_csv, field_layers, user_facts_json, admission_evidence, ...rest } = r;
   let layers: Record<string, string> = {};
   try {
     layers = JSON.parse(field_layers) as Record<string, string>;
@@ -310,12 +319,17 @@ const hydrate = (r: Row, viaName: DeviceNamer): OutingSummary => {
   const cost = <T extends number | string>(field: string, fallback: T | null): T | null =>
     field in overlay ? (overlay[field] as T) : fallback;
 
-  return {
-    ...rest,
-    // The viewer's own answer beats the corpus's, on the card as well as on the sheet.
+  // The viewer's own answer beats the corpus's, on the card as well as on the sheet.
+  const costs = {
     cost_adult_cents: cost("cost_adult_cents", rest.cost_adult_cents),
     cost_child_cents: cost("cost_child_cents", rest.cost_child_cents),
     cost_note: cost("cost_note", rest.cost_note),
+  };
+
+  return {
+    ...rest,
+    ...costs,
+    admission: admissionOf({ name: rest.name, summary: rest.summary, ...costs, admission_evidence }),
     field_layers: layersWith(layers, overlay),
     snoozed_by: firstName(rest.snoozed_by),
     snoozed_via_name: viaName(rest.snoozed_via),

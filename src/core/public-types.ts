@@ -10,6 +10,8 @@
  * `family_verdict`, caches — is listed in the design's "Never" list and stays absent.
  */
 
+import type { Admission } from "./admission.ts";
+
 /** Everything published is ODbL: the OSM-derived corpus forces it, and one licence is simpler. */
 export type PublicLicence = {
   id: string;
@@ -74,6 +76,12 @@ export type PublicPlace = {
    * amount ("kostenpflichtig, Betrag unbekannt").
    */
   cost: { adult_cents: number | null; child_cents: number | null; note: string | null };
+  /**
+   * How far `cost` may be read, `core/admission.ts`. Only `free` and `price` are records about
+   * this place. `open_ground`, `usually_charged` and `unknown` mean nothing is recorded, and say
+   * whether its KIND is one without a till, one that often has a till, or neither.
+   */
+  admission: Admission;
   /** The corpus's facts only, never a household's own answers. NULL is "nobody knows". */
   facts: PublicFacts;
   sources: PublicSource[];
@@ -151,7 +159,7 @@ export type PublicTag = { key: string; label: string; kind: string; places: numb
 export const PUBLIC_KEYS_PLACE = [
   "id", "slug", "name", "summary", "lat", "lon", "municipality", "district", "parking",
   "walk_km", "ascent_m", "look_at_only", "seasonal", "tags", "endorsement",
-  "drive_minutes_from_eningen", "cost", "facts", "sources", "osm", "photos", "updated_at",
+  "drive_minutes_from_eningen", "cost", "admission", "facts", "sources", "osm", "photos", "updated_at",
   "app_url",
 ] as const satisfies ReadonlyArray<keyof PublicPlace>;
 
