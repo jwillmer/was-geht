@@ -154,8 +154,9 @@ log in front of the app.
 variable on this page in whatever starts the container instead.
 
 Removing an address does not sign that person out — their session row survives until it
-expires. Delete the row from `app_user` to end it immediately; everything they own cascades
-with it, which for an account that never used the app is nothing at all.
+expires. To end it immediately, delete the account with the command in "Deleting an
+account". Never delete the `app_user` row by hand: that also takes what the person recorded for
+others in a shared household.
 
 ## `WASGEHT_PUBLIC` — guests, and sign-up for anyone
 
@@ -384,7 +385,7 @@ WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
 - **Before an update changes the schema** the server makes one more copy, `was-geht-schema-NNNN.db`,
   where NNNN is the schema version inside it. To go back to the previous release, stop the
   container, put that copy in place of `was-geht.db` and start the old image. The newest three are
-  kept, apart from the nightly ones. If it cannot be written, the log says
+  kept, apart from the nightly ones, and each goes once it is older than all of those. If it cannot be written, the log says
   `[db] no copy before migrating` and the update goes on.
 - By hand: `pnpm pipeline backup:run` (the same copy, with the same settings, into the same
   directory). To restore, stop the container and put a copy in place of `was-geht.db`.
@@ -745,6 +746,35 @@ a code change, not a setting. The read token's answers stay byte-identical; noth
 curl -X POST -H "Authorization: Bearer $HOUSEHOLD_KEY" -H "content-type: application/json" \
   -d '{"outingId": 123, "rating": 5}' https://wohin.example.org/api/assist/visit
 ```
+
+## Deleting an account
+
+When somebody writes and asks for it. Make sure the request comes from the account's own address,
+then run it inside the container (`docker compose exec was-geht sh`, working directory `/app`):
+
+1. **Dry run** (changes nothing; prints what would go and what would stay, as counts):
+   ```
+   node src/db/account-delete.ts person@example.com
+   ```
+2. **Do it** with the same address plus `--apply`. There is no undo except restoring a backup.
+
+What happens:
+
+- **Alone in the household:** everything goes, also photos nobody has reviewed yet.
+- **In a shared household:** visits, lists, the roster, snoozes, bookmarks, answers and discards
+  stay with the others, and are shown as recorded by the household's owner from then on. If the
+  deleted person was the owner, whoever has been in the household longest takes over. The same
+  holds for a household the person has left. If they are in the roster themselves, the others
+  remove that entry in the settings.
+- **Always gone:** the account with name and address, its sign-ins, paired devices, phones for
+  notifications, "Zuletzt angesehen", and the assistant keys it made (the others make a new one).
+- **Photos already approved stay,** under the name they were published with.
+- **Backups still hold the account** until the nightly rotation has replaced them, after
+  `WASGEHT_BACKUP_KEEP` nights. After restoring an older one, run the command again.
+
+It refuses (exit 2) an unknown address, the built-in household account, and an address that two
+accounts share; then it names their ids, and `--id <n>` in place of the address picks one. On a
+workstation: `pnpm db:account-delete <email>`.
 
 ## Haushalt erstmals zusammenlegen
 

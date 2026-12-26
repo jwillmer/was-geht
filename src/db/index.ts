@@ -122,7 +122,7 @@ export function openDb(path: string = DB_PATH): Db {
 
 /** How many copies made before a migration are kept, beside the nightly ones. */
 const SCHEMA_COPIES = 3;
-const SCHEMA_COPY = /^was-geht-schema-\d{4}\.db$/;
+export const SCHEMA_COPY = /^was-geht-schema-\d{4}\.db$/;
 
 /**
  * A copy of the database as it is, before a migration changes it, when `WASGEHT_BACKUP_DIR` is set.
@@ -130,7 +130,8 @@ const SCHEMA_COPY = /^was-geht-schema-\d{4}\.db$/;
  * An update can only be taken back together with the data from before it, and the nightly copy is
  * up to a day old. Named after the schema it holds, so a container that restarts over a failing
  * migration rewrites the same copy instead of pushing the good ones out. The nightly rotation
- * (`pipeline/backup.ts`) does not count these.
+ * (`pipeline/backup.ts`) does not count these, but takes them away once they are older than every
+ * nightly copy, so a deleted account is gone from all copies when the privacy page says so.
  *
  * A copy that fails is an error in the log and nothing more: a migration that fails rolls back by
  * itself, and an app that stays down because a backup disk is full helps nobody.

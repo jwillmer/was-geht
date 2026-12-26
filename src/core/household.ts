@@ -552,3 +552,86 @@ export function adoptRows(db: Db, fromUserId: number, toUserId: number, now: str
     return { visits, favourites };
   });
 }
+
+// ---------------------------------------------------------------- deleting an account
+
+export type DeletedAccount = {
+  /** Shared rows that stay with the households they are in, by table. */
+  stays: Record<string, number>;
+  /** Rows that go with the account, by table. */
+  goes: Record<string, number>;
+  /** Accounts left in the household, 0 when it went too. */
+  membersLeft: number;
+  /** Uploaded pictures nobody has reviewed: `photo_submission.file_stem`, whose files the caller deletes. */
+  pendingPhotos: string[];
+};
+
+/** What an account records for its whole household. */
+const SHARED_TABLES = ["visit", "collection", "person", "snooze", "event_bookmark", "user_outing_facts", "exclusion"] as const;
+/** What is only about the account itself. */
+const OWN_TABLES = ["interaction", "push_subscription", "device", "session", "photo_submission"] as const;
+
+/**
+ * Delete the account `userId` and everything only it had.
+ *
+ * What it recorded in a household that has other people in it stays with them: the family's visits
+ * and lists are theirs too. That includes a household it has left, where its rows would otherwise
+ * go down with `app_user`. Those rows need somebody as "recorded by", and get the household's
+ * owner. A household it was alone in goes with everything in it. An approved photo stays, under
+ * the name it was published with, as its licence says.
+ *
+ * ONLY for the script behind a deletion request (`db/account-delete.ts`). Call it in a transaction.
+ */
+export function deleteAccount(db: Db, userId: number, now: string): DeletedAccount {
+  const household = householdOf(db, userId);
+  const alone = memberCount(db, household) === 1;
+  // Leaves for a household of one, which hands over the owner's role and withdraws its codes.
+  const own = alone ? household : leave(db, userId, now);
+
+  const count = (sql: string): number =>
+    Number((db.prepare(`SELECT count(*) AS n FROM ${sql}`).get(userId, own) as { n: number }).n);
+  const stays: Record<string, number> = {};
+  const goes: Record<string, number> = {};
+  for (const table of SHARED_TABLES) {
+    stays[table] = count(`${table} WHERE user_id = ? AND household_id <> ?`);
+    goes[table] = count(`${table} WHERE user_id = ? AND household_id = ?`);
+  }
+  for (const table of OWN_TABLES) {
+    goes[table] = Number((db.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id = ?`).get(userId) as { n: number }).n);
+  }
+
+  // The device goes, and its number may be given to somebody else's later.
+  db.prepare("UPDATE collection_item SET via = NULL WHERE added_by = ? AND via LIKE 'device:%'").run(userId);
+  // The phone's own mark for an entry is unique per recorder, and has done its work.
+  db.prepare("UPDATE visit SET client_ref = NULL WHERE user_id = ? AND household_id <> ?").run(userId, own);
+  for (const table of SHARED_TABLES) {
+    const via = table === "visit" || table === "snooze" || table === "event_bookmark"
+      ? ", via = CASE WHEN via LIKE 'device:%' THEN NULL ELSE via END"
+      : "";
+    db.prepare(
+      `UPDATE ${table}
+          SET user_id = (SELECT m.user_id FROM household_member m
+                          WHERE m.household_id = ${table}.household_id
+                          ORDER BY m.role = 'owner' DESC, m.joined_at, m.user_id LIMIT 1)${via}
+        WHERE user_id = ? AND household_id <> ?`,
+    ).run(userId, own);
+  }
+
+  // A household is named after whoever made it.
+  const named = db.prepare("SELECT id FROM household WHERE created_by = ? AND id <> ?").all(userId, own) as Array<{ id: number }>;
+  for (const { id } of named) {
+    db.prepare("UPDATE household SET name = ?, created_by = NULL WHERE id = ?").run(members(db, id)[0]?.name ?? "Haushalt", id);
+  }
+
+  const pendingPhotos = (
+    db.prepare("SELECT file_stem FROM photo_submission WHERE user_id = ? AND file_stem IS NOT NULL").all(userId) as Array<{
+      file_stem: string;
+    }>
+  ).map((r) => r.file_stem);
+
+  // A visit refuses to go down with its household (RESTRICT), so it goes first.
+  db.prepare("DELETE FROM visit WHERE household_id = ?").run(own);
+  db.prepare("DELETE FROM household WHERE id = ?").run(own);
+  db.prepare("DELETE FROM app_user WHERE id = ?").run(userId);
+  return { stays, goes, membersLeft: alone ? 0 : memberCount(db, household), pendingPhotos };
+}

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backupName, backupSettingsFromEnv, runBackup } from "./backup.ts";
+import { backupName, backupSettingsFromEnv, rotate, runBackup } from "./backup.ts";
 
 // The household's wall clock is Europe/Berlin; in November that is UTC+1.
 const at = (local: string): Date => new Date(`${local}+01:00`);
@@ -42,6 +42,30 @@ test("the backup is a readable database with the same rows, under its dated name
     const { n } = copy.prepare("SELECT count(*) AS n FROM visit").get() as { n: number };
     copy.close();
     assert.equal(n, 250);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a copy made before a migration goes with the nightly copies of its time", () => {
+  const dir = tempDir();
+  try {
+    const put = (name: string, day: number): void => {
+      writeFileSync(join(dir, name), "x");
+      utimesSync(join(dir, name), day * 86_400, day * 86_400);
+    };
+    put("was-geht-20261121-0330.db", 21);
+    put("was-geht-20261122-0330.db", 22);
+    put("was-geht-schema-0030.db", 20);
+    put("was-geht-schema-0031.db", 22.5);
+    rotate(dir, 2);
+    assert.ok(readdirSync(dir).includes("was-geht-schema-0030.db"), "nothing to rotate yet, nothing goes");
+
+    put("was-geht-20261123-0330.db", 23);
+    rotate(dir, 2);
+    assert.deepEqual(readdirSync(dir).sort(), [
+      "was-geht-20261122-0330.db", "was-geht-20261123-0330.db", "was-geht-schema-0031.db",
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
