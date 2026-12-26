@@ -22,7 +22,7 @@ function browser(t, stored = {}, answer = () => assert.fail("unexpected request"
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, { method = "GET" } = {}) => {
     calls.push(String(url));
-    return new Response(JSON.stringify(answer(String(url), method)), { status: 200 });
+    return new Response(JSON.stringify(await answer(String(url), method)), { status: 200 });
   });
   t.after(() => {
     if (had) Object.defineProperty(globalThis, "localStorage", had);
@@ -216,7 +216,8 @@ test("without guests, an entry typed after the session ran out is kept too; afte
 test("a page opened while a place is being saved shows it as saved", async (t) => {
   let there = false;
   const { load } = browser(t, {}, (url, method) => {
-    if (method === "POST") { there = true; return { ok: true }; }
+    // The list has the place only once the server got round to it.
+    if (method === "POST") return new Promise((done) => { setTimeout(() => { there = true; done({ ok: true }); }, 5); });
     if (/\/items$/.test(url)) return { items: there ? [{ id: 7 }] : [] };
     return { collections: [{ id: 4, kind: "favourites", name: "Favoriten" }] };
   });
