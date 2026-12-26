@@ -23,9 +23,16 @@ import { clear, debounce, fill, h, keepFocus, loadingBlock, s, stateBlock } from
  * every time the family opened it.
  */
 const MAPLIBRE_JS = "/vendor/maplibre-gl.mjs";
-const MAPLIBRE_CSS = "/vendor/maplibre-gl.css";
+/**
+ * The address of a file nothing `import`s, as the page's import map names it for this release. A
+ * browser without import maps, or without this way to ask, gets the bare address.
+ */
+const released = (url) => {
+  try { return import.meta.resolve(url); } catch { return url; }
+};
+const MAPLIBRE_CSS = released("/vendor/maplibre-gl.css");
 const BASEMAPS_JS = "/vendor/basemaps.mjs";
-const PMTILES_JS = "/vendor/pmtiles.js";
+const PMTILES_JS = released("/vendor/pmtiles.js");
 const TILES = "/tiles/region.pmtiles";
 /** One glyph range of one face, asked for before the style is built: see `probe`. */
 const FONT_PROBE = "/tiles/fonts/Noto%20Sans%20Regular/0-255.pbf";
