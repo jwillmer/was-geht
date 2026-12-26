@@ -20,6 +20,7 @@ import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { renderAuswahl } from "./auswahl.js";
 import { HOME, learnTagLabels } from "./format.js";
 import { renderDetail } from "./detail.js";
+import { isUnsaved } from "./guest.js";
 import { renderFlecken } from "./flecken.js";
 import { invalidateDeck, renderSetup, renderStack, renderStart } from "./heute.js";
 import { renderKarte } from "./karte.js";
@@ -141,7 +142,8 @@ function drawHeader(route) {
     // The start page shows the daylight window in its own panel, so repeating it in the
     // header directly above would be the same sentence twice on one screen.
     route.name === "einstellen" ? daylightLine(HOME.lat, HOME.lon, now) : null,
-    pending ? `${pending} Eintrag${pending === 1 ? "" : "e"} wartet auf Übertragung` : null,
+    pending ? `${pending} ${pending === 1 ? "Eintrag wartet" : "Einträge warten"} auf Übertragung` : null,
+    guestSession() && isUnsaved() ? "Dieser Browser speichert nichts, eure Einträge gehen beim Schließen verloren" : null,
   ].filter(Boolean);
 
   // The gear is on Heute only: settings are not one of the four surfaces and do not get a
@@ -336,14 +338,14 @@ window.addEventListener("hashchange", () => {
 async function drain() {
   if (!navigator.onLine || !pendingWrites()) return;
   const { sent, left, dropped } = await flushOutbox();
+  drawHeader(parseHash());
   if (!sent && !dropped.length) return;
 
   const parts = [];
-  if (sent) parts.push(`${sent} Eintrag${sent === 1 ? "" : "e"} übertragen`);
+  if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} übertragen`);
   if (left) parts.push(`${left} noch offen`);
   if (dropped.length) parts.push(`${dropped.length} vom Server abgelehnt (${[...new Set(dropped)].join(", ")})`);
   toast(`${parts.join(" · ")}.`);
-  drawHeader(parseHash());
 }
 
 window.addEventListener("online", () => {

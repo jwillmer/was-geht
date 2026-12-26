@@ -131,8 +131,14 @@ export async function loadViewer() {
     // Said once, by the first `/auth/me` after a session ran out. Stored, not held: the switch
     // to guest that follows reloads the page, and the line belongs on the page after it.
     if (me?.expired === true) save(EXPIRED_KEY, true);
-    if (followIdentity(wasSignedIn, guest)) return viewer;
-    if (followHousehold(me?.householdId ?? me?.viewer?.householdId ?? null)) return viewer;
+    const current = me?.householdId ?? me?.viewer?.householdId ?? null;
+    // Written but not sent yet, and still this household's: a session that merely ran out, or
+    // the sign-in after it. Everybody else's entries go with the rest of the account.
+    const keepWrites = guest
+      ? me?.expired === true
+      : current !== null && String(householdMirror.id) === String(current);
+    if (followIdentity(wasSignedIn, guest, keepWrites)) return viewer;
+    if (followHousehold(current)) return viewer;
     // Asked of `/auth/me` rather than `/api/household`, which a paired device is refused.
     if (typeof me?.householdMembers === "number") rememberMembers(me.householdMembers);
     return viewer;
@@ -217,11 +223,16 @@ function followHousehold(current) {
  * Drops this phone's copies of the account's data, and its parked writes (counted for the
  * line `takeDroppedLine` shows, as a household change does). The household it remembers goes
  * too, so the next account's first answer is not taken for a household change.
+ *
+ * `keepWrites` leaves both: a session that ran out must not cost the family what they typed in
+ * the car park. The entries wait for the next sign-in, which sends them if it is the same
+ * household and throws them away (counted) if it is not.
  */
-function wipeAccountMirrors() {
+function wipeAccountMirrors({ keepWrites = false } = {}) {
   for (const key of HOUSEHOLD_MIRRORS) {
     try { localStorage.removeItem(key); } catch { /* blocked storage: nothing was mirrored */ }
   }
+  if (keepWrites) return;
   const dropped = api.dropOutbox();
   if (dropped > 0) save(DROPPED_KEY, dropped);
   householdMirror = { id: null, members: 1 };
@@ -247,14 +258,14 @@ export function forgetAccount() {
  * are not the account's, so the same. A first visit as a guest has nothing to wipe; what boot
  * already fetched went to the server as nobody, so it is asked again, now of the guest store.
  */
-function followIdentity(wasSignedIn, guest) {
+function followIdentity(wasSignedIn, guest, keepWrites) {
   const changed = guest !== guestMirror;
   guestMirror = guest;
   save(GUEST_SESSION_KEY, guest);
   api.setGuestSession(guest);
   if (!changed) return false;
   if (wasSignedIn || !guest) {
-    wipeAccountMirrors();
+    wipeAccountMirrors({ keepWrites });
     reloading = true;
     location.reload();
     return true;

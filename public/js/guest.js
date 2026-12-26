@@ -951,8 +951,11 @@ export function createGuestStore({
     return null;
   }
 
+  /** Whether the browser refused the last write: the guest's entries live until the page closes. */
+  const isUnsaved = () => memo !== null;
+
   return {
-    read,
+    read, isUnsaved,
     ensureFavourites, listCollections, createCollection, renameCollection, deleteCollection,
     addToCollection, removeFromCollection, collectionItems, favourite, unfavourite,
     addVisit, undoVisit,
@@ -980,3 +983,4 @@ export const metaFamily = () => guestStore().metaFamily();
 export const exportForImport = () => guestStore().exportForImport();
 export const isEmpty = () => guestStore().isEmpty();
 export const clear = () => guestStore().clear();
+export const isUnsaved = () => guestStore().isUnsaved();

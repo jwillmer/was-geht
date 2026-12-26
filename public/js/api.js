@@ -1,12 +1,10 @@
 /**
  * The API client.
  *
- * Two things it does beyond `fetch`.
+ * Three things it does beyond `fetch`.
  *
- * 1. **Shape tolerance.** The server is being written alongside this front end, so reads
- *    accept either the documented envelope (`{total, items}`) or the older one
- *    (`{outings}`), and writes that do not exist yet (facts, undiscard) report themselves
- *    as unsupported instead of throwing. Nothing here guesses at data — only at wrapping.
+ * 1. **A time limit.** A read nobody answers ends after ten seconds with an error that says so,
+ *    instead of leaving a screen that loads forever.
  *
  * 2. **An outbox.** The app is most wanted where there is no signal. A write that cannot
  *    reach the server is parked in localStorage and replayed on the next successful read
@@ -24,13 +22,17 @@ import { excludedIds, guestOverlay, guestRoute, metaFamily } from "./guest.js";
 const OUTBOX_KEY = "wg.outbox.v1";
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, offline = false, unsupported = false, gone = false, reason = null } = {}) {
+  constructor(message, { status = 0, offline = false, unsupported = false, gone = false, reason = null, timeout = false, unsaved = false } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     /** The server's named reason (`{error, reason}`), for callers that word it themselves. */
     this.reason = reason;
     this.offline = offline;
+    /** Nobody answered in time. Not the same as no connection: the phone may well have one. */
+    this.timeout = timeout;
+    /** Neither the server nor this browser took the entry: it is lost unless written again. */
+    this.unsaved = unsaved;
     this.unsupported = unsupported;
     /** This paired device was removed or ran out: the way on is /koppeln, not a sign-in. */
     this.gone = gone;
@@ -139,23 +141,39 @@ async function hydrate(path, answer) {
   return { ...body, items: guestOverlay(cards.filter((c) => c.kind === "outing").map((c) => c.card)) };
 }
 
-async function request(method, path, body) {
+/** How long a read may take before it counts as failed, and an entry before it is parked. */
+const READ_TIMEOUT = 10_000;
+const WRITE_TIMEOUT = 20_000;
+
+/**
+ * `timeout` is on for every read. Of the writes only the outbox's own pass one, because only
+ * they may safely be sent again: a list that was made but never answered would be made twice.
+ */
+async function request(method, path, body, { timeout = method === "GET" ? READ_TIMEOUT : 0 } = {}) {
   if (guestSession()) {
     const answer = guestRoute(method, path, body);
     if (answer) return hydrate(path, answer);
   }
   let res;
+  let text;
+  const controller = new AbortController();
+  const timer = timeout ? setTimeout(() => controller.abort(), timeout) : null;
   try {
     res = await fetch(path, {
       method,
       headers: body === undefined ? {} : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
+    // Inside the same limit: a body can stall after its headers arrived.
+    text = await res.text();
   } catch {
+    if (controller.signal.aborted) throw new ApiError("Der Server hat zu lange nicht geantwortet.", { timeout: true });
     throw new ApiError("Keine Verbindung zum Server.", { offline: true });
+  } finally {
+    clearTimeout(timer);
   }
 
-  const text = await res.text();
   let payload = null;
   try { payload = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
 
@@ -178,11 +196,25 @@ async function request(method, path, body) {
 // ── outbox ────────────────────────────────────────────────────────────────────────
 
 const readOutbox = () => {
-  try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"); } catch { return []; }
+  try {
+    const items = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(items) ? items : [];
+  } catch { return []; }
 };
+
+/** Whether the browser took it. The corpus copy makes room for an entry: it can be fetched again. */
 const writeOutbox = (items) => {
-  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.slice(-100))); } catch { /* full or blocked */ }
+  const text = JSON.stringify(items);
+  try { localStorage.setItem(OUTBOX_KEY, text); return true; } catch { /* full or blocked */ }
+  try {
+    localStorage.removeItem("wg.corpus.v1");
+    localStorage.setItem(OUTBOX_KEY, text);
+    return true;
+  } catch { return false; }
 };
+
+/** Read, change, write back in one go, so an entry added in the meantime is never overwritten. */
+const removeParked = (id) => writeOutbox(readOutbox().filter((item) => item.id !== id));
 
 export const pendingWrites = () => readOutbox().length;
 
@@ -206,26 +238,60 @@ async function durableWrite(method, path, body, label) {
   // A guest's write lands in this browser and cannot be cut off by a lost signal; there is
   // nothing to park, and a guest's write must never be replayed to the server later.
   if (guestSession()) return request(method, path, body);
+  const item = { id: newClientRef(), method, path, body, label, at: Date.now() };
   try {
-    return await request(method, path, body);
+    const answer = await request(method, path, body, { timeout: WRITE_TIMEOUT });
+    const parked = readOutbox();
+    const still = withoutSuperseded(parked, item);
+    if (still.length !== parked.length) writeOutbox(still);
+    return answer;
   } catch (err) {
-    if (!(err instanceof ApiError) || !err.offline) throw err;
-    writeOutbox([...readOutbox(), { method, path, body, label, at: Date.now() }]);
+    if (!(err instanceof ApiError) || !unreached(err)) throw err;
+    if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
+      throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
+    }
     return { queued: true };
   }
 }
 
+/** The app behind the address was not reached: no connection, no answer, or its gateway said so. */
+const unreached = (err) => err.offline || err.timeout || [502, 503, 504].includes(err.status);
+
+/** The server could not deal with it now. Says nothing about the entry, so the entry stays. */
+const keeps = (err) => unreached(err) || [401, 408, 429].includes(err.status) || err.status >= 500;
+
+/**
+ * What an entry is the last word on: "weggelegt oder nicht" for a place, the bell for an event,
+ * one answered question. A newer entry on the same thing replaces the older one, or a replay
+ * would bring back what was undone in the meantime. Null for a visit: each one stands alone.
+ */
+function subjectOf({ path, body }) {
+  const place = /^\/api\/outings\/(\d+)\/(?:un)?snooze$/.exec(path);
+  if (place) return `snooze ${place[1]}`;
+  const bell = /^\/api\/events\/(\d+)\/bookmark$/.exec(path);
+  if (bell) return `bell ${bell[1]}`;
+  if (/\/facts$/.test(path)) return `${path} ${Object.keys(body ?? {}).sort().join()}`;
+  return null;
+}
+
+const withoutSuperseded = (items, newer) => {
+  const subject = subjectOf(newer);
+  return subject === null ? items : items.filter((item) => subjectOf(item) !== subject);
+};
+
 let flushing = null;
 
 /**
- * Replays parked writes oldest-first, stopping at the first connection failure.
+ * Replays parked writes oldest-first.
  *
- * A write the server refuses outright (a 4xx) is dropped rather than retried forever — but
- * it is counted and reported, because silently losing something the family typed is exactly
- * the failure the outbox exists to prevent.
+ * An entry leaves the outbox when the server took it, or refused it for good (a 4xx about the
+ * entry itself); a refused one is counted and reported, because silently losing something the
+ * family typed is exactly the failure the outbox exists to prevent. Everything else keeps it:
+ * with the server out of reach the replay stops, and an entry the server chokes on (a 500) is
+ * passed over so it cannot hold up the rest.
  *
  * Only one replay runs at a time. Boot and the `online` event can fire together, and two
- * loops over the same snapshot would send every parked write twice.
+ * loops over the same entries would send every parked write twice.
  */
 export function flushOutbox() {
   if (!flushing) flushing = flushNow().finally(() => { flushing = null; });
@@ -233,25 +299,36 @@ export function flushOutbox() {
 }
 
 async function flushNow() {
-  const items = readOutbox();
-  if (!items.length) return { sent: 0, left: 0, dropped: [] };
   let sent = 0;
   const dropped = [];
-  while (items.length) {
+  // In a guest session `request` answers from the guest store: an account's entry would land there.
+  if (guestSession()) return { sent, left: pendingWrites(), dropped };
+  // Entries parked before they carried an id.
+  if (readOutbox().some((item) => !item.id)) {
+    writeOutbox(readOutbox().map((item) => (item.id ? item : { ...item, id: newClientRef() })));
+  }
+  const passed = new Set();
+  for (;;) {
+    const item = readOutbox().find((x) => !passed.has(x.id));
+    if (!item) break;
+    // Whatever becomes of it, once per replay: a browser that cannot write cannot remove either.
+    passed.add(item.id);
     try {
-      await request(items[0].method, items[0].path, items[0].body);
-      items.shift();
+      await request(item.method, item.path, item.body, { timeout: WRITE_TIMEOUT });
       sent += 1;
     } catch (err) {
-      if (err instanceof ApiError && !err.offline) {
-        dropped.push(items.shift().label || "Eintrag");
-        continue;
+      if (!(err instanceof ApiError)) throw err;
+      if (keeps(err)) {
+        if (err.status >= 500 && !unreached(err)) continue;
+        break;
       }
-      break;
+      // Removing what is not there is what was asked for.
+      if (item.method === "DELETE" && err.status === 404) sent += 1;
+      else dropped.push(item.label || "Eintrag");
     }
+    removeParked(item.id);
   }
-  writeOutbox(items);
-  return { sent, left: items.length, dropped };
+  return { sent, left: pendingWrites(), dropped };
 }
 
 // ── reads ─────────────────────────────────────────────────────────────────────────

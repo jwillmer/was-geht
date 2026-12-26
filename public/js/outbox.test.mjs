@@ -1,0 +1,183 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  addVisit, flushOutbox, getMeta, patchFacts, pendingWrites, removeBookmark, addBookmark, setDeviceSession,
+  setGuestSession, snooze, unsnooze,
+} from "./api.js";
+
+/**
+ * The outbox promises "wird übertragen, sobald ihr wieder Netz habt". These hold it to that: an
+ * entry leaves it only when the server took it or refused that entry itself.
+ */
+
+const KEY = "wg.outbox.v1";
+
+function phone(t, answer) {
+  const store = new Map();
+  const net = { answer, sent: [], full: false };
+  const fake = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => {
+      if (net.full) throw new DOMException("full", "QuotaExceededError");
+      store.set(k, String(v));
+    },
+    removeItem: (k) => store.delete(k),
+  };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true, writable: true });
+  setGuestSession(false);
+  setDeviceSession(() => false);
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const call = { method: init.method, url: String(url), body: init.body ? JSON.parse(init.body) : null, signal: init.signal };
+    const result = await net.answer(call);
+    if (typeof result === "number") {
+      if (result >= 200 && result < 300) net.sent.push(call);
+      return new Response(JSON.stringify(result < 300 ? { ok: true } : { error: `E${result}` }), { status: result });
+    }
+    return result;
+  });
+  t.after(() => {
+    if (had) Object.defineProperty(globalThis, "localStorage", had);
+    else delete globalThis.localStorage;
+  });
+  net.parked = () => JSON.parse(store.get(KEY) ?? "[]");
+  net.store = store;
+  return net;
+}
+
+const offline = () => { throw new TypeError("offline"); };
+
+for (const status of [401, 408, 429, 500, 502, 503, 504]) {
+  test(`a ${status} during the replay keeps the entry, and a later replay sends it`, async (t) => {
+    const net = phone(t, offline);
+    await addVisit({ outingId: 3 });
+    net.answer = () => status;
+    assert.deepEqual(await flushOutbox(), { sent: 0, left: 1, dropped: [] });
+    net.answer = () => 201;
+    assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+    assert.equal(net.sent[0].body.outingId, 3);
+  });
+}
+
+test("an entry the server refuses is dropped and named, the ones around it are sent", async (t) => {
+  const net = phone(t, offline);
+  await addVisit({ outingId: 1 });
+  await snooze(2, 28, "nicht heute");
+  await addVisit({ outingId: 3 });
+  net.answer = (c) => (c.url.includes("/2/") ? 400 : 201);
+  assert.deepEqual(await flushOutbox(), { sent: 2, left: 0, dropped: ["Nicht heute"] });
+});
+
+test("one entry the server chokes on does not hold up the others, and stays", async (t) => {
+  const net = phone(t, offline);
+  await addVisit({ outingId: 1 });
+  await addVisit({ outingId: 2 });
+  net.answer = (c) => (c.body.outingId === 1 ? 500 : 201);
+  assert.deepEqual(await flushOutbox(), { sent: 1, left: 1, dropped: [] });
+  assert.equal(net.parked()[0].body.outingId, 1);
+});
+
+test("an entry added while a replay runs survives it, whether the replay succeeds or fails", async (t) => {
+  for (const [status, left] of [[201, 0], [503, 2]]) {
+    const net = phone(t, offline);
+    await addVisit({ outingId: 1 });
+    let first = true;
+    net.answer = async () => {
+      if (first) {
+        first = false;
+        const was = net.answer;
+        net.answer = offline;
+        await addVisit({ outingId: 2 });
+        net.answer = was;
+      }
+      return status;
+    };
+    await flushOutbox();
+    assert.equal(pendingWrites(), left, `after ${status}`);
+  }
+});
+
+test("an entry parked by an older version of the app, without an id, is sent once and removed", async (t) => {
+  const net = phone(t, () => 201);
+  net.store.set(KEY, JSON.stringify([{ method: "POST", path: "/api/visits", body: { outingId: 9 }, label: "Besuch" }]));
+  assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
+  assert.equal(net.sent.length, 1);
+});
+
+test("a full storage is reported as not saved", async (t) => {
+  const net = phone(t, offline);
+  net.full = true;
+  await assert.rejects(addVisit({ outingId: 1 }), (err) => err.unsaved === true && /nicht gespeichert/i.test(err.message));
+  assert.equal(pendingWrites(), 0);
+});
+
+test("more than a hundred entries are all kept", async (t) => {
+  phone(t, offline);
+  for (let i = 0; i < 105; i += 1) await addVisit({ outingId: i });
+  assert.equal(pendingWrites(), 105);
+});
+
+test("a gateway that is down at the first attempt parks the entry; a refusal does not", async (t) => {
+  for (const status of [502, 503, 504]) {
+    const net = phone(t, () => status);
+    assert.deepEqual(await addVisit({ outingId: 1 }), { queued: true }, String(status));
+    assert.equal(net.parked().length, 1);
+  }
+  for (const status of [400, 401, 500]) {
+    phone(t, () => status);
+    await assert.rejects(addVisit({ outingId: 1 }), (err) => err.status === status);
+    assert.equal(pendingWrites(), 0);
+  }
+});
+
+test("the last word on a place wins: an older parked entry never overrules a newer one", async (t) => {
+  const net = phone(t, offline);
+  await snooze(7, 28, "nicht heute");
+  net.answer = () => 200;
+  await unsnooze(7);
+  assert.equal(pendingWrites(), 0, "the older snooze is gone once the newer answer arrived");
+
+  net.answer = offline;
+  await addBookmark(5);
+  await removeBookmark(5);
+  await patchFacts(7, { toilets: true });
+  await patchFacts(7, { shade: true });
+  await patchFacts(7, { toilets: false });
+  assert.deepEqual(net.parked().map((e) => [e.method, e.body]), [
+    ["DELETE", undefined], ["PATCH", { shade: true }], ["PATCH", { toilets: false }],
+  ]);
+  // Taking a bell off that never reached the server is what was asked for, not a refusal.
+  net.answer = (c) => (c.method === "DELETE" ? 404 : 200);
+  assert.deepEqual(await flushOutbox(), { sent: 3, left: 0, dropped: [] });
+});
+
+test("a guest session never replays an account's entries into the guest store", async (t) => {
+  const net = phone(t, offline);
+  await addVisit({ outingId: 1 });
+  setGuestSession(true);
+  t.after(() => setGuestSession(false));
+  assert.deepEqual(await flushOutbox(), { sent: 0, left: 1, dropped: [] });
+  assert.equal(net.store.has("wg.guest.v1"), false);
+});
+
+// ── a server that never answers ───────────────────────────────────────────────────
+
+const stalled = (call) => new Promise((_resolve, reject) => {
+  call.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+});
+
+test("a read that gets no answer ends after ten seconds and says so", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  phone(t, stalled);
+  const read = assert.rejects(getMeta(), (err) => err.timeout === true && !err.offline);
+  t.mock.timers.tick(10_000);
+  await read;
+});
+
+test("a visit that gets no answer is parked", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  phone(t, stalled);
+  const saved = addVisit({ outingId: 1 });
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(await saved, { queued: true });
+});
