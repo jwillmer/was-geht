@@ -83,8 +83,7 @@ GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 ```
 
-`APP_ORIGIN` is not decoration. It decides two things that nothing else can be told
-separately:
+`APP_ORIGIN` is not decoration. Two things fail without a word when it is wrong:
 
 1. **The OAuth redirect URI**, derived as `${APP_ORIGIN}/auth/google/callback` in
    `src/api/auth.ts` so that it cannot drift from the origin. Leave it at
@@ -100,9 +99,9 @@ Google matches a redirect URI byte for byte, so the hostname registered in the G
 the one in `APP_ORIGIN` have to be identical. A difference is `redirect_uri_mismatch` and no
 sign-in at all.
 
-Everything *else* about the request is answered per request rather than from this variable —
-see below — so `APP_ORIGIN` is a small surface with two sharp edges rather than a global
-switch.
+It is also the address the app gives out: the page addresses and previews search engines and chats
+read, the site map, invite and pairing links, and every link in the open API, the MCP server and the
+daily dumps. A wrong one sends people to the wrong place.
 
 
 ## `WASGEHT_ALLOWED_EMAILS` — who may sign in
@@ -390,12 +389,16 @@ WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
   step for the nightly notice, and never stops the server or the refresh.
 - About 80 MB per copy today, so 14 copies need about 1.2 GB.
 - **Before an update changes the schema** the server makes one more copy, `was-geht-schema-NNNN.db`,
-  where NNNN is the schema version inside it. To go back to the previous release, stop the
-  container, put that copy in place of `was-geht.db` and start the old image. The newest three are
+  where NNNN is the schema version inside it. The newest three are
   kept, apart from the nightly ones, and each goes once it is older than all of those. If it cannot be written, the log says
   `[db] no copy before migrating` and the update goes on.
+- **To go back to the previous release, start the previous image on the same database.** It runs on
+  the newer schema, and nothing anybody entered is lost. Putting a copy (`was-geht-schema-NNNN.db`,
+  or a nightly one) in place of `was-geht.db` is the last resort, for a database that is itself
+  damaged: everything entered since that copy was made is gone. Keep the damaged file.
 - By hand: `pnpm pipeline backup:run` (the same copy, with the same settings, into the same
-  directory). To restore, stop the container and put a copy in place of `was-geht.db`.
+  directory). To restore, stop the container and put a copy in place of `was-geht.db`; what was
+  entered after the copy is not in it.
 
 ## The daily open-data download
 

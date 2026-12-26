@@ -1,8 +1,8 @@
 /**
- * The browser half of notifications: register the worker, subscribe, carry the four toggles.
+ * The browser half of notifications: register the worker, subscribe, carry the three toggles.
  *
  * Deliberately OUTSIDE `js/`, which belongs to the front end proper. This file owns the Push
- * API and nothing else; the interface — the bell, the counter, the tray, the four switches —
+ * API and nothing else; the interface — the bell, the counter, the tray, the three switches —
  * calls into `window.wgPush` and never touches `navigator.serviceWorker` itself.
  *
  * Everything here is idempotent and safe to call on every page load.

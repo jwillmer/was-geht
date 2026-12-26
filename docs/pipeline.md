@@ -1569,6 +1569,26 @@ strand anchors.
 
 ---
 
+## Termine that vanish from a calendar
+
+A cancelled Termin is often simply taken off the page, and a moved one comes back under a new id
+while the old date stays here. So the nightly event harvests compare what a calendar listed with the
+rows we hold from it (`src/pipeline/stages/events-withdraw.ts`). A Termin missing from **two complete
+reads at least 20 hours apart**, in practice two nights, is marked as withdrawn (`missing_since` at
+the first, `withdrawn_at` at the second).
+
+One missing entry is weak evidence, so a read counts only when:
+
+- the whole calendar was read from its server: no failed page, none withheld by robots.txt, no cached
+  copy;
+- it delivered at least half of what is usual for that calendar. Without a history nothing follows;
+- the Termin starts after today and before the last day the read reached.
+
+Nothing is deleted. The mark comes off when the calendar lists the Termin again, and a Termin
+somebody has a bell on stays visible to them, with the reminder saying that it is no longer listed.
+
+---
+
 ## Checking what happened
 
 ```bash

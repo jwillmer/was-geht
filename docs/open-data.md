@@ -121,8 +121,9 @@ There is no age filter, because no ages are recorded.
 name and town, then tags and summary, then everyday words that stand for something else in the data
 ("Schwimmbad" for pools, "Rollator" for places recorded as fit for a pushchair). A word that names a
 condition is answered from recorded facts only, so "Regen" finds the few places recorded as indoors
-and not every place that would do. The app, this API and the MCP server share the search and its
-word table (`src/core/search-words.ts`).
+and not every place that would do. This API and the MCP server share the search and its word table
+(`src/core/search-words.ts`), and so does the app, unless its server runs the local model: then the
+app searches by meaning and may order or choose differently.
 
 An answer can carry four remarks:
 

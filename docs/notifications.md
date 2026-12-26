@@ -8,9 +8,10 @@ the bell on a Termin schedules a reminder at **18:00 the evening before**.
 The app must be served to the phones over **HTTPS**. Service Workers and the Push API do not
 exist outside a secure context, so on a plain `http://` address in the home network none of the
 APIs this feature is built on are even defined, and no permission prompt will ever appear.
-The origin is read once from `APP_ORIGIN` and is used only to warn at startup when it is not
-secure — nothing in the request path depends on it, because every deep link is relative and
-the service worker resolves it against whatever origin is actually serving it. The one thing
+For push, `APP_ORIGIN` is only used to warn at startup when it is not secure: every deep link is
+relative, and the service worker resolves it against whatever origin is actually serving it. (Sign-in,
+page addresses, the site map, API links and the dumps do depend on it, see `docs/deployment.md`.)
+The one thing
 the application cannot check for itself: **the name must resolve, from the phones, to the
 machine running this container.** TLS termination, certificates and DNS belong to
 whoever runs the server; see `docs/deployment.md`.
@@ -23,9 +24,30 @@ per device. What is *bookmarked* is shared across the household (ADR 0003).
 
 | Toggle | When | Built from |
 |---|---|---|
-| **Vorgemerkte Termine** | 18:00 the evening before | `event_bookmark` joined to the event |
-| **Tagesüberblick** | 08:00, only if something is on | `listEvents` for today |
-| **Neue Termine** | when a harvest adds events | events not in `event_announced` |
+| **Vorgemerkte Termine** (`vorgemerkt`) | 18:00 the evening before | `event_bookmark` joined to the event |
+| **Was heute läuft** (`tagesueberblick`) | 08:00, only if something is on | `listEvents` for today |
+| **Neue Termine in der Nähe** (`neu`) | when a harvest adds events | events not in `event_announced` |
+
+The reminder is also sent for a Termin that is off, because the household is counting on it and that
+evening is the last moment to say so. It then says that it is cancelled, postponed, or no longer in
+the organiser's calendar, instead of naming a time.
+
+### How a phone gets to ring
+
+Setting the bell registers nothing. The mark belongs to the household; a reminder comes only to
+phones whose owner said yes, and the app promises one only where it will arrive
+(`public/js/reminders.js`).
+
+- **One question per phone**, at the first bell on a phone that could ring. The browser's own
+  permission prompt comes only after "Ja, erinnern". Whoever lets the question pass keeps the
+  switches under the bell.
+- **The first switch that goes on registers the phone, for that kind and no other.** The last one
+  that goes off takes the phone's address off the server and ends the subscription in the browser.
+- **The switches show this phone's state**, as the server and the browser report it, and they steer
+  push only. The messages under the bell and the marks themselves do not depend on them.
+- **Where a phone cannot ring** the app says why (no https, blocked, Safari without the app on the
+  home screen, a browser without push) and points to the Termin's calendar file, which needs no
+  account and no permission. A guest and a paired tablet are never asked.
 
 ### There was a fourth, and it was removed
 
@@ -45,7 +67,7 @@ it would be a migration that buys nothing, `SELECT` no longer reads it, and `rea
 whitelists `KINDS`, so a handset that still has the key in its stored preferences sends
 something the server quietly ignores.
 
-The same rule governs the other three. If nothing is on today, the Tagesüberblick is not sent
+The same rule governs the other three. If nothing is on today, `tagesueberblick` is not sent
 — not "keine Termine heute". A notification that says there is nothing to say is worse than
 silence.
 
@@ -75,8 +97,8 @@ can do.
 
 Sending a push message needs a VAPID JWT (RFC 8292) for authorisation and an `aes128gcm`
 encrypted payload (RFC 8291). Both are `node:crypto` work — ECDH on P-256, HKDF-SHA256,
-AES-128-GCM, ES256 — so this adds **no dependency**, and the project's four-dependency
-discipline is a stated value rather than an accident.
+AES-128-GCM, ES256 — so this adds **no dependency**, and keeping those few is a stated value of the
+project rather than an accident.
 
 That is only defensible because it is checked against known-good vectors, which is what
 `src/push/crypto.test.ts` and `src/push/send.test.ts` do:
@@ -104,9 +126,18 @@ unavailable, and nothing throws.
 
 A `404` or `410` from a push service means the endpoint will never work again: the app was
 removed, site data was cleared, the subscription expired. The row is deleted immediately
-rather than retried forever. `pushsubscriptionchange` in the service worker handles the other
-direction — the browser rotating a subscription — by re-registering, which is what stops a
-phone from going quiet with no error anywhere.
+rather than retried forever. Two more ways out:
+
+- **Ten refusals in a row** (`MAX_FAILURES`) of this address (`isRefused` in `send.ts`), on occasions at least
+  six hours apart and without one success in between. The retries of one evening count as one occasion, and a
+  fault of our own does not count.
+- **More than ten devices on one account** (`MAX_SUBSCRIPTIONS`): the one seen longest ago goes when
+  another registers.
+
+`pushsubscriptionchange` in the service worker handles the other direction — the browser rotating a
+subscription — by registering the new address with the switches of the old one, which is what stops
+a phone from going quiet with no error anywhere. Where the old switches cannot be read, only the
+reminder stays on.
 
 ## iOS
 
@@ -143,10 +174,10 @@ Writes:
 
 | | |
 |---|---|
-| `POST /api/push/subscribe` | `{ endpoint, keys: { p256dh, auth }, deviceLabel?, toggles? }`, upserted on endpoint |
+| `POST /api/push/subscribe` | `{ endpoint, keys: { p256dh, auth }, deviceLabel?, toggles? }`, upserted on endpoint. 400 for an endpoint that is not one of the known push services |
 | `POST /api/push/unsubscribe` | `{ endpoint }` |
 | `PATCH /api/push/toggles` | `{ endpoint, ...any of the three }` — absent keys are left alone |
-| `POST /api/push/test` | one test notification to every device |
+| `POST /api/push/test` | one test notification to every device of the caller's account. At most five in ten minutes, then 429 with `retry-after` |
 | `POST /api/events/:id/bookmark` | 404 for an event that has already finished |
 | `DELETE /api/events/:id/bookmark` | |
 
@@ -159,7 +190,7 @@ Writes:
 await wgPush.state();            // { supported, enabled, secureOrigin, permission, subscribed, toggles }
 await wgPush.subscribe(toggles); // MUST be called from a click — see below
 await wgPush.unsubscribe();
-await wgPush.setToggles({ tagesueberblick: true }); // only the named ones change
+await wgPush.setToggles({ tagesueberblick: true }, { register: true }); // only the named ones change
 await wgPush.notifications();    // today's tray
 await wgPush.bookmarks();        // { ids, items }
 await wgPush.bookmark(eventId);
@@ -167,8 +198,11 @@ await wgPush.unbookmark(eventId);
 await wgPush.test();
 ```
 
-`subscribe()` must be called from a user gesture. Chrome ignores a permission request that did
-not come from one and iOS refuses it outright, so it belongs behind the bell or behind the
+`setToggles` with `register: true` registers a phone that is not registered yet, so it is what a
+switch going on calls. Without it an unregistered phone stays that way.
+
+`subscribe()`, and `setToggles` when it registers, must be called from a user gesture. Chrome ignores a permission request that did
+not come from one and iOS refuses it outright, so it belongs behind the "Ja, erinnern" or behind a
 switch — never on page load.
 
 When a notification is tapped while the app is already open, the service worker cannot route
@@ -180,7 +214,8 @@ window.addEventListener("wg:navigate", (e) => router.go(e.detail.path));  // e.g
 
 `state()` distinguishes the unhappy cases so the screen can say the right thing: browser
 unsupported, no keys on the server, origin not secure, permission denied, or simply not set up
-on this phone yet.
+on this phone yet. `enabled` (whether this server sends anything) is there also when `supported` is
+false, so a phone is told how it could ring only where there is something to ring for.
 
 ## Files
 
@@ -193,6 +228,7 @@ src/core/bookmarks.ts      vorgemerkte Termine
 src/db/migrations/0016_push.sql
 public/sw.js               push + notificationclick + pushsubscriptionchange
 public/push-client.js      window.wgPush
+public/js/reminders.js     the question, the switches and what the app says about this phone
 public/manifest.webmanifest
 scripts/make-icons.mjs     regenerates public/icons from the favicon glyph
 ```

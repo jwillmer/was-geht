@@ -24,7 +24,7 @@ nothing promotes and no tourism site lists. This project finds those.
   after signing in with Google. A paired tablet can show the same household without its own
   account. A guest's lists stay in their own browser.
 - **Publishes its data** as open data: JSON API, daily GeoJSON download, MCP server.
-- **Can be asked through an AI assistant**, for whoever wants that: `/ki.html` explains how, and
+- **Can be asked through an AI assistant**, for whoever wants that: `/ki` explains how, and
   the app works the same without.
 
 ## Getting started
@@ -151,14 +151,18 @@ and leaves the affected fields null.
 
 ## Search
 
-Free-text search is answered by a local embedding model, not by SQL `LIKE`. People type
+In the app, free-text search is answered by a local embedding model when Ollama runs. People type
 what they want to do — "Höhle wo die Kinder klettern können", "Wasser zum Planschen im
 Sommer" — and the row it has to match often says only "Bazlenhöhle" and a payoff tag. Those
 share no words at all, so a keyword index finds nothing.
 
 `pnpm pipeline index` embeds every outing once (about two minutes for 2400 rows, locally, at
-no cost) and re-embeds only what changed since. The API reports which mode answered a query
-(`search: "semantic"` or `"name"`); without Ollama it matches names, towns and tags only.
+no cost) and re-embeds only what changed since.
+
+Without Ollama, and always in the open API and the MCP server, a text search answers instead: names
+and towns, then tags and summaries, then a table of everyday words that stand for something else in
+the data ("Schwimmbad" for pools, `src/core/search-words.ts`). The app's own API reports which one
+it was: `search` is `semantic`, or `name`, `text` or `synonym` for how the text search matched.
 
 ## Layout
 
