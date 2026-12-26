@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createECDH, randomBytes } from "node:crypto";
@@ -11,9 +11,10 @@ import { b64u, unb64u, type VapidKeys } from "../push/crypto.ts";
 import { subscribe } from "../push/subscriptions.ts";
 import { finishRun, startRun } from "./run.ts";
 import type { RefreshSummary } from "./events-refresh.ts";
-import { eventsRefreshScheduler } from "./events-schedule.ts";
+import { eventsRefreshScheduler, startEventsRefresh } from "./events-schedule.ts";
 import { attentionText, attentionWebhookFromEnv, notifyAdmins } from "./attention.ts";
 import type { TownResult } from "./stages/harvest-events.ts";
+import { dumpSettingsFromEnv } from "./dumps.ts";
 import { createHouseholdOfOne } from "../core/household.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
@@ -44,7 +45,7 @@ const VAPID: VapidKeys = {
  */
 function nights(
   db: Db,
-  plan: Array<{ towns?: TownResult[]; failed?: string; crash?: boolean; manualAfter?: TownResult[] }>,
+  plan: Array<{ towns?: TownResult[]; venues?: TownResult[]; failed?: string; crash?: boolean; manualAfter?: TownResult[] }>,
 ) {
   const alerts: string[] = [];
   let night = 0;
@@ -60,6 +61,7 @@ function nights(
           ...(p.failed ? [{ command: p.failed, status: "failed" as const, ms: 1, counts: {}, error: "HTTP 429" }] : []),
         ],
         ...(p.towns ? { towns: p.towns } : {}),
+        ...(p.venues ? { venues: p.venues } : {}),
         trigger: "nightly",
       };
       finishRun(db, startRun(db, "events-refresh"), summary.ok ? "ok" : "failed", summary);
@@ -140,9 +142,86 @@ test("a failed stage or a crash is one notice; a fine night is none", async () =
   assert.deepEqual(perNight[2], ["Wohin: Nächtlicher Abgleich abgebrochen"]);
 });
 
+const counts = (name: string, events: number, upcoming?: number): TownResult =>
+  ({ ...town(name, events), ...(upcoming === undefined ? {} : { upcoming }) });
+
+test("a calendar that loses most of its events is named on the second such night, once", async () => {
+  const db = freshDb();
+  const normal = [counts("Pager", 80), counts("Klein", 8), counts("Schwankt", 60), counts("Zeitweise", 50)];
+  const broken = [counts("Pager", 10), counts("Klein", 1), counts("Schwankt", 30), counts("Zeitweise", 5)];
+  const perNight = await nights(db, [
+    { towns: normal }, { towns: normal }, { towns: normal }, { towns: normal },
+    { towns: broken },
+    { towns: [...broken.slice(0, 3), counts("Zeitweise", 50)] },
+    { towns: broken },
+  ])();
+  assert.deepEqual(perNight.slice(0, 5).flat(), [], "one thin night does not cry wolf");
+  assert.deepEqual(perNight[5], ["Wohin: 1 Kalender liefert viel weniger als sonst: Pager"]);
+  assert.deepEqual(perNight[6], [], "said once; a calendar of eight is too small to judge");
+});
+
+test("only Termine still to come count, once the nights record them", async () => {
+  const db = freshDb();
+  const perNight = await nights(db, [
+    // Two nights from before `upcoming` was recorded, then the count that knows better.
+    { towns: [counts("Alt", 100), counts("Leer", 40)] },
+    { towns: [counts("Alt", 100), counts("Leer", 40)] },
+    { towns: [counts("Alt", 100, 20), counts("Leer", 40, 30)] },
+    { towns: [counts("Alt", 100, 20), counts("Leer", 40, 30)] },
+    { towns: [counts("Alt", 100, 20), counts("Leer", 40, 30)] },
+    { towns: [counts("Alt", 100, 4), counts("Leer", 40, 0)] },
+    { towns: [counts("Alt", 100, 4), counts("Leer", 40, 0)] },
+  ])();
+  assert.deepEqual(perNight.slice(0, 6).flat(), [], "a calendar full of past dates is not a collapse by itself");
+  assert.deepEqual(perNight[6], [
+    "Wohin: 1 Kalender liefert nichts mehr: Leer; 1 Kalender liefert viel weniger als sonst: Alt",
+  ]);
+});
+
+test("a venue calendar is watched like a town's", async () => {
+  const db = freshDb();
+  const museum = (events: number, outcome: TownResult["outcome"] = "ok"): TownResult[] =>
+    [{ town: "Freilichtmuseum Beuren", events, outcome }];
+  const perNight = await nights(db, [
+    { towns: [town("A", 3)], venues: museum(40) },
+    { towns: [town("A", 3)], venues: museum(0, "failed") },
+    { towns: [town("A", 3)], venues: museum(0, "failed") },
+  ])();
+  assert.deepEqual(perNight, [[], [], ["Wohin: 1 Kalender liefert nichts mehr: Freilichtmuseum Beuren"]]);
+});
+
+test("a server that starts after the nights stopped running says so, and only then", () => {
+  const started = (finished: string | null, now: string, enabled = true): string[] => {
+    const db = freshDb();
+    const add = (at: string, trigger: string) =>
+      db.prepare("INSERT INTO pipeline_run (stage, started_at, finished_at, status, stats) VALUES ('events-refresh', ?, ?, 'ok', ?)")
+        .run(at, at, JSON.stringify({ trigger }));
+    if (finished) add(finished, "nightly");
+    add(now, "manual");
+    const alerts: string[] = [];
+    mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+    let timer: NodeJS.Timeout | null = null;
+    try {
+      timer = startEventsRefresh(db, { enabled, at: "03:30" }, { dir: null, keep: 14 }, async (text) => {
+        alerts.push(text);
+      }, { ...dumpSettingsFromEnv({}), enabled: false });
+    } finally {
+      if (timer) clearInterval(timer);
+      mock.timers.reset();
+    }
+    return alerts;
+  };
+  assert.deepEqual(started("2026-11-22T02:41:00Z", "2026-11-25T09:00:00Z"), [
+    "Wohin: Der nächtliche Abgleich ist zuletzt am 22.11. um 03:41 Uhr durchgelaufen. Die Termine können veraltet sein.",
+  ]);
+  assert.deepEqual(started("2026-11-24T02:41:00Z", "2026-11-25T09:00:00Z"), [], "30 hours: tonight's run is due");
+  assert.deepEqual(started(null, "2026-11-25T09:00:00Z"), [], "a new install");
+  assert.deepEqual(started("2026-11-22T02:41:00Z", "2026-11-25T09:00:00Z", false), [], "switched off on purpose");
+});
+
 test("a failed backup is named in the notice", () => {
   assert.equal(
-    attentionText({ summary: null, crashed: null, backup: { ok: false, dir: "/b", error: "ENOSPC" }, silent: [] }),
+    attentionText({ summary: null, crashed: null, backup: { ok: false, dir: "/b", error: "ENOSPC" }, silent: [], collapsed: [] }),
     "Wohin: Datenbank-Sicherung fehlgeschlagen",
   );
 });

@@ -2,7 +2,9 @@ import type { Db } from "../db/index.ts";
 import { hhmm, localDay, TIME_ZONE } from "../core/time.ts";
 import { EVENT_REFRESH_STAGES, refreshEvents, type RefreshSummary } from "./events-refresh.ts";
 import { describeBackup, runBackup, type BackupResult, type BackupSettings } from "./backup.ts";
-import { attentionText, silentTowns } from "./attention.ts";
+import {
+  attentionText, COLLAPSE_NIGHTS, collapsedTowns, missedNightsText, silentTowns,
+} from "./attention.ts";
 import { recentTownHistory } from "./town-history.ts";
 import { describeDumps, dumpSettingsFromEnv, ensureTodaysDump, runDumps, type DumpResult, type DumpSettings } from "./dumps.ts";
 
@@ -33,6 +35,8 @@ import { describeDumps, dumpSettingsFromEnv, ensureTodaysDump, runDumps, type Du
  *   - The night ends with one decision (`attention.ts`): if a stage failed, the backup failed
  *     or a calendar went quiet, ONE notice goes to the admins. Nothing when all is fine, and a
  *     notice that cannot be delivered never fails the night.
+ *   - A server that starts and finds the last finished night more than 36 hours back says so,
+ *     because the nights that did not run could not.
  */
 
 export type RefreshSettings = { enabled: boolean; at: string };
@@ -158,15 +162,19 @@ export function eventsRefreshScheduler(db: Db, settings: RefreshSettings, deps: 
         }
 
         step = "attention";
-        let silent: string[] = [];
-        if (summary?.towns) {
+        const silent: string[] = [];
+        const collapsed: string[] = [];
+        for (const kind of ["towns", "venues"] as const) {
+          if (!summary?.[kind]) continue;
           try {
-            silent = silentTowns(recentTownHistory(db));
+            const history = recentTownHistory(db, COLLAPSE_NIGHTS, kind);
+            silent.push(...silentTowns(history));
+            collapsed.push(...collapsedTowns(history));
           } catch (err) {
             logError(`attention: could not read the run history — ${(err as Error).message}`);
           }
         }
-        const text = attentionText({ summary, crashed, backup, silent });
+        const text = attentionText({ summary, crashed, backup, silent, collapsed });
         if (text) await alert(text).catch((err: unknown) => logError(`attention: ${String(err)} — ${text}`));
       } catch (err) {
         // Every step above handles its own failures; this is for the one nobody foresaw. An
@@ -185,6 +193,16 @@ export function eventsRefreshScheduler(db: Db, settings: RefreshSettings, deps: 
   };
 
   return { tick, idle };
+}
+
+/** Said once per start, in the background: a notice must not hold up or end the server. */
+function warnOfMissedNights(db: Db, alert: (text: string) => Promise<void> = async (text) => console.warn(`attention: ${text}`)): void {
+  try {
+    const text = missedNightsText(db, new Date());
+    if (text) alert(text).catch((err: unknown) => console.error(`attention: ${String(err)} — ${text}`));
+  } catch (err) {
+    console.error(`attention: could not read the run history — ${(err as Error).message}`);
+  }
 }
 
 const TICK_MS = 60_000;
@@ -217,6 +235,7 @@ export function startEventsRefresh(
     ...(dumps.enabled ? { dumps: (now: Date) => runDumps(db, dumps, now) } : {}),
     ...(alert ? { alert } : {}),
   });
+  if (settings.enabled) warnOfMissedNights(db, alert);
   scheduler.tick(new Date());
   const timer = setInterval(() => scheduler.tick(new Date()), TICK_MS);
   timer.unref();
