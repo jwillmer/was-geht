@@ -166,12 +166,12 @@ const creditOf = (p: PublicPhoto): string => p.attribution ?? [p.author, p.licen
 const ownPhoto = (photos: PublicPhoto[], origin: string): PublicPhoto | null =>
   photos.find((p) => p.url.startsWith(`${origin}/media/`) && creditOf(p) !== "") ?? null;
 
-type Head = { title: string; preview: string; description: string; url: string; origin: string; photo: { url: string; alt: string; credit: string } | null; ld: unknown };
+type Head = { title: string; preview: string; description: string; url: string; origin: string; photo: { url: string; alt: string; caption: string } | null; ld: unknown };
 
 function headOf({ title, preview, description, url, origin, photo, ld }: Head): string {
   const meta = (kind: "name" | "property", key: string, content: string) => `<meta ${kind}="${key}" content="${esc(content)}">`;
   // The credit stands in the preview's text, the one part of it every messenger shows.
-  const text = photo === null ? description : `${description} Bild: ${photo.credit}`;
+  const text = photo === null ? description : `${description.replace(/[^.!?…]$/, "$&.")} ${photo.caption}`;
   return [
     `<title>${esc(title)} | ${APP_NAME}</title>`,
     meta("name", "description", description),
@@ -240,7 +240,7 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
       description: shorten((p.memorial ? [intro, p.summary ?? ""] : [p.summary ?? "", intro]).filter((s) => s !== "").join(" ") || p.name, 220),
       url: p.app_url,
       origin,
-      photo: photo && { url: photo.url, alt: `Foto von ${p.name}`, credit: creditOf(photo) },
+      photo: photo && { url: photo.url, alt: `Foto von ${p.name}`, caption: `Foto: ${creditOf(photo)}` },
       ld: p.memorial ? null : {
         "@context": "https://schema.org",
         "@type": "TouristAttraction",
@@ -260,6 +260,7 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
       paragraph(p.summary),
       figure(photo, `Foto von ${p.name}`, "Foto:"),
       paragraph(lookOnly),
+      paragraph(p.tags.includes("hoehle") ? "Bei Höhlen vor der Fahrt prüfen: Zugang, Saison und Sicherheit." : null),
       `<h2>Was bekannt ist</h2>`,
       factList(placeFacts(db, p)),
       sources.length > 0 ? `<h2>Quellen</h2>\n<ul>${sources.join("")}</ul>` : "",
@@ -292,6 +293,7 @@ function eventPage(db: Db, e: PublicEvent, ctx: PublicContext): EntryPage {
   // anything: neither may pass for the Termin.
   const ofVenue = photo !== null && venue !== null && venue.photos.some((v) => v.url === photo.url);
   const alt = ofVenue ? `Foto des Orts ${venue.name}` : "Symbolbild";
+  const caption = ofVenue ? `Foto des Orts ${venue.name}:` : "Symbolbild:";
   const when = whenOf(e);
   const last = when.end ?? when.lastDay;
   const address = addressOf(e) ?? "";
@@ -306,7 +308,7 @@ function eventPage(db: Db, e: PublicEvent, ctx: PublicContext): EntryPage {
       description: shorten(`${whenText(e)}. ${address}. ${e.summary ?? ""}`, 220),
       url: e.app_url,
       origin,
-      photo: photo && { url: photo.url, alt, credit: creditOf(photo) },
+      photo: photo && { url: photo.url, alt, caption: `${caption} ${creditOf(photo)}` },
       ld: {
         "@context": "https://schema.org",
         "@type": "Event",
@@ -329,7 +331,7 @@ function eventPage(db: Db, e: PublicEvent, ctx: PublicContext): EntryPage {
       `<h1>${esc(e.title)}</h1>`,
       paragraph(`${whenText(e)}.`),
       paragraph(e.summary),
-      figure(photo, alt, ofVenue ? `Der Ort, ${venue.name}:` : "Symbolbild:"),
+      figure(photo, alt, caption),
       `<h2>Was bekannt ist</h2>`,
       factList([
         { label: "Wo", value: address || null },

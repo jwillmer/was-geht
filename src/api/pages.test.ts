@@ -75,7 +75,7 @@ test("a shared place says what it is, with its picture and credit, and starts th
   assert.deepEqual(meta(page.html, "og:title"), ["Wasserfall, Testhausen"]);
   assert.deepEqual(meta(page.html, "og:url"), [`${ORIGIN}/ort/wasserfall`]);
   assert.deepEqual(meta(page.html, "og:image"), [`${ORIGIN}/media/cafebabecafebabe-1080.webp`]);
-  assert.match(meta(page.html, "og:description")[0]!, /^Ein Wasserfall im Wald\. Testhausen\. 17 Minuten .* Bild: Freie Autorin \(CC BY 4\.0\)$/);
+  assert.match(meta(page.html, "og:description")[0]!, /^Ein Wasserfall im Wald\. Testhausen\. 17 Minuten .* Foto: Freie Autorin \(CC BY 4\.0\)$/);
   assert.equal(meta(page.html, "description").length, 1);
   assert.match(page.text, /Ein Wasserfall im Wald\./);
   assert.match(page.text, /Freie Autorin \(CC BY 4\.0\)/);
@@ -128,7 +128,8 @@ test("a shared Termin says when, where and what is open, and invents no end", as
   assert.match(page.text, /Nicht bekannt: Veranstalter, Anmeldung\./);
   assert.match(page.html, /href="\/termine\/71\.ics"/);
   // Its picture is the place's, and says so.
-  assert.match(page.text, /Der Ort, Wasserfall: *Freie Autorin/);
+  assert.match(page.text, /Foto des Orts Wasserfall: *Freie Autorin/);
+  assert.match(meta(page.html, "og:description")[0]!, /Mit Punsch\. Foto des Orts Wasserfall: Freie Autorin/);
   assert.equal(page.ld!["@type"], "Event");
   assert.match(page.ld!["startDate"], new RegExp(`^${dayIn(5)}T17:00:00\\+0[12]:00$`));
   assert.match(page.ld!["endDate"], new RegExp(`^${dayIn(5)}T19:00:00\\+0[12]:00$`));
