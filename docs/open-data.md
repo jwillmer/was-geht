@@ -217,7 +217,7 @@ These answer in every mode, to anybody. `src/api/well-known.test.ts` follows eve
 
 `server.json` in the repository is the entry for the [MCP registry](https://registry.modelcontextprotocol.io).
 A published version cannot be changed: raise `SERVER_INFO.version` (`src/mcp/public.ts`) and
-`server.json` together, then `mcp-publisher login github` and `mcp-publisher publish`.
+`server.json` together, then start the workflow `mcp-registry` on GitHub by hand.
 
 ## How to cite
 

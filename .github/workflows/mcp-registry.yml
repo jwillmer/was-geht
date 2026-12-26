@@ -1,0 +1,35 @@
+# Publish `server.json` to the MCP registry, by hand after its version was raised.
+#
+# A published version can never be changed, so nothing starts this by itself. GitHub vouches for
+# the repository (`id-token`), which is what allows the name `io.github.jwillmer/…`: no secret.
+name: mcp-registry
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  VERSION: v1.8.44
+  SHA256: 960236525986bbca8621766bee374a4c10c991293656c4350490ec87633acc0d
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch mcp-publisher
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/p.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/p.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/p.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+
+      - name: Publish
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
