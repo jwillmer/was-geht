@@ -89,6 +89,7 @@ import {
   beginFlow,
   completeFlow,
   endSession,
+  flowCookie,
   openSession,
   SignInError,
   deniedCookie,
@@ -1106,8 +1107,8 @@ async function routeAuth(
   if (path === "/auth/google/start") {
     // Only a same-site path is remembered, so the callback can never bounce the browser to
     // somewhere a link chose.
-    const { url: googleUrl } = beginFlow(db, auth, sameSitePath(url.searchParams.get("weiter")));
-    redirect(res, googleUrl);
+    const { url: googleUrl, cookie } = beginFlow(auth, sameSitePath(url.searchParams.get("weiter")));
+    redirect(res, googleUrl, cookie);
     return;
   }
 
@@ -1123,9 +1124,9 @@ async function routeAuth(
       return;
     }
     try {
-      const { claims, redirectTo } = await completeFlow(db, auth, code, state);
+      const { claims, redirectTo } = await completeFlow(auth, code, state, req.headers["cookie"]);
       const { cookie } = openSession(db, auth, claims, String(req.headers["user-agent"] ?? "") || null);
-      redirect(res, redirectTo ?? "/", sessionCookie(auth, cookie));
+      redirect(res, redirectTo ?? "/", [sessionCookie(auth, cookie), flowCookie(auth, null)]);
     } catch (err) {
       const why = String((err as Error).message);
       // Carried, not guessed from the message text. See `SignInError`.

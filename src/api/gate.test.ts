@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SESSION_COOKIE } from "./auth.ts";
+import { FLOW_COOKIE, SESSION_COOKIE } from "./auth.ts";
 import { createDevice, DEVICE_COOKIE, newPairing } from "./devices.ts";
 import { ROUTE_CLASSES } from "./routes.ts";
 import { SYNC_PROTOCOL, SYNC_PROTOCOL_HEADER } from "../sync/wire.ts";
@@ -46,13 +46,18 @@ type Instance = { origin: string; dbPath: string };
 /**
  * Replaces `fetch` in the child before `server.ts` loads, so `/api/weather` never reaches Bright
  * Sky. Weather URLs get a plausible answer — a reading now and every hour from yesterday to the
- * day after tomorrow, which the cache accepts as fresh — and every call is appended to the file
+ * day after tomorrow, which the cache accepts as fresh. Google's token endpoint signs in one
+ * new account whatever the code. Every weather call is appended to the file
  * named by `WG_FETCH_LOG`, so a test can count what went upstream. Anything else is refused.
  */
 const FAKE_UPSTREAM = `--import=data:text/javascript,${encodeURIComponent(`
   import { appendFileSync } from "node:fs";
   globalThis.fetch = async (url) => {
     const u = String(url);
+    if (u === "https://oauth2.googleapis.com/token") {
+      const claims = { iss: "accounts.google.com", aud: process.env.GOOGLE_CLIENT_ID, exp: 4000000000, sub: "77", email: "neu@example.com", email_verified: true, name: "Neu" };
+      return new Response(JSON.stringify({ id_token: "x." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".x" }));
+    }
     if (!u.includes("brightsky")) throw new Error("offline in tests");
     if (process.env.WG_FETCH_LOG) appendFileSync(process.env.WG_FETCH_LOG, u + "\\n");
     const h = 3600000;
@@ -273,27 +278,38 @@ test("no page and no API answer may be framed by another site", async () => {
 });
 
 test("only a same-site path survives the sign-in round trip", async () => {
-  const app = await startServer(GOOGLE);
+  const app = await startServer(GOOGLE, { offline: true });
 
-  const remembered = async (weiter: string): Promise<string | null> => {
-    const res = await fetch(`${app.origin}/auth/google/start?weiter=${encodeURIComponent(weiter)}`, {
+  /** Where the browser lands after the whole round trip. */
+  const landed = async (weiter: string): Promise<string | null> => {
+    const start = await fetch(`${app.origin}/auth/google/start?weiter=${encodeURIComponent(weiter)}`, {
       redirect: "manual",
     });
-    assert.equal(res.status, 302, weiter);
-    const db = new DatabaseSync(app.dbPath, { readOnly: true });
-    const row = db
-      .prepare("SELECT redirect_to FROM auth_flow ORDER BY rowid DESC LIMIT 1")
-      .get() as { redirect_to: string | null };
-    db.close();
-    return row.redirect_to;
+    assert.equal(start.status, 302, weiter);
+    const state = new URL(start.headers.get("location")!).searchParams.get("state");
+    const callback = `${app.origin}/auth/google/callback?code=c&state=${state}`;
+
+    // The same link opened in any other browser: no account, and a page that offers another try.
+    const elsewhere = await fetch(callback, { redirect: "manual" });
+    assert.equal(elsewhere.headers.get("location"), "/login?fehler=abgelaufen");
+    assert.equal(cookieValue(elsewhere.headers.getSetCookie(), SESSION_COOKIE), null);
+
+    const back = await fetch(callback, {
+      redirect: "manual",
+      headers: { cookie: start.headers.getSetCookie()[0]!.split(";")[0]!, "sec-fetch-site": "cross-site" },
+    });
+    const set = back.headers.getSetCookie();
+    assert.ok(cookieValue(set, SESSION_COOKIE), "signed in");
+    assert.equal(cookieValue(set, FLOW_COOKIE), "", "and the sign-in's own cookie is cleared");
+    return back.headers.get("location");
   };
 
-  assert.equal(await remembered("/heute"), "/heute", "the gate's own hand-off still works");
+  assert.equal(await landed("/heute"), "/heute", "the gate's own hand-off still works");
   // A browser normalises the backslash to a slash, so this is `//evil.example` — an open
   // redirect off the household's hostname, emitted by the callback's Location header.
-  assert.equal(await remembered("/\\evil.example"), null);
-  assert.equal(await remembered("//evil.example"), null);
-  assert.equal(await remembered("https://evil.example"), null);
+  assert.equal(await landed("/\\evil.example"), "/");
+  assert.equal(await landed("//evil.example"), "/");
+  assert.equal(await landed("https://evil.example"), "/");
 });
 
 test("no signed-in account can undo a corpus rejection, and is told so", async () => {
