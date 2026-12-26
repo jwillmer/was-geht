@@ -76,11 +76,12 @@ export async function deleteCommand(argv: string[], io: DeleteIo): Promise<numbe
     } catch (e) {
       if (!(e instanceof DryRun)) throw e;
     }
-    const { stays, goes, membersLeft, pendingPhotos } = done!;
+    const { stays, goes, goesOfOthers, membersLeft, pendingPhotos } = done!;
 
     out(values.apply ? `account ${userId} deleted\n` : `dry run for account ${userId}: nothing is changed\n`);
     out(membersLeft === 0 ? "household: it was alone, the household goes too\n" : `household: ${membersLeft} other member(s) stay\n`);
     out(`goes: ${listed(goes)}\n`);
+    if (goesOfOthers > 0) out(`of these, recorded by former members of the household: ${goesOfOthers}\n`);
     out(`stays with others, now under their household's owner: ${listed(stays)}\n`);
     out(`unreviewed photo files: ${pendingPhotos.length}\n`);
     if (!values.apply) {

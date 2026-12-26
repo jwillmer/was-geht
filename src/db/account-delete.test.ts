@@ -106,6 +106,11 @@ test("in a shared household the family's entries stay, and the person is gone ev
   const household = householdOf(db, jan);
   record(db, jan, 1);
   record(db, eva, 2);
+  // Spoken to the assistant, which finds it again by this mark, whoever recorded it.
+  db.prepare(
+    `INSERT INTO visit (user_id, household_id, outing_id, visited_on, client_ref, created_at)
+     VALUES (?, ?, 3, '2026-10-02', 'assist:3:2026-10-02', ?)`,
+  ).run(jan, household, NOW);
   const before = SHARED.map((table) => n(db, `${table} WHERE household_id = ?`, household));
   const untouched = snapshot(db);
 
@@ -126,6 +131,7 @@ test("in a shared household the family's entries stay, and the person is gone ev
   assert.equal(n(db, "household_invite WHERE used_at IS NULL"), 0, "his open invitation is withdrawn");
   assert.equal(n(db, "interaction WHERE user_id = ?", eva), 1, "her own log is hers");
   assert.equal(n(db, "session"), 1);
+  assert.equal(n(db, "visit WHERE client_ref = 'assist:3:2026-10-02'"), 1);
   // Eva's device keeps its mark; a later device may get the number of Jan's.
   assert.equal(n(db, "visit WHERE via LIKE 'device:%'"), 1);
   assert.equal(n(db, "collection_item WHERE via LIKE 'device:%'"), 1);
@@ -146,6 +152,19 @@ test("what somebody recorded in a household they have left stays there too", asy
   assert.equal(n(db, "visit WHERE household_id = ?", shared), 1);
   assert.equal(n(db, "visit"), 1, "the ones she made alone are gone");
   assert.deepEqual(traces(db, eva), []);
+});
+
+test("the dry run says when a former member's entries would go too", async (t) => {
+  const { db, run } = setUp(t);
+  const jan = user(db, "Jan");
+  const eva = user(db, "Eva");
+  joinHousehold(db, eva, createInvite(db, jan, NOW).code, NOW);
+  record(db, eva, 2);
+  assert.doesNotMatch((await run("jan@example.org")).out, /former members/);
+  leave(db, eva, NOW);
+  const { out } = await run("jan@example.org");
+  assert.match(out, /goes: visit 1, /);
+  assert.match(out, /recorded by former members of the household: 7\n/);
 });
 
 test("alone, everything goes, with the photo nobody has reviewed; the others notice nothing", async (t) => {

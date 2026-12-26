@@ -558,8 +558,10 @@ export function adoptRows(db: Db, fromUserId: number, toUserId: number, now: str
 export type DeletedAccount = {
   /** Shared rows that stay with the households they are in, by table. */
   stays: Record<string, number>;
-  /** Rows that go with the account, by table. */
+  /** Rows that go with the account, by table; in a household it was alone in, everybody's. */
   goes: Record<string, number>;
+  /** Of `goes`, what former members recorded, who left it to this household. */
+  goesOfOthers: number;
   /** Accounts left in the household, 0 when it went too. */
   membersLeft: number;
   /** Uploaded pictures nobody has reviewed: `photo_submission.file_stem`, whose files the caller deletes. */
@@ -588,22 +590,31 @@ export function deleteAccount(db: Db, userId: number, now: string): DeletedAccou
   // Leaves for a household of one, which hands over the owner's role and withdraws its codes.
   const own = alone ? household : leave(db, userId, now);
 
-  const count = (sql: string): number =>
-    Number((db.prepare(`SELECT count(*) AS n FROM ${sql}`).get(userId, own) as { n: number }).n);
+  const count = (sql: string, ...args: number[]): number =>
+    (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get(...args) as { n: number }).n;
   const stays: Record<string, number> = {};
   const goes: Record<string, number> = {};
+  let goesOfOthers = 0;
   for (const table of SHARED_TABLES) {
-    stays[table] = count(`${table} WHERE user_id = ? AND household_id <> ?`);
-    goes[table] = count(`${table} WHERE user_id = ? AND household_id = ?`);
+    stays[table] = count(`${table} WHERE user_id = ? AND household_id <> ?`, userId, own);
+    goes[table] = count(`${table} WHERE household_id = ?`, own);
+    goesOfOthers += count(`${table} WHERE household_id = ? AND user_id <> ?`, own, userId);
   }
   for (const table of OWN_TABLES) {
-    goes[table] = Number((db.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id = ?`).get(userId) as { n: number }).n);
+    goes[table] = count(`${table} WHERE user_id = ?`, userId);
   }
 
   // The device goes, and its number may be given to somebody else's later.
   db.prepare("UPDATE collection_item SET via = NULL WHERE added_by = ? AND via LIKE 'device:%'").run(userId);
-  // The phone's own mark for an entry is unique per recorder, and has done its work.
-  db.prepare("UPDATE visit SET client_ref = NULL WHERE user_id = ? AND household_id <> ?").run(userId, own);
+  // The phone's own mark for an entry is unique per recorder, and has done its work. By the
+  // assistant's (`assist:…`) the household finds a spoken visit again, whoever recorded it.
+  db.prepare(
+    `UPDATE visit SET client_ref = NULL
+      WHERE user_id = ? AND household_id <> ?
+        AND (client_ref NOT LIKE 'assist:%'
+             OR EXISTS (SELECT 1 FROM visit v WHERE v.household_id = visit.household_id
+                                                AND v.client_ref = visit.client_ref AND v.id <> visit.id))`,
+  ).run(userId, own);
   for (const table of SHARED_TABLES) {
     const via = table === "visit" || table === "snooze" || table === "event_bookmark"
       ? ", via = CASE WHEN via LIKE 'device:%' THEN NULL ELSE via END"
@@ -633,5 +644,5 @@ export function deleteAccount(db: Db, userId: number, now: string): DeletedAccou
   db.prepare("DELETE FROM visit WHERE household_id = ?").run(own);
   db.prepare("DELETE FROM household WHERE id = ?").run(own);
   db.prepare("DELETE FROM app_user WHERE id = ?").run(userId);
-  return { stays, goes, membersLeft: alone ? 0 : memberCount(db, household), pendingPhotos };
+  return { stays, goes, goesOfOthers, membersLeft: alone ? 0 : memberCount(db, household), pendingPhotos };
 }

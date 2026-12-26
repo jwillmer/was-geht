@@ -760,7 +760,9 @@ then run it inside the container (`docker compose exec was-geht sh`, working dir
 
 What happens:
 
-- **Alone in the household:** everything goes, also photos nobody has reviewed yet.
+- **Alone in the household:** everything goes, also photos nobody has reviewed yet, and what
+  somebody recorded there before they left. The dry run counts that on a line of its own; ask that
+  person first if they still use the app.
 - **In a shared household:** visits, lists, the roster, snoozes, bookmarks, answers and discards
   stay with the others, and are shown as recorded by the household's owner from then on. If the
   deleted person was the owner, whoever has been in the household longest takes over. The same
