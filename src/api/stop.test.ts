@@ -33,7 +33,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
       // The server has the request and waits for its body: now it is told to stop.
       req.on("continue", () => {
         app.child.stdout!.on("data", () => {
-          if (app.output().includes(`${signal}: stopping`)) req.end(body);
+          // Once: the log may arrive in several pieces.
+          if (!req.writableEnded && app.output().includes(`${signal}: stopping`)) req.end(body);
         });
         app.child.kill(signal);
       });
