@@ -21,7 +21,7 @@
  * document that does not parse is moved aside to `wg.guest.v1.corrupt` and a fresh one begun:
  * a guest's state is worth keeping, but never worth an error on screen.
  */
-import { answeredAdmission, DISCARD_REASONS, HARD_REASONS } from "./format.js";
+import { answeredAdmission, DISCARD_REASONS } from "./format.js";
 
 export const GUEST_KEY = "wg.guest.v1";
 export const CORRUPT_KEY = "wg.guest.v1.corrupt";
@@ -556,15 +556,12 @@ export function createGuestStore({
   });
 
   /**
-   * POST /api/outings/:id/undiscard → 200 {ok, removed} | 409 permanent | 403 not ours;
+   * POST /api/outings/:id/undiscard → 200 {ok, removed} | 403 not ours;
    * src/api/app.ts with `curates` false, src/pipeline/exclusions.ts.
    */
   const undiscard = (outingId) => change((doc) => {
     const id = Number(outingId);
     const own = doc.discards.find((d) => d.outingId === id);
-    if (own && HARD_REASONS.has(own.reason)) {
-      return ok(409, { error: "this discard is permanent and cannot be undone here", permanent: 1 });
-    }
     if (!own) {
       return ok(403, { error: "Das wurde für alle aussortiert — das lässt sich hier nicht zurückholen." });
     }
@@ -586,7 +583,7 @@ export function createGuestStore({
           name: null,
           municipality: null,
           reason: d.reason,
-          permanent: HARD_REASONS.has(d.reason) ? 1 : 0,
+          permanent: 0,
           note: d.note ?? null,
           own: true,
           decided_at: d.at ?? null,

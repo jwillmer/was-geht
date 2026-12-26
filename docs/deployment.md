@@ -187,7 +187,8 @@ With public mode **off** nothing on this page changes. With it **on** (and `WASG
 reason (`not_an_outing`, `dull_for_kids`, `no_public_access`). A soft reason (`too_far`, `gone`,
 …) is a private exclusion of the owner's household, like anybody else's, so strangers do not
 lose a place because it is far from Eningen. With `WASGEHT_AUTH=off` every discard is still the
-corpus's, as before.
+corpus's, as before. A household takes back whatever it hid itself, for any reason; what the pipeline
+ruled out for a hard reason stays out (ADR 0004).
 
 ## Photo review: `WASGEHT_ADMIN_EMAILS`
 

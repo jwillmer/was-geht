@@ -235,12 +235,16 @@ export function whyExcluded(db: Db, keys: ExclusionKey[]): ExclusionRecord[] {
 }
 
 /**
- * Lifts a soft exclusion when genuinely new evidence turns up. Hard ones never lift.
+ * Lifts an exclusion. In the corpus a hard one never lifts: no new evidence reopens it (ADR 0004).
+ * What a person hid for their own household is theirs to take back, whatever the reason was.
  *
  * Scoped to one owner, and it has to be: undoing a discard must never reach across
  * households. A number lifts that account's HOUSEHOLD's discards (migration 0028), whichever
  * member made them; `userId` null means the corpus's rows, which is what the owner's undo
  * works on.
+ *
+ * `byHand` is the corpus's row that a person of the owner's household wrote from the app
+ * (`hiddenByHand`): their own tap, so it lifts like any household's.
  *
  * The permanence count is asked of the SAME rows that would be deleted, so "that one cannot
  * be undone" is a statement about this caller's own decision rather than somebody else's.
@@ -249,11 +253,14 @@ export function reopen(
   db: Db,
   keys: ExclusionKey[],
   userId: ExclusionOwner = null,
+  byHand = false,
 ): { removed: number; permanent: number } {
   if (keys.length === 0) return { removed: 0, permanent: 0 };
   const clause = keys.map(() => "(key_kind = ? AND key = ?)").join(" OR ");
   const owner = userId === null ? "user_id IS NULL" : `household_id = ${HOUSEHOLD_OF}`;
   const params = [...(userId === null ? [] : [userId]), ...keys.flatMap((k) => [k.kind, k.key])];
+
+  const lifts = userId !== null ? "1" : byHand ? "(permanent = 0 OR decided_by = 'human')" : "permanent = 0";
 
   // A hard reason is permanent by construction (ADR 0004). Counting what we refused to
   // remove lets the caller say "that one cannot be undone" instead of reporting a silent
@@ -261,12 +268,21 @@ export function reopen(
   const { permanent } = db
     .prepare(
       `SELECT count(*) AS permanent FROM exclusion
-        WHERE permanent = 1 AND ${owner} AND (${clause})`,
+        WHERE NOT ${lifts} AND ${owner} AND (${clause})`,
     )
     .get(...params) as { permanent: number };
 
   const res = db
-    .prepare(`DELETE FROM exclusion WHERE permanent = 0 AND ${owner} AND (${clause})`)
+    .prepare(`DELETE FROM exclusion WHERE ${lifts} AND ${owner} AND (${clause})`)
     .run(...params);
   return { removed: Number(res.changes), permanent };
 }
+
+/**
+ * SQL for whether the owner's household hid the place `idColumn` names for everybody, from the app.
+ * Only the app keys a discard by the outing's id; the pipeline and the curation server do not.
+ */
+export const hiddenByHand = (idColumn: string): string =>
+  `EXISTS (SELECT 1 FROM exclusion h
+            WHERE h.user_id IS NULL AND h.key_kind = 'outing_id' AND h.decided_by = 'human'
+              AND h.key = CAST(${idColumn} AS TEXT))`;

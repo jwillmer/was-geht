@@ -11,7 +11,7 @@ import * as api from "./api.js";
 import { failText } from "./api.js";
 import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
-  answeredAdmission, DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
+  answeredAdmission, DISCARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, OPEN_INTRO, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
@@ -621,19 +621,28 @@ function ratingSheet(root, outing, ctx) {
 
 // ── "Für immer ausblenden" ────────────────────────────────────────────────────────
 
+/** The undo in the toast after hiding a place. */
+async function showAgain(outing) {
+  try {
+    await api.undiscard(outing.id);
+    placeChanged(outing.id, { kind: "back" });
+    toast(`„${outing.name}“ ist wieder dabei.`);
+  } catch (err) {
+    toast(failText(err, "Zurückholen ging nicht"));
+  }
+}
+
 /**
  * The permanent discard: two gestures and a reason, on purpose (ADR 0004, §7a of the brief).
  *
  * A flick of the thumb must never erase one of the six hundred spots the whole system
- * exists to find, so the fast path is a snooze and this one is deliberately slow, says out
- * loud that it applies to both phones, and distinguishes the reasons that can reopen from
- * the ones that never will.
+ * exists to find, so the fast path is a snooze and this one is deliberately slow. It can be
+ * taken back like everything else: from the toast right away, under Listen at any time.
  */
 function discardSheet(root, outing, ctx) {
   openSheet("Für immer ausblenden", (close) => {
     let reason = null;
     const confirm = h("button.btn", { type: "button", disabled: true }, "Grund wählen");
-    const hint = h("p.note", { style: "margin:0" }, "");
 
     const chips = DISCARD_REASONS.map(([key, label]) => h("button.chip", {
       type: "button",
@@ -643,11 +652,8 @@ function discardSheet(root, outing, ctx) {
         for (const c of chips) c.setAttribute("aria-pressed", "false");
         e.currentTarget.setAttribute("aria-pressed", "true");
         confirm.disabled = false;
-        confirm.textContent = "Endgültig ausblenden";
+        confirm.textContent = "Ausblenden";
         confirm.classList.add("danger");
-        hint.textContent = HARD_REASONS.has(key)
-          ? "Dieser Grund gilt für immer. Der Ort kommt nicht zurück."
-          : "Finden wir später Neues über den Ort, kann er wieder auftauchen.";
       },
     }, label));
 
@@ -658,7 +664,7 @@ function discardSheet(root, outing, ctx) {
         await api.discard(outing.id, reason);
         placeChanged(outing.id, { kind: "hidden" });
         close();
-        toast(`„${outing.name}“ ausgeblendet. Steht in „Listen“ unter „Für immer ausgeblendet“.`);
+        toast(`„${outing.name}“ ist ausgeblendet.`, { label: "Rückgängig", run: () => showAgain(outing) });
         ctx.back();
       } catch (err) {
         confirm.disabled = false;
@@ -671,7 +677,7 @@ function discardSheet(root, outing, ctx) {
         "Das ist kein „Nicht heute“. Der Ort verschwindet aus Vorschlägen, Karte und Suche. "
         + "Ein Grund gehört dazu, damit ihr in drei Jahren noch wisst, warum."),
       h("div.wrap", ...chips),
-      hint,
+      h("p.note", { style: "margin:0" }, "Ihr könnt den Ort unter Listen wieder zurückholen."),
       h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-7)" },
         h("button.btn", { type: "button", onclick: close }, "Abbrechen"),
         confirm),

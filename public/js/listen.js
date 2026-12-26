@@ -266,10 +266,10 @@ async function fillSystemLists(slot, open, navigate) {
     !mayUndiscard ? null : systemCard(
       "Für immer ausgeblendet",
       discardedRes.reason ? "" : places(discarded.length),
-      "Mit Grund ausgeblendet. Aus manchen Gründen kommt ein Ort auf Wunsch wieder, aus den endgültigen nicht.",
+      "Diese Orte habt ihr mit Grund ausgeblendet.",
       discarded.map((d) => ({ ...d, name: d.name ?? `Ort ${d.id}` })), open,
       discardedRes.reason ? NOT_LOADED : "Nichts ausgeblendet.",
-      // A hard reason never reopens, so there is no button that could only refuse.
+      // Permanent is only what was sorted out for everybody: no button that could only refuse.
       (entry) => (entry.permanent ? null : {
         label: "Zurückholen",
         run: async () => {
@@ -279,18 +279,11 @@ async function fillSystemLists(slot, open, navigate) {
             toast(`„${entry.name}“ ist wieder dabei.`);
             renderAgain(slot, open, navigate);
           } catch (err) {
-            // A hard reason (kein Ausflugsziel / Kinder hassen es / kein Zutritt) never
-            // reopens — that is the point of the distinction, so say so rather than
-            // reporting the server's English.
-            if (err.status === 409) {
-              toast(`„${entry.name}“ ist für immer ausgeblendet und kommt nicht zurück.`);
-            } else {
-              toast(failText(err));
-            }
+            toast(failText(err));
           }
         },
       }),
-      (entry) => `${REASON_LABEL.get(entry.reason) || entry.reason || "ohne Grund"}${entry.permanent ? " · endgültig" : ""}`));
+      (entry) => `${REASON_LABEL.get(entry.reason) || entry.reason || "ohne Grund"}${entry.permanent ? " · für alle aussortiert" : ""}`));
 }
 
 const REASON_LABEL = new Map(DISCARD_REASONS);

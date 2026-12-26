@@ -2,6 +2,7 @@ import type { Db } from "../db/index.ts";
 import { nowIso, tx } from "../db/index.ts";
 import { ADMISSION_EVIDENCE_SQL, admissionOf, type Admission } from "./admission.ts";
 import { geohashNameKey, haversineM, normalizeName } from "../lib/geo.ts";
+import { hiddenByHand } from "../pipeline/exclusions.ts";
 import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
 import { localDay } from "./time.ts";
@@ -1021,7 +1022,7 @@ export function collectionItems(
 export function listDiscarded(
   db: Db,
   userId: number,
-  opts: { limit?: number; corpusIsOwn?: boolean } = {},
+  opts: { limit?: number; corpusIsOwn?: boolean; curates?: boolean } = {},
 ): Array<{
   id: number;
   slug: string;
@@ -1029,10 +1030,12 @@ export function listDiscarded(
   municipality: string | null;
   /**
    * Whether this household discarded it. False for what hides it from everybody: the pipeline's
-   * duds and what the operator ruled out. With `corpusIsOwn`, a person's corpus decision is theirs.
+   * duds and what the operator ruled out. With `corpusIsOwn`, a person's corpus decision is theirs;
+   * with `curates`, one made in the app is.
    */
   own: boolean;
   reason: string | null;
+  /** 1 when it cannot be taken back: a hard reason, and not this household's own tap. */
   permanent: number;
   note: string | null;
   decided_at: string | null;
@@ -1043,7 +1046,8 @@ export function listDiscarded(
          SELECT o.id, o.slug, o.name, o.municipality, o.lat, o.lon, o.updated_at, o.status,
                 EXISTS (SELECT 1 FROM exclusion e
                          WHERE e.household_id = ${VIEWER_HOUSEHOLD} AND e.key_kind = 'outing_id'
-                           AND e.key = CAST(o.id AS TEXT)) AS own
+                           AND e.key = CAST(o.id AS TEXT)) AS own,
+                ${hiddenByHand("o.id")} AS by_hand
            FROM outing o) o
         WHERE o.status = 'rejected' OR o.own
         ORDER BY o.updated_at DESC LIMIT ?`,
@@ -1057,6 +1061,7 @@ export function listDiscarded(
     lon: number;
     updated_at: string;
     own: number;
+    by_hand: number;
   }>;
 
   // The household's own reason wins over the corpus's when both exist — `household_id IS NULL`
@@ -1070,6 +1075,7 @@ export function listDiscarded(
   );
 
   return rejected.map((o) => {
+    const mine = o.own === 1 || (o.by_hand === 1 && (opts.curates === true || opts.corpusIsOwn === true));
     const row = lookup.get(geohashNameKey(o.lat, o.lon, o.name), userId) as
       | { reason: string; permanent: number; note: string | null; decided_at: string; decided_by: string }
       | undefined;
@@ -1078,11 +1084,11 @@ export function listDiscarded(
       slug: o.slug,
       name: o.name,
       municipality: o.municipality,
-      own: o.own === 1 || (opts.corpusIsOwn === true && row?.decided_by === "human"),
+      own: mine || (opts.corpusIsOwn === true && row?.decided_by === "human"),
       // A rejected outing with no matching exclusion row is possible — a status set by hand,
       // say. Reporting nulls is honest; inventing a reason is not.
       reason: row?.reason ?? null,
-      permanent: row?.permanent ?? 0,
+      permanent: mine ? 0 : row?.permanent ?? 0,
       note: row?.note ?? null,
       decided_at: row?.decided_at ?? o.updated_at,
     };

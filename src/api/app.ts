@@ -30,6 +30,7 @@ import {
 import {
   discard,
   HARD_REASONS,
+  hiddenByHand,
   OWNER_CORPUS_REASONS,
   type Reason,
   reopen,
@@ -1867,6 +1868,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       limit: numberParams(q, ["limit"]).limit ?? 200,
       // With sign-in off every discard is written as the corpus's, and this household makes them all.
       corpusIsOwn: auth.mode === "off",
+      curates: curator,
     }) });
     return;
   }
@@ -2055,8 +2057,9 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       return;
     }
 
-    // Undo, for the reversible half only. A permanent discard stays permanent by design
-    // (ADR 0004) and is reported as such rather than silently doing nothing.
+    // Undo of what this household hid itself, whatever the reason. A hard discard of the
+    // pipeline's stays permanent by design (ADR 0004) and is reported as such rather than
+    // silently doing nothing.
     const undiscardMatch = /^\/api\/outings\/(\d+)\/undiscard$/.exec(path);
     if (undiscardMatch?.[1]) {
       const outingId = Number(undiscardMatch[1]);
@@ -2068,12 +2071,14 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
         return;
       }
       // The mirror of the discard above: the owner undoes the corpus's decision AND their
-      // household's own (a soft discard of theirs is private, see the discard route); anybody
+      // household's own (some of theirs are private, see the discard route); anybody
       // else undoes their own and only their own. Nobody else can reach the corpus's.
       const curates = curator;
       const keys = subjectKeys({ outingId, lat: row.lat, lon: row.lon, name: row.name });
       const own = reopen(db, keys, userId);
-      const corpus = curates ? reopen(db, keys, null) : { removed: 0, permanent: 0 };
+      const byHand = curates
+        && db.prepare(`SELECT 1 FROM outing o WHERE o.id = ? AND ${hiddenByHand("o.id")}`).get(outingId) !== undefined;
+      const corpus = curates ? reopen(db, keys, null, byHand) : { removed: 0, permanent: 0 };
       const removed = own.removed + corpus.removed;
       const permanent = own.permanent + corpus.permanent;
       if (removed === 0 && permanent > 0) {

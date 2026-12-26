@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { discard as writeDiscard, HARD_REASONS } from "../pipeline/exclusions.ts";
 import { SESSION_COOKIE } from "./auth.ts";
 import { DEVICE_COOKIE } from "./devices.ts";
 import {
@@ -281,6 +282,43 @@ test("a signed-in owner's soft discard is private to the household; a hard one i
   assert.equal(status(app.dbPath, 9003), "rejected");
   const after = ((await (await fetch(`${app.origin}/api/outings?limit=50`)).json()) as { items: Item[] }).items;
   assert.ok(!after.some((o) => o.id === 9003), "gone for a guest too");
+});
+
+/** What a household hid itself: the rows `listDiscarded` calls its own. */
+const ownDiscards = async (origin: string, cookie: string | null) => {
+  const res = await fetch(`${origin}/api/discarded?limit=5000`, cookie ? { headers: { cookie } } : {});
+  return ((await res.json()) as { items: Array<{ id: number; own: boolean; permanent: number }> }).items
+    .filter((d) => d.own)
+    .map((d) => [d.id, d.permanent]);
+};
+
+test("a household takes back a place it hid for any reason; what others decided stays", async () => {
+  for (const who of ["other", "owner", "off"] as const) {
+    const app = await startApp(who === "off" ? { WASGEHT_AUTH: "off" } : PUBLIC);
+    seedOwner(app.dbPath);
+    const cookie = who === "off" ? null : who === "owner" ? sessionCookieFor(app.dbPath) : signIn(app.dbPath, 2);
+    const undo = (id: number) => fetch(`${app.origin}/api/outings/${id}/undiscard`, {
+      method: "POST", headers: cookie ? { cookie } : {},
+    });
+    const before = await ownDiscards(app.origin, cookie);
+    for (const reason of HARD_REASONS) {
+      assert.equal((await discardAs(app.origin, cookie, 9001, reason)).status, 200);
+      assert.deepEqual((await ownDiscards(app.origin, cookie)).filter(([id]) => id === 9001), [[9001, 0]], `${who}: ${reason}`);
+      assert.equal((await undo(9001)).status, 200, `${who}: ${reason}`);
+      assert.deepEqual(await ownDiscards(app.origin, cookie), before);
+      assert.equal(status(app.dbPath, 9001), "published");
+    }
+
+    // A hard decision of the pipeline is nobody's to take back, the owner's included (ADR 0004).
+    const db = openTestDb(app.dbPath);
+    const place = db.prepare("SELECT lat, lon, name FROM outing WHERE id = 9003").get() as { lat: number; lon: number; name: string };
+    writeDiscard(db, place, "no_public_access", { decidedBy: "pipeline" });
+    db.prepare("UPDATE outing SET status = 'rejected' WHERE id = 9003").run();
+    db.close();
+    assert.equal((await undo(9003)).status, who === "other" ? 403 : 409, who);
+    assert.equal(status(app.dbPath, 9003), "rejected");
+    assert.ok(!(await ownDiscards(app.origin, cookie)).some(([id]) => id === 9003), who);
+  }
 });
 
 test("with sign-in off every discard is the corpus's, a soft one included", async () => {

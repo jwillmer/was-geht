@@ -1269,6 +1269,3 @@ export const DISCARD_REASONS = [
   ["unverifiable", "Nicht zu finden"],
   ["junk_source", "Falscher Eintrag"],
 ];
-
-/** Hard reasons never reopen (CONTEXT.md, ADR 0004) — the sheet has to say which is which. */
-export const HARD_REASONS = new Set(["not_an_outing", "dull_for_kids", "no_public_access"]);

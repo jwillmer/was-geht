@@ -188,12 +188,10 @@ test("discard and undiscard as a non-owner (app.ts)", () => {
   g.discard(8, "not_an_outing");
   assert.deepEqual(g.excludedIds(), [3, 8]);
   assert.deepEqual(g.listDiscarded().body.items.find((d) => d.id === 8), {
-    id: 8, slug: null, name: null, municipality: null, reason: "not_an_outing", permanent: 1, note: null,
+    id: 8, slug: null, name: null, municipality: null, reason: "not_an_outing", permanent: 0, note: null,
     own: true, decided_at: NOW.toISOString(),
   });
-  assert.deepEqual(g.undiscard(8), {
-    status: 409, body: { error: "this discard is permanent and cannot be undone here", permanent: 1 },
-  });
+  assert.deepEqual(g.undiscard(8), { status: 200, body: { ok: true, removed: 1 } }, "whatever the reason was");
   g.discard(3, "gone", "abgerissen");
   g.discard(3, "too_far");
   assert.equal(g.listDiscarded().body.items.find((d) => d.id === 3).note, "abgerissen", "a repeat keeps the note");

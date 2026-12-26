@@ -51,7 +51,7 @@ Canonical vocabulary. One line per term, agreed meaning, no implementation detai
 
 - **Exclusion** — a recorded decision never to investigate something again. Keyed by (kind, key) across osm_id, wikidata_id, url, search_query, anchor_poi and geohash+normalized-name, so the same discard catches the thing however it comes back.
 - **Key auto-derivation** — a single discard call writes every derived key for that thing, so robustness against id churn never depends on the caller reasoning about keying.
-- **Hard vs soft exclusion** — hard reasons (not_an_outing, dull_for_kids, no_public_access) never reopen; soft reasons (gone, too_far, unverifiable) may reopen when genuinely new evidence arrives.
+- **Hard vs soft exclusion** — hard reasons (not_an_outing, dull_for_kids, no_public_access) never reopen; soft reasons (gone, too_far, unverifiable) may reopen when genuinely new evidence arrives. This binds the pipeline: a household takes back what it hid itself, whatever the reason.
 
 ## Working principles
 
