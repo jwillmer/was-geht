@@ -1,6 +1,7 @@
 import type { Db } from "../db/index.ts";
 import { nowIso } from "../db/index.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
+import { MAX_PEOPLE, recordedRows } from "./limits.ts";
 import { recordedBy, recordedByNameSql } from "./recorded-by.ts";
 
 /**
@@ -130,6 +131,9 @@ function mustGet(db: Db, userId: number, id: number): Person {
 
 const MAX_NAME = 40;
 const MAX_NOTE = 200;
+/** Far more wishes than there are payoff tags, and each longer than any tag's key. */
+const MAX_LIKES = 50;
+const MAX_LIKE = 60;
 
 type Columns = {
   name: string;
@@ -182,7 +186,9 @@ function cleanLikes(raw: unknown): string[] {
   for (const entry of raw as unknown[]) {
     if (typeof entry !== "string") bad("likes must be a list of payoff tag keys");
     const key = entry.trim();
+    if (key.length > MAX_LIKE) bad("likes must be a list of payoff tag keys");
     if (key.length > 0 && !likes.includes(key)) likes.push(key);
+    if (likes.length > MAX_LIKES) bad(`likes must be at most ${MAX_LIKES}`);
   }
   return likes;
 }
@@ -249,6 +255,10 @@ export function createPerson(db: Db, userId: number, input: Record<string, unkno
   const values = readPatch(input);
   if (values.name === undefined) bad("name is required");
   if (values.role === undefined) bad("role is required");
+
+  if (recordedRows(db, "person", userId) >= MAX_PEOPLE) {
+    throw new PersonError(409, `Es sind schon ${MAX_PEOPLE} Personen eingetragen. Mehr geht nicht.`);
+  }
 
   const now = nowIso();
   const res = db

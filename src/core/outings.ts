@@ -4,7 +4,20 @@ import { geohashNameKey, haversineM, normalizeName } from "../lib/geo.ts";
 import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
 import { inList, townValues } from "./town.ts";
-import { HOUSEHOLD_OF } from "./household.ts";
+import { HOUSEHOLD_OF, householdOf } from "./household.ts";
+import {
+  checkText,
+  isCalendarDay,
+  LimitError,
+  listItemRows,
+  MAX_LIST_ITEMS,
+  MAX_LIST_NAME,
+  MAX_LISTS,
+  MAX_NOTE_LENGTH,
+  MAX_SHORT_TEXT,
+  MAX_VISITS,
+  recordedRows,
+} from "./limits.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
 
 type DeviceNamer = ReturnType<typeof deviceNamer>;
@@ -834,6 +847,20 @@ export function findFallback(
   };
 }
 
+/** What the phone sent for a visit, before it goes into the one table nothing can rebuild. */
+function checkVisit(v: Parameters<typeof addVisit>[2]): void {
+  if (v.visitedOn !== undefined && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
+  if (v.rating != null && !(Number.isInteger(v.rating) && v.rating >= 1 && v.rating <= 5)) {
+    throw new LimitError(400, "Die Bewertung geht von 1 bis 5.");
+  }
+  if (v.kidsAges != null && !(v.kidsAges.length <= 20 && v.kidsAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 130))) {
+    throw new LimitError(400, "Das Alter der Kinder ist ungültig.");
+  }
+  checkText("Notiz", v.note, MAX_NOTE_LENGTH);
+  checkText("Wetter", v.weather, MAX_SHORT_TEXT);
+  checkText("Kennung", v.clientRef, MAX_SHORT_TEXT);
+}
+
 /**
  * Log a visit.
  *
@@ -864,6 +891,11 @@ export function addVisit(
       .prepare(`SELECT id FROM visit WHERE household_id = ${HOUSEHOLD_OF} AND user_id = ? AND client_ref = ?`)
       .get(userId, userId, input.clientRef) as { id: number } | undefined;
     if (existing) return { id: existing.id, duplicate: true };
+  }
+
+  checkVisit(input);
+  if (recordedRows(db, "visit", userId) >= MAX_VISITS) {
+    throw new LimitError(409, `Es sind schon ${MAX_VISITS} Besuche eingetragen. Mehr geht nicht.`);
   }
 
   const res = db
@@ -905,6 +937,7 @@ export function snooze(
   /** Who wrote it: NULL is the app, `assist` the voice assistant (migration 0026). */
   via?: string,
 ): string {
+  checkText("Grund", reason, MAX_SHORT_TEXT);
   const until = new Date(Date.now() + days * 86_400_000).toISOString();
   db.prepare(
     `INSERT INTO snooze (user_id, household_id, outing_id, until, reason, created_at, via)
@@ -1093,6 +1126,9 @@ export function addToCollection(
     .get(collectionId, userId);
   if (owned === undefined) return false;
 
+  if (listItemRows(db, householdOf(db, userId)) >= MAX_LIST_ITEMS) {
+    throw new LimitError(409, `In euren Listen sind schon ${MAX_LIST_ITEMS} Orte. Mehr geht nicht.`);
+  }
   db.prepare(
     `INSERT INTO collection_item (collection_id, outing_id, added_at, via, added_by) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT DO NOTHING`,
@@ -1130,7 +1166,12 @@ export function createCollection(
   name: string,
   kind: "list" | "favourites" = "list",
 ): number {
+  checkText("Name der Liste", name, MAX_LIST_NAME);
   return tx(db, () => {
+    // Never the favourites: the star has to work whatever else is full.
+    if (kind === "list" && recordedRows(db, "collection", userId) >= MAX_LISTS) {
+      throw new LimitError(409, `Du hast schon ${MAX_LISTS} Listen angelegt. Mehr geht nicht.`);
+    }
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     // Checked here rather than left to the 0028 unique indexes, so the caller gets a sentence
     // instead of a constraint failure.

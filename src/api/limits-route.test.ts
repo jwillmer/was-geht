@@ -123,3 +123,85 @@ test("test notifications are limited for each account apart", async () => {
   assert.ok(Number(refused.headers.get("retry-after")) > 0);
   assert.equal((await post(eva, "/api/push/test")).status, 200, "somebody else's phone is not affected");
 });
+
+/** A published place, for the writes that need one. */
+function place(dbPath: string): number {
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA busy_timeout = 5000");
+  const id = Number(
+    db.prepare(
+      `INSERT INTO outing (slug, name, name_norm, lat, lon, geohash7, status, discovery,
+                           drive_minutes, field_layers, extras, created_at, updated_at)
+       VALUES ('teich', 'Teich', 'teich', 48.5, 9.2, 'u0w0000', 'published', 'manual', 10, '{}', '{}', ?, ?)`,
+    ).run(NOW, NOW).lastInsertRowid,
+  );
+  db.close();
+  return id;
+}
+
+test("a visit nobody could have made is refused with a sentence, a long note is not", async () => {
+  const cookie = signUp(app.dbPath, 20);
+  const outingId = place(app.dbPath);
+  const visit = (over: object) =>
+    post(cookie, "/api/visits", { outingId, visitedOn: "2026-09-12", rating: 4, note: "schön", ...over });
+
+  assert.equal((await visit({})).status, 201);
+  assert.equal((await visit({ note: "x".repeat(5_000), rating: null, kidsAges: [1, 3, 6] })).status, 201);
+  for (const bad of [
+    { note: "x".repeat(5_001) },
+    { weather: "x".repeat(201) },
+    { clientRef: "x".repeat(201) },
+    { rating: 99 },
+    { rating: "abc" },
+    { visitedOn: "gestern" },
+    { visitedOn: "2026-02-31" },
+    { kidsAges: Array(21).fill(3) },
+    { kidsAges: ["x".repeat(1000)] },
+  ]) {
+    const res = await visit(bad);
+    assert.equal(res.status, 400, JSON.stringify(bad).slice(0, 60));
+    assert.match(((await res.json()) as { error: string }).error, /ungültig|höchstens|von 1 bis 5/);
+  }
+  assert.equal((await post(cookie, `/api/outings/${outingId}/snooze`, { days: 1, reason: "x".repeat(201) })).status, 400);
+  assert.equal((await post(cookie, `/api/outings/${outingId}/discard`, { reason: "too_far", note: "x".repeat(5_001) })).status, 400);
+  assert.equal((await post(cookie, "/api/collections", { name: "x".repeat(101) })).status, 400);
+});
+
+test("one account can fill neither the lists nor the roster without end, and others are not affected", async () => {
+  const cookie = signUp(app.dbPath, 21);
+  const partner = signUp(app.dbPath, 22);
+  const db = new DatabaseSync(app.dbPath);
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+     INSERT INTO collection (user_id, household_id, name, slug, kind, created_at)
+     SELECT 21, (SELECT household_id FROM household_member WHERE user_id = 21), 'L' || i, 'l' || i, 'list', '${NOW}' FROM n;
+     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+     INSERT INTO person (user_id, household_id, name, role, guest, likes, sort_order, created_at, updated_at)
+     SELECT 21, (SELECT household_id FROM household_member WHERE user_id = 21), 'P' || i, 'adult', 0, '[]', i, '${NOW}', '${NOW}' FROM n;`,
+  );
+  db.close();
+
+  const refused = await post(cookie, "/api/collections", { name: "Eine mehr" });
+  assert.equal(refused.status, 409);
+  assert.match(((await refused.json()) as { error: string }).error, /200 Listen/);
+  assert.equal((await post(cookie, "/api/people", { name: "Noch jemand", role: "adult" })).status, 409);
+  assert.equal((await post(cookie, "/api/favourites")).status, 200, "the star still works");
+  assert.equal((await post(partner, "/api/collections", { name: "Herbst" })).status, 201);
+});
+
+test("an account that writes without pause is told to wait; reading goes on", async () => {
+  const cookie = signUp(app.dbPath, 23);
+  let status = 0;
+  let sent = 0;
+  // The bucket refills by one a second, so on a slow machine it takes a few more than 300.
+  for (; status !== 429 && sent < 5_000; sent++) {
+    const res = await post(cookie, "/api/push/unsubscribe", { endpoint: "x" });
+    status = res.status;
+    if (status === 429) assert.ok(Number(res.headers.get("retry-after")) >= 1);
+    await res.arrayBuffer();
+  }
+  assert.equal(status, 429);
+  assert.ok(sent > 300, `a hundred parked entries fit easily (${sent})`);
+  assert.equal((await fetch(`${app.origin}/api/collections`, { headers: { cookie } })).status, 200);
+});

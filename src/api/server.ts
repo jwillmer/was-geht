@@ -125,6 +125,8 @@ import {
   withHousehold,
 } from "./assist.ts";
 import { assistScope, memberCount } from "../core/household.ts";
+import { checkText, LimitError, MAX_NOTE_LENGTH } from "../core/limits.ts";
+import { writeLimiter } from "./write-limit.ts";
 import { sha256hex } from "./codes.ts";
 import { parseSelection, selection } from "./auswahl.ts";
 import { createDevice, DeviceError, listDevices, newPairing, revoke } from "./devices.ts";
@@ -343,6 +345,8 @@ const assistKeyLimit = keyedRateLimiter(ASSIST_WRITES_PER_HOUR, 3_600_000);
 const redeemFailureLimit = pairingFailureLimit();
 /** Wrong household invite codes (preview and join together), the same limits, counted apart. */
 const inviteFailureLimit = pairingFailureLimit();
+/** Everything a signed-in account or its devices write. */
+const accountWrites = writeLimiter();
 /** Test notifications: 5 in ten minutes for each account. */
 const pushTestLimit = keyedRateLimiter(5, 600_000);
 
@@ -1315,6 +1319,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if ((cookieSession || path.startsWith("/auth/")) && crossSiteWrite(req)) {
     json(res, 403, { error: "Anfrage von einer fremden Seite abgelehnt." });
     return;
+  }
+
+  if (viewer !== null && path.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(req.method ?? "")) {
+    const retryAfterSeconds = accountWrites(viewer.userId, Date.now());
+    if (retryAfterSeconds > 0) {
+      res.setHeader("retry-after", String(retryAfterSeconds));
+      json(res, 429, { error: "Zu viele Änderungen auf einmal. Bitte kurz warten.", retryAfterSeconds });
+      return;
+    }
   }
 
   // Settled: either sign-in is off and this is the household, or the gate above let a real
@@ -2392,6 +2405,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
        * account carries.
        */
       const curates = curator;
+      if (typeof body["note"] === "string") checkText("Notiz", body["note"], MAX_NOTE_LENGTH);
       // With sign-in off (the owner's own laptop and pipeline install) every discard is the
       // corpus's, whatever the reason, exactly as before: there are no strangers to protect.
       const corpusWide =
@@ -2695,6 +2709,10 @@ const server = createServer((req, res) => {
   res.setHeader("content-security-policy", "frame-ancestors 'none'");
   res.setHeader("x-frame-options", "DENY");
   route(req, res).catch((err: unknown) => {
+    if (err instanceof LimitError && !res.headersSent) {
+      json(res, err.status, { error: err.message });
+      return;
+    }
     console.error("request failed", err);
     if (!res.headersSent) json(res, 500, { error: (err as Error).message });
     else res.end();

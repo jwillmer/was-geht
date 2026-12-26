@@ -1,5 +1,6 @@
 import type { Db } from "../db/index.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
+import { MAX_INTERACTIONS } from "./limits.ts";
 import { recordedBy, recordedByNameSql } from "./recorded-by.ts";
 
 /**
@@ -83,6 +84,10 @@ export function recordInteractions(
     if (repeat.get(input.userId, input.deviceId, input.kind, outingId, eventId, since) !== undefined) continue;
     insert.run(input.userId, input.userId, input.deviceId, input.kind, outingId, eventId, at);
   }
+  db.prepare(
+    `DELETE FROM interaction
+      WHERE user_id = ? AND at < (SELECT at FROM interaction WHERE user_id = ? ORDER BY at DESC LIMIT 1 OFFSET ?)`,
+  ).run(input.userId, input.userId, MAX_INTERACTIONS - 1);
 }
 
 /**
