@@ -423,7 +423,7 @@ function drawEvent(view, ev, ctx) {
     ["Für wen", ev.audience || (ev.family === "open" ? OPEN_NOTE : null)],
     ["Ort laut Ankündigung", ev.venue_text || null],
     ["Gemeinde", ev.municipality || null],
-    ["Fahrzeit", ev.drive_minutes === null || ev.drive_minutes === undefined ? null : `${ev.drive_minutes} Min`],
+    ["Fahrzeit ab Eningen", ev.drive_minutes === null || ev.drive_minutes === undefined ? null : `${ev.drive_minutes} Min`],
     ["Veranstalter", ev.organizer || null],
   ].filter(([, v]) => v);
 

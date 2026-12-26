@@ -1026,7 +1026,7 @@ export function factRows(detail, skipped = []) {
   };
 
   const km = de(detail.drive_km);
-  push("drive_minutes", "Fahrzeit", detail.drive_minutes === null || detail.drive_minutes === undefined
+  push("drive_minutes", "Fahrzeit ab Eningen", detail.drive_minutes === null || detail.drive_minutes === undefined
     ? null
     : `${detail.drive_minutes} Min${km ? ` · ${km} km` : ""}`);
   push("walk_km", "Weg", de(detail.walk_km) ? `${de(detail.walk_km)} km` : null);

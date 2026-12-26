@@ -23,7 +23,7 @@
     background: var(--paper);
     color: var(--ink);
     font-family: var(--sans);
-    font-size: 15px;
+    font-size: var(--fs-base);
     line-height: 1.5;
     display: flex;
     flex-direction: column;
@@ -43,18 +43,18 @@
     font-family: var(--display);
     font-variation-settings: "wdth" 80;
     font-weight: 700;
-    font-size: 38px;
+    font-size: calc(38rem / 16);
     line-height: 1.02;
     letter-spacing: -.02em;
   }
   .lp-sub { color: var(--ink2); text-wrap: pretty }
-  .lp-page h2 { font-size: 18px; font-weight: 700 }
+  .lp-page h2 { font-size: calc(18rem / 16); font-weight: 700 }
   .lp-page p, .lp-page li { text-wrap: pretty }
   .lp-page ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px }
   .lp-page a { color: var(--accent) }
   .lp-page code {
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: calc(13rem / 16);
     background: var(--card);
     border: 1px solid var(--line2);
     border-radius: 6px;
@@ -63,7 +63,7 @@
   }
   .lp-page section { display: flex; flex-direction: column; gap: 10px }
   .lp-page section > *, .lp-intro > * { margin: 0 }
-  .lp-page h3 { font-size: 15px; font-weight: 700; margin-top: 10px }
+  .lp-page h3 { font-size: var(--fs-base); font-weight: 700; margin-top: 10px }
   .lp-page textarea {
     width: 100%;
     min-height: 150px;
@@ -78,6 +78,7 @@
   .lp-page a.btn:not(.primary) { color: inherit }
   .lp-said { font-size: var(--fs-note); color: var(--ink2) }
   .lp-said:empty { display: none }
+  .lp-back { align-self: flex-start; padding: 10px 0; font-size: var(--fs-note); }
   .lp-foot {
     border-top: 1px solid var(--line2);
     padding-top: 14px;
@@ -91,6 +92,7 @@
 <body>
 
 <main class="lp-page">
+  <a class="lp-back" href="/">← Zur App</a>
   <div class="lp-intro">
     <span class="lp-kicker">Wohin heute · Freiwillig</span>
     <h1 class="lp-title">Mit einem <span style="white-space:nowrap">KI-Assistenten</span> fragen.</h1>
@@ -173,12 +175,17 @@
 
   // The same key karte.js reads (AI_HINT_KEY).
   const KEY = "wg.ai.hint.v1";
-  const off = () => { el("ki-hide").hidden = true; el("ki-hidden").textContent = "Der Hinweis ist auf diesem Gerät aus."; };
-  try { if (localStorage.getItem(KEY) === "off") off(); } catch { /* no storage, no hint to switch off */ }
+  const isOff = () => localStorage.getItem(KEY) === "off";
+  const show = () => {
+    el("ki-hide").textContent = isOff() ? "Hinweis in der Suche wieder zeigen" : "Hinweis in der Suche nicht mehr zeigen";
+    el("ki-hidden").textContent = isOff() ? "Der Hinweis ist auf diesem Gerät aus." : "";
+  };
+  try { show(); } catch { /* no storage, no hint to switch off */ }
   el("ki-hide").addEventListener("click", () => {
     try {
-      localStorage.setItem(KEY, "off");
-      off();
+      if (isOff()) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, "off");
+      show();
     } catch {
       el("ki-hidden").textContent = "Das lässt sich in diesem Browser nicht merken.";
     }

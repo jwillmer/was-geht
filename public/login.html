@@ -25,7 +25,7 @@
     background: var(--paper);
     color: var(--ink);
     font-family: var(--sans);
-    font-size: 15px;
+    font-size: var(--fs-base);
     line-height: 1.42;
     display: flex;
     flex-direction: column;
@@ -40,7 +40,7 @@
     font-size: var(--fs-note);
   }
   .lg-legal a { color: var(--ink3) }
-  .lg-guest { align-self: center; padding: 10px; color: var(--ink2); font-size: 15px }
+  .lg-guest { align-self: center; padding: 10px; color: var(--ink2); font-size: calc(15rem / 16) }
   .lg-body {
     flex: 1 1 auto;
     display: flex;
@@ -64,7 +64,7 @@
     font-family: var(--display);
     font-variation-settings: "wdth" 80;
     font-weight: 700;
-    font-size: 38px;
+    font-size: calc(38rem / 16);
     line-height: 1.02;
     letter-spacing: -.02em;
   }
@@ -81,7 +81,7 @@
     padding: 14px 16px;
     font-family: var(--sans);
     font-weight: 600;
-    font-size: 16px;
+    font-size: calc(16rem / 16);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -103,10 +103,10 @@
   .lg-note svg { flex: 0 0 auto; margin-top: 1px }
   .lg-note-text { display: flex; flex-direction: column; gap: 3px }
   .lg-error { border: 1px solid var(--accent); background: #FDF0EA }
-  .lg-error-title { font-weight: 600; font-size: 14px; color: var(--accent) }
+  .lg-error-title { font-weight: 600; font-size: calc(14rem / 16); color: var(--accent) }
   .lg-error-body { font-size: var(--fs-note); line-height: 1.4; color: var(--ink2); text-wrap: pretty }
   .lg-ok { border: 1px solid var(--moss); background: #EEF4F0; align-items: center }
-  .lg-ok span { font-size: 14px; color: var(--ink) }
+  .lg-ok span { font-size: calc(14rem / 16); color: var(--ink) }
 
   /* The refused state. Same tokens as everything above; only the accent changes role, from
      "this is the brand" to "this is why you are not in". */
@@ -124,7 +124,7 @@
   }
   .lg-kicker-warn { color: var(--accent) }
   /* 34px rather than 38: this headline is a sentence, not a greeting, and it wraps. */
-  .lg-title-sm { font-size: 34px; line-height: 1.04 }
+  .lg-title-sm { font-size: calc(34rem / 16); line-height: 1.04 }
 
   .lg-account {
     border: 1px solid var(--line);
@@ -147,15 +147,15 @@
     align-items: center;
     justify-content: center;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12rem / 16);
     color: var(--ink3);
   }
   .lg-account-text { display: flex; flex-direction: column; gap: 1px; min-width: 0 }
-  .lg-account-label { font-size: 13.5px; font-weight: 600 }
+  .lg-account-label { font-size: calc(13.5rem / 16); font-weight: 600 }
   /* An address is the one string here that must not be broken across lines to fit. */
   .lg-account-mail {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12rem / 16);
     color: var(--ink3);
     overflow: hidden;
     text-overflow: ellipsis;

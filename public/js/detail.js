@@ -261,7 +261,7 @@ function fallbackPanel(outing, ctx) {
       h("div", { style: "font-size:var(--fs-md);font-weight:600" }, fb.name),
       h("div.note", { style: "margin:0" },
         [fb.detour_km ? `${String(fb.detour_km).replace(".", ",")} km Umweg` : null,
-          fb.drive_minutes === null || fb.drive_minutes === undefined ? null : `${fb.drive_minutes} Min von zuhause`]
+          fb.drive_minutes === null || fb.drive_minutes === undefined ? null : `${fb.drive_minutes} Min ab Eningen`]
           .filter(Boolean).join(" · "))),
     h("button.chip.sm", { type: "button", onclick: () => ctx.navigate(`#/ort/${fb.slug}`) }, "Ansehen"));
 }
@@ -434,8 +434,9 @@ function sourcesSection(outing) {
   }
   return section("Quellen", null,
     h("div.stack-v", { style: "gap:var(--sp-4)" }, ...sources.slice(0, 8).map((src) => {
-      const label = src.title || src.attribution || src.source_kind;
-      const licence = [src.licence, src.attribution && src.title ? src.attribution : null].filter(Boolean).join(" · ");
+      const by = src.attribution?.replace(/ contributors\b/, "-Mitwirkende");
+      const label = src.title || by || src.source_kind;
+      const licence = [src.licence, by && src.title ? by : null].filter(Boolean).join(" · ");
       return h("div.note", { style: "margin:0" },
         src.url
           ? h("a", { href: src.url, target: "_blank", rel: "noopener noreferrer" }, label)
@@ -610,11 +611,18 @@ function ratingSheet(root, outing, ctx) {
       h("p.note", { style: "margin:0" }, outing.name),
       h("div.stack-v", { style: "gap:var(--sp-7)" }, dayRow, other),
       section("Wie hat es euch gefallen?", "1 = gar nicht, 5 = sehr", dots),
-      section("Wer war dabei?", "vorbelegt · antippen, wenn es anders war", whoRow, whoNote),
+      allKids.length
+        ? section("Wer war dabei?", "vorbelegt · antippen, wenn es anders war", whoRow, whoNote)
+        : deviceMayUi("settings")
+          ? h("p.note", { style: "margin:0" }, "Wer dabei war, könnt ihr unter Einstellungen eintragen.")
+          : null,
       weather,
       note,
       saveBtn,
-      h("p.kicker", { style: "margin:0;text-align:center;letter-spacing:.06em" }, "Geht auch ohne Internet, wird dann später gespeichert"),
+      // A guest's visit stays in this browser: nothing is sent later.
+      api.guestSession()
+        ? null
+        : h("p.kicker", { style: "margin:0;text-align:center;letter-spacing:.06em" }, "Geht auch ohne Internet, wird dann später gespeichert"),
     ];
   });
 }

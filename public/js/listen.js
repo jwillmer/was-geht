@@ -29,7 +29,7 @@ import {
 import { markLine, outingRow } from "./cards.js";
 import { CALENDAR_DAYS, eventRow } from "./termine.js";
 import { invalidateNotifs } from "./notifs.js";
-import { checkPhone, reminderLine } from "./reminders.js";
+import { calendarLink, checkPhone, reminderLine } from "./reminders.js";
 import { armedButton, clear, failBlock, fill, h, loadingBlock, openSheet, toast } from "./ui.js";
 
 export async function renderListen(root, { navigate }) {
@@ -74,7 +74,7 @@ export async function renderListen(root, { navigate }) {
   const recentSlot = h("div");
   pad.append(recentSlot);
 
-  pad.append(h("div.kicker", { style: "margin-top:6px" }, "Vom System geführt"));
+  pad.append(h("div.kicker", { style: "margin-top:6px" }, "Vorgemerkt und weggelegt"));
   const systemSlot = h("div.stack-v", { style: "gap:var(--sp-9)" }, loadingBlock(2));
   pad.append(systemSlot);
 
@@ -220,7 +220,7 @@ async function fillSystemLists(slot, open, navigate) {
       "Vorgemerkte Termine",
       `${markedEvents().length} gemerkt`,
       [
-        api.guestSession() ? null : "Mit der Glocke gemerkt, für den ganzen Haushalt. ",
+        api.guestSession() ? null : "Vorgemerkt für den ganzen Haushalt. ",
         "Termine verschwinden von allein, wenn ihr Tag vorbei ist. ",
         markedEvents().length
           ? h("span", { style: "display:block" }, reminderLine(() => renderAgain(slot, open, navigate)))
@@ -308,6 +308,8 @@ function markedRows(events) {
       via: m.via ?? null,
       viaName: m.viaName ?? null,
       off: eventOff(ev ?? m)?.title ?? null,
+      // The only reminder a guest can have.
+      calendar: ev && api.guestSession() ? calendarLink(ev, "linkbtn") : null,
       sub: [day, from].filter(Boolean).join(", ") || "Datum unbekannt",
     };
   });
@@ -362,6 +364,7 @@ function systemCard(name, count, note, items, open, emptyText, actionFor, subFor
         h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name),
         o.off ? h("div.evoff", o.off) : null,
         subFor?.(o) ? h("div.mono.dim", { style: "margin-top:3px" }, subFor(o)) : null,
+        o.calendar,
         markLine(o)),
       action ? h("button.chip.sm", { type: "button", onclick: action.run }, action.label) : null);
   };
@@ -394,7 +397,10 @@ function systemCard(name, count, note, items, open, emptyText, actionFor, subFor
 
 export function newListSheet(onDone, outingToAdd = null) {
   openSheet("Neue Liste anlegen", (close) => {
-    const input = h("input", { type: "text", placeholder: "z. B. für Regentage", "aria-label": "Name der Liste" });
+    const input = h("input", {
+      type: "text", placeholder: "z. B. für Regentage", "aria-label": "Name der Liste", enterkeyhint: "done",
+      onkeydown: (e) => { if (e.key === "Enter" && !e.repeat) create(); },
+    });
     const create = async () => {
       const name = input.value.trim();
       if (!name) return;
@@ -424,7 +430,10 @@ export function newListSheet(onDone, outingToAdd = null) {
 /** Another name for a list, or the end of it. Both need the server's answer, so neither waits for a signal. */
 function editListSheet(collection, onDone) {
   openSheet("Liste bearbeiten", (close) => {
-    const input = h("input", { type: "text", "aria-label": "Name der Liste" });
+    const input = h("input", {
+      type: "text", "aria-label": "Name der Liste", enterkeyhint: "done",
+      onkeydown: (e) => { if (e.key === "Enter" && !e.repeat) rename(); },
+    });
     input.value = collection.name;
     const change = async (write, done, gone) => {
       let said = done;

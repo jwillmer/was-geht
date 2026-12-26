@@ -270,7 +270,7 @@ export async function renderSetup(view, ctx) {
           redraw();
         })))),
 
-      section("Wie weit fahren?", "echte Fahrzeit",
+      section("Wie weit fahren?", "Fahrzeit ab Eningen",
         h("div.wrap", ...RINGS.map((r) => chip(`≤ ${r} Min`, setup.ring === r, () => { setSetup({ ring: r }); redraw(); })))),
 
       section("Neu oder bewährt?", "eine Antwort",
@@ -395,25 +395,26 @@ function drawDeck(view, ctx) {
   }
 
   const marked = isEvent(current) && isMarked(current.id);
-  box.append(...[
+  // Nothing on the table: nothing for the buttons to do either.
+  if (current) box.append(...[
     h("div.deck-actions",
       h("button.not", {
-        type: "button", disabled: !current,
-        onclick: () => current && dismiss(current, view, ctx),
+        type: "button",
+        onclick: () => dismiss(current, view, ctx),
       }, h("b", "Nicht heute"), h("small", "kommt zurück")),
       h("button.details", {
-        type: "button", disabled: !current,
-        onclick: () => current && navigate(pageOf(current)),
+        type: "button",
+        onclick: () => navigate(pageOf(current)),
       }, "Details"),
       // An event has no navigable venue — the coordinate on the row is the municipality's —
       // so the commitment it can honestly ask for is a mark, not a route.
       h("button.take", {
-        type: "button", disabled: !current,
-        onclick: () => current && take(current, view, ctx, { open: true }),
+        type: "button",
+        onclick: () => take(current, view, ctx, { open: true }),
       }, isEvent(current)
         ? h("b", marked ? "Vorgemerkt" : "Vormerken")
         : h("b", "Da fahren wir hin"),
-      h("small", !current ? "" : isEvent(current)
+      h("small", isEvent(current)
         ? (marked ? "nochmal tippen hebt auf" : markHint(current))
         : navTarget(current).short))),
     deck.eventsFailed ? h("p.deck-hint", "Termine konnten gerade nicht geladen werden.") : null,

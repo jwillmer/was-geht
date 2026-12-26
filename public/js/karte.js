@@ -238,6 +238,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
     "aria-label": "Orte suchen",
     oninput: debounce((e) => {
       ui.query = e.target.value;
+      ui.selected = null;
       ui.shown = PAGE;
       paint();
       askServer(ui.query);
@@ -251,6 +252,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
 
   function searchFor(word) {
     ui.query = word;
+    ui.selected = null;
     ui.shown = PAGE;
     search.value = word;
     paint();
@@ -441,8 +443,7 @@ function mapPane(list, open, navigate) {
   const slot = h("div");
   const pane = h("div", mapEl, legend, slot);
 
-  const select = (outing) => {
-    ui.selected = outing.id;
+  const show = (outing) => {
     // The card's thumbnail is a photograph like any other and owes its credit. At 62 px there is
     // no room for it ON the picture, so it goes under the card. `fill`, because a picture
     // without a credit (none, or a generated one) gives null.
@@ -528,11 +529,11 @@ function mapPane(list, open, navigate) {
       };
       const best = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));
       if (best.layer.id === "home") {
-        new maplibre.Popup({ closeButton: false }).setLngLat(best.geometry.coordinates).setText("Zuhause").addTo(map);
+        new maplibre.Popup({ closeButton: false }).setLngLat(best.geometry.coordinates).setText("Eningen").addTo(map);
         return;
       }
       const outing = placed[best.properties.i];
-      if (outing) select(outing);
+      if (outing) { ui.selected = outing.id; show(outing); }
     });
 
     // Built before it is in the document, so MapLibre has to be told the real size.
@@ -551,8 +552,9 @@ function mapPane(list, open, navigate) {
 
   // Chosen before the map exists, so the card is there while it loads. If the map cannot be
   // drawn at all, the catch above replaces it with the way to the list.
+  // The tapped one, else the first of the list, so that the map and "Liste" begin with the same.
   const start = list.find((o) => o.id === ui.selected) || list[0];
-  if (start) select(start);
+  if (start) show(start);
 
   return pane;
 }

@@ -141,7 +141,7 @@ const hasCalendarFile = (ev) => !eventOff(ev) && !ev.full && (ev.drive_minutes ?
  * The link to a Termin's calendar file, null where there is none. An app on the iPhone's home screen has no back button, so
  * there the file must not take the app's own window.
  */
-export const calendarLink = (ev) => (!hasCalendarFile(ev) ? null : h("a.btn", {
+export const calendarLink = (ev, cls = "btn") => (!hasCalendarFile(ev) ? null : h(`a.${cls}`, {
   href: `/termine/${ev.id}.ics`,
   ...(isApple() && isInstalled() ? { target: "_blank", rel: "noopener" } : {}),
   onclick: (e) => {
