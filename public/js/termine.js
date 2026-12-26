@@ -457,7 +457,7 @@ function drawEvent(view, ev, ctx) {
 
     // Not on a paired device: a file of its own would take the tablet off the app.
     isDevice() ? null : h("div.pagelinks",
-      off ? null : calendarLink(ev),
+      calendarLink(ev),
       shareButton(ev.title, eventUrl(ev))),
 
     h(sum.real ? "p.lede" : "p.lede.absent", { style: "margin:0" }, sum.text),

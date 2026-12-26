@@ -61,6 +61,9 @@ test("nothing is promised about a Termin that is off, runs today, or whose remin
   await phoneIs({ subscribed: true, permission: "granted", toggles: { vorgemerkt: true } });
   for (const [change, now, offer] of [
     [{ cancelled: true }, NOW, null],
+    // The server has no calendar file for these two.
+    [{ next_occurrence: "2026-12-10", full: true }, NOW, null],
+    [{ next_occurrence: "2026-12-10", drive_minutes: 75 }, NOW, null],
     [{ next_occurrence: "2026-12-10" }, NOW, "calendar"],
     [{ next_occurrence: "2026-12-11" }, new Date(2026, 11, 10, 19), "calendar"],
   ]) assert.deepEqual(markedLine({ ...ev, ...change }, now), { text: "Vorgemerkt. Steht unter Listen.", offer });
@@ -107,4 +110,25 @@ test("a switch that went back says why in plain words, for every reason push-cli
     ["Auf dem Server sind keine Push-Schlüssel hinterlegt.", /noch nicht eingerichtet/],
     ["GET /api/push/config -> 502", /in ein paar Minuten/],
   ]) assert.match(pushMessage(new Error(thrown)), said);
+});
+
+test("the last switch off takes this phone off the server", async () => {
+  await phoneIs({ subscribed: true, permission: "granted", toggles: { vorgemerkt: true } });
+  let gone = 0;
+  globalThis.wgPush.unsubscribe = async () => { gone += 1; return true; };
+  await switchKind("vorgemerkt", false);
+  assert.equal(gone, 1);
+  assert.equal(reminderWay(), "ask");
+});
+
+test("an answer that was on its way before a tap on a switch does not undo it", async () => {
+  await phoneIs({});
+  let answer;
+  globalThis.wgPush = { state: () => new Promise((resolve) => { answer = resolve; }), setToggles: async (kinds) => kinds };
+  const check = checkPhone({ force: true, patient: true });
+  await switchKind("vorgemerkt", true);
+  answer(READY);
+  await check;
+  assert.equal(reminderWay(), "on");
+  assert.equal(kindOn("vorgemerkt"), true);
 });

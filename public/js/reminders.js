@@ -36,8 +36,8 @@ const NOTHING_ON = { vorgemerkt: false, tagesueberblick: false, neu: false };
  */
 let phone = { way: "unknown", toggles: NOTHING_ON };
 let checking = null;
-/** Switches under way: an answer asked for before one must not undo it. */
-let switching = 0;
+/** Counts the taps on switches: an answer asked for before one must not undo it. */
+let switched = 0;
 
 /** Two are known without asking: a guest has no account, a paired tablet is nobody's phone. */
 export const reminderWay = () => (isDevice() ? "device" : guestSession() ? "guest" : phone.way);
@@ -71,15 +71,17 @@ async function look() {
 const PATIENCE = 2000;
 
 /**
- * Finds out, once per page load or again with `force`. Never rejects and never hangs: without an
- * answer the phone stays what it was last known to be.
+ * Finds out, once per page load or again with `force`. Never rejects, and takes `PATIENCE` at the
+ * most unless `patient`: without an answer the phone stays what it was last known to be.
  */
-export function checkPhone({ force = false } = {}) {
+export function checkPhone({ force = false, patient = false } = {}) {
   if (["guest", "device"].includes(reminderWay())) return Promise.resolve();
   if (!force && phone.way !== "unknown") return Promise.resolve();
   if (!checking) {
-    checking = look().then((found) => { if (!switching) phone = found; }, () => {}).finally(() => { checking = null; });
+    const turn = switched;
+    checking = look().then((found) => { if (turn === switched) phone = found; }, () => {}).finally(() => { checking = null; });
   }
+  if (patient) return checking;
   let timer;
   return Promise.race([checking, new Promise((done) => { timer = setTimeout(done, PATIENCE); })])
     .finally(() => clearTimeout(timer));
@@ -88,22 +90,28 @@ export function checkPhone({ force = false } = {}) {
 /**
  * Turns one kind on or off for this phone. The first one on registers the phone, for that kind
  * and no other, and is what makes the browser ask; so it has to run in a tap. Rejects when it
- * did not take, and the switch is back where it was.
+ * did not take, and the switch is back where it was. The last one off takes the phone's address
+ * off the server again, as the privacy page says.
  */
 export async function switchKind(kind, on) {
   const before = phone.toggles[kind];
   phone = { ...phone, toggles: { ...phone.toggles, [kind]: on } };
-  switching += 1;
+  switched += 1;
+  // Whoever used a switch knows it, and needs no question any more.
+  setAsked();
   try {
-    const saved = await globalThis.wgPush.setToggles({ ...phone.toggles }, { register: on });
-    if (saved) phone = { ...phone, way: "on" };
+    if (Object.values(phone.toggles).some(Boolean)) {
+      const saved = await globalThis.wgPush.setToggles({ ...phone.toggles }, { register: on });
+      if (saved) phone = { ...phone, way: "on" };
+    } else {
+      await globalThis.wgPush.unsubscribe();
+      if (phone.way === "on") phone = { ...phone, way: "ask" };
+    }
   } catch (err) {
     phone = globalThis.Notification?.permission === "denied"
       ? { way: "blocked", toggles: NOTHING_ON }
       : { ...phone, toggles: { ...phone.toggles, [kind]: before } };
     throw err;
-  } finally {
-    switching -= 1;
   }
 }
 
@@ -125,11 +133,14 @@ export function pushMessage(err) {
 
 // ── the calendar file ─────────────────────────────────────────────────────────────
 
+/** What the server has a file for (`publicEvent`, src/core/public.ts); for the rest it answers 404. */
+const hasCalendarFile = (ev) => !eventOff(ev) && !ev.full && (ev.drive_minutes ?? 0) <= 60;
+
 /**
- * The link to a Termin's calendar file. An app on the iPhone's home screen has no back button, so
+ * The link to a Termin's calendar file, null where there is none. An app on the iPhone's home screen has no back button, so
  * there the file must not take the app's own window.
  */
-export const calendarLink = (ev, cls = "a.btn") => h(cls, {
+export const calendarLink = (ev) => (!hasCalendarFile(ev) ? null : h("a.btn", {
   href: `/termine/${ev.id}.ics`,
   ...(isApple() && isInstalled() ? { target: "_blank", rel: "noopener" } : {}),
   onclick: (e) => {
@@ -137,7 +148,7 @@ export const calendarLink = (ev, cls = "a.btn") => h(cls, {
     e.preventDefault();
     toast("Für den Kalendereintrag braucht ihr Internet.");
   },
-}, "In den Kalender");
+}, "In den Kalender"));
 
 const toCalendar = (ev) => ({ label: "In den Kalender", run: () => calendarLink(ev).click() });
 
@@ -171,7 +182,7 @@ export function markedLine(ev, now = new Date()) {
   if (when && reminderWay() === "ask" && !wasAsked()) {
     return { text: `Vorgemerkt. Sollen wir euch ${when} auf diesem Telefon erinnern?`, offer: "ask" };
   }
-  return { text: plain, offer: "calendar" };
+  return { text: plain, offer: hasCalendarFile(ev) ? "calendar" : null };
 }
 
 /** The toast after a tap on a bell. `after` redraws what a "Ja, erinnern" changes on the page. */
@@ -196,7 +207,7 @@ async function remindHere(after, ev = null) {
     toast(`Gut. Wir erinnern euch ${(ev && reminderWhen(ev)) ?? "am Vortag um 18 Uhr"}.`);
   } catch (err) {
     if (!refused(err)) toast(pushMessage(err));
-    else if (ev) toast("Ohne Erlaubnis können wir nicht erinnern. Der Termin steht unter Listen.", toCalendar(ev), 8000);
+    else if (ev) toast("Ohne Erlaubnis können wir nicht erinnern. Der Termin steht unter Listen.", hasCalendarFile(ev) ? toCalendar(ev) : null, 8000);
     else toast("Ohne Erlaubnis können wir nicht erinnern. Nutzt den Kalender.");
   }
   after?.();

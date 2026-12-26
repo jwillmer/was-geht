@@ -147,6 +147,23 @@ test("a visit taken back puts the place in the stack again, and off „war ich s
   assert.deepEqual([visits, last_visit], [0, null]);
 });
 
+test("a visit entered and taken back with no signal is not counted while something else still waits", async (t) => {
+  const world = server(t);
+  await state.corpus();
+  world.down = true;
+  const { clientRef } = await api.addVisit({ outingId: 1 });
+  state.placeChanged(1, { kind: "visited", on: "2026-12-05", clientRef, queued: true });
+  await state.snoozePlace(2);
+  await api.removeVisit({ clientRef, outingId: 1 });
+  state.placeChanged(1, { kind: "unvisited", clientRef, queued: false });
+  world.down = false;
+  state.invalidateCorpus();
+  const { items } = await state.corpus();
+  assert.equal(items.find((o) => o.id === 1).visits, 0);
+  assert.ok(items.find((o) => o.id === 2).snoozed_until, "still waiting to be sent");
+  api.dropOutbox();
+});
+
 test("a guest finds a laid-aside place that is not among the nearest", async (t) => {
   server(t, { places: 40, guest: true });
   await state.snoozePlace(33);

@@ -242,3 +242,14 @@ test("deleting a visit waits for a signal, and one that is gone already counts a
   assert.deepEqual(await flushOutbox(), { sent: 1, left: 0, dropped: [] });
   assert.deepEqual(await removeVisit({ id: 7, outingId: 3 }), { ok: true });
 });
+
+test("a replay without an answer may have arrived, so the visit is deleted on the server too", async (t) => {
+  const net = phone(t, offline);
+  const { clientRef } = await addVisit({ outingId: 3 });
+  net.answer = () => 504;
+  await flushOutbox();
+  const calls = [];
+  net.answer = ({ method, url }) => { calls.push(`${method} ${url}`); return said(200, method === "POST" ? { id: 41, duplicate: true } : { ok: true }); };
+  await removeVisit({ clientRef, outingId: 3 });
+  assert.deepEqual(calls, ["POST /api/visits", "DELETE /api/visits/41"]);
+});

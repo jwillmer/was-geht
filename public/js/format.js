@@ -1042,7 +1042,7 @@ export function factRows(detail, skipped = []) {
   const f = detail.facts || {};
   for (const def of FACTS) if (def.field !== "cost_note") push(def.field, def.label, def.render(f[def.field]));
   // Always there: that nobody knows the price is worth knowing before the drive.
-  push(layers.cost_note === "human" ? "cost_note" : "cost_adult_cents", "Eintritt", admissionText(detail.admission, f));
+  push(f.cost_note && layers.cost_note === "human" ? "cost_note" : "cost_adult_cents", "Eintritt", admissionText(detail.admission, f));
   if (f.opening_hours) {
     // What somebody of the family wrote is words already.
     const said = hoursText(f.opening_hours) ?? (layers.opening_hours === "human" ? f.opening_hours : null);

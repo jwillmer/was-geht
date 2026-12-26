@@ -260,6 +260,9 @@
       if (!register) return null;
       return doSubscribe(kinds);
     }
+    // Registered once, but the permission is gone: the server would take the switch, and the phone
+    // would stay silent. So this asks again, or fails.
+    if (register && Notification.permission !== "granted") return doSubscribe(kinds);
 
     try {
       const saved = await json("/api/push/toggles", {

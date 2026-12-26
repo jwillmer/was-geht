@@ -159,7 +159,7 @@ export function openNotifs(ctx, { onClose } = {}) {
 
   // The switches wait for what is true of this phone: one that is not registered has none on.
   const switches = h("div");
-  checkPhone({ force: true }).then(() => fill(switches, switchSection()));
+  checkPhone({ force: true, patient: true }).then(() => fill(switches, switchSection()));
 
   openScreen("Benachrichtigungen", () => [
     list,

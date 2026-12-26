@@ -285,6 +285,10 @@ test("the page asks about admission only while nobody has recorded it", () => {
     ["open_ground", {}, true], ["usually_charged", {}, true], ["unknown", {}, true],
     ["free", {}, false], ["price", {}, false], ["free", { cost_note: "kostenlos" }, false],
   ]) assert.equal(asks({ admission, facts }), want, admission);
+  // An answer taken back on this phone, before the server heard of it.
+  const back = factRows({ admission: "unknown", facts: { cost_note: null }, field_layers: { cost_note: "human" } });
+  assert.ok(back.open.some((q) => q.field === "cost_note"));
+  assert.equal(back.known.find((k) => k.label === "Eintritt").byUs, false);
 });
 
 test("a Termin is kostenlos only when its announcement says that and nothing else", () => {

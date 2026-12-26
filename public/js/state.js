@@ -580,7 +580,11 @@ export function placeChanged(id, change) {
   for (const [key, held] of cache.details) if (id === null || held.id === id) cache.details.delete(key);
   if (change.kind !== "favourite") {
     const entry = { ...change, id };
-    changes.push(entry);
+    // A visit taken back takes its own entry with it, or a load that still needs the one would
+    // drop the other. Emptied in place: a load under way counts on the positions.
+    const undone = change.kind === "unvisited" && changes.find((c) => c.kind === "visited" && c.clientRef === change.clientRef);
+    if (undone) undone.kind = "undone";
+    else changes.push(entry);
     if (cache.corpus) cache.corpus = applyChange(cache.corpus, entry);
     if (needsServer(change)) cache.corpusDirty = true;
   }

@@ -351,6 +351,8 @@ async function flushNow() {
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
       if (keeps(err)) {
+        // As in durableWrite: without an answer it may have arrived all the same.
+        if (!err.offline) writeOutbox(readOutbox().map((x) => (x.id === item.id ? { ...x, unsure: true } : x)));
         if (err.status >= 500 && !unreached(err)) continue;
         break;
       }

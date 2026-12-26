@@ -310,3 +310,13 @@ test("a phone whose push address changes keeps the switches it had", async () =>
   assert.deepEqual({ ...await run({ subscriptions: [{ endpoint: "https://push.example/old", toggles: had }] }) }, had);
   assert.deepEqual({ ...await run({ subscriptions: [] }) }, { vorgemerkt: true, tagesueberblick: false, neu: false });
 });
+
+test("a phone whose permission is gone does not switch on in silence", async () => {
+  const h = harness();
+  const first = h.wgPush.setToggles({ vorgemerkt: false, neu: true }, { register: true });
+  h.grant();
+  await first;
+  h.deny();
+  await assert.rejects(h.wgPush.setToggles({ vorgemerkt: true }, { register: true }), /nicht erlaubt/);
+  assert.equal(h.server.toggles?.["vorgemerkt"], false);
+});

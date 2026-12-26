@@ -410,7 +410,7 @@ function visitsSection(root, outing, ctx) {
 async function takeBack(root, outing, visit, ctx, here = location.hash) {
   try {
     const res = await api.removeVisit({ ...visit, outingId: outing.id });
-    placeChanged(outing.id, { kind: "unvisited", queued: res?.queued === true });
+    placeChanged(outing.id, { kind: "unvisited", clientRef: visit.clientRef ?? null, queued: res?.queued === true });
     toast(res?.queued ? "Besuch gelöscht. Wird übertragen, sobald ihr Internet habt." : "Besuch gelöscht.");
     const isIt = (v) => (visit.id ? v.id === visit.id : v.clientRef === visit.clientRef);
     const fresh = await afterWrite(outing, res, { ...outing, visitLog: (outing.visitLog || []).filter((v) => !isIt(v)) });
@@ -588,7 +588,7 @@ function ratingSheet(root, outing, ctx) {
             ? "Besuch gemerkt. Wird gespeichert, sobald ihr Internet habt."
             : "Besuch gespeichert.",
           deviceMayUi("deleteVisit") ? { label: "Rückgängig", run: () => takeBack(root, fresh, entry, ctx, here) } : null, 8000);
-          placeChanged(outing.id, { kind: "visited", on: visitedOn, queued: res.queued === true });
+          placeChanged(outing.id, { kind: "visited", on: visitedOn, clientRef: res.clientRef, queued: res.queued === true });
           fresh = await afterWrite(outing, res, {
             ...outing,
             visitLog: [entry, ...(outing.visitLog || [])].sort((a, b) => b.visited_on.localeCompare(a.visited_on)),

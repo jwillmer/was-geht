@@ -433,12 +433,14 @@ function editListSheet(collection, onDone) {
   openSheet("Liste bearbeiten", (close) => {
     const input = h("input", { type: "text", "aria-label": "Name der Liste" });
     input.value = collection.name;
-    const change = async (write, done) => {
+    const change = async (write, done, gone) => {
+      let said = done;
       try {
         await write();
       } catch (err) {
         // Deleted on another phone in the meantime: the page shows what there is.
-        if (err.status !== 404) {
+        if (err.status === 404) said = gone;
+        else {
           toast(err.offline || err.timeout ? "Dafür braucht ihr Internet."
             : err.status === 409 ? err.message
               : failText(err));
@@ -447,20 +449,22 @@ function editListSheet(collection, onDone) {
       }
       cache.collections = null;
       close();
-      toast(done);
+      toast(said);
       onDone();
     };
     const rename = async () => {
       const name = input.value.trim();
       if (!name) return;
       if (name === collection.name) { close(); return; }
-      await change(() => api.renameCollection(collection.id, name), `Die Liste heißt jetzt „${name}“.`);
+      await change(() => api.renameCollection(collection.id, name), `Die Liste heißt jetzt „${name}“.`,
+        "Diese Liste gibt es nicht mehr.");
     };
     return [
       h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: rename }, "Speichern")),
       ...armedButton("Liste löschen", "Wirklich löschen?",
         api.guestSession() ? "Die Orte selbst bleiben." : "Sie ist dann für alle im Haushalt weg. Die Orte selbst bleiben.",
-        () => change(() => api.deleteCollection(collection.id), `Liste „${collection.name}“ gelöscht.`)),
+        () => change(() => api.deleteCollection(collection.id), `Liste „${collection.name}“ gelöscht.`,
+          `Liste „${collection.name}“ gelöscht.`)),
     ];
   });
 }
