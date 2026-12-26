@@ -1,9 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile, stat } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { gzip } from "node:zlib";
-import { promisify } from "node:util";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { dirname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ANON_USER_ID, DB_PATH, HOUSEHOLD_USER_ID, openDb } from "../db/index.ts";
 import {
@@ -140,9 +137,10 @@ import {
   readRawBody,
   requestUrl,
 } from "./http.ts";
+import { LEGAL_CLEAN_URLS, LEGAL_PAGES, legalPageFiller } from "./legal.ts";
+import { createStaticFiles, serveMedia } from "./static.ts";
 import { bashRunner, mapFilesSettingsFromEnv, startMapFiles } from "./map-files.ts";
 import { serveTiles } from "./tiles.ts";
-import { VENDOR_FILES } from "./vendor.ts";
 import { handlePublic, openReadOnlyDb } from "./public.ts";
 import { handlePublicMcp } from "../mcp/public.ts";
 import { dumpSettingsFromEnv } from "../pipeline/dumps.ts";
@@ -179,6 +177,9 @@ const TILES_DIR = process.env.WASGEHT_TILES_DIR
  * can be right. It is used to say out loud, at startup, whether push can work at all.
  */
 const APP_ORIGIN = process.env.APP_ORIGIN ?? `http://localhost:${PORT}`;
+
+const files = createStaticFiles({ publicDir: PUBLIC_DIR, origin: APP_ORIGIN });
+const fillLegalPage = legalPageFiller(process.env);
 
 /**
  * The open data (`/api/public/v1`, `/mcp`; ADR 0006), read through a connection that cannot
@@ -550,223 +551,6 @@ function readToggles(raw: Record<string, unknown>): Partial<Record<Kind, boolean
   return toggles;
 }
 
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  // MapLibre ships as modules only, and a module worker refuses any other type.
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  // Chrome ignores a manifest served as anything else, and the symptom is an app that simply
-  // cannot be installed, with no error to explain why.
-  ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-};
-
-const APP_SHELL = join(PUBLIC_DIR, "index.html");
-/** `APP_ORIGIN` without a trailing slash, safe inside an HTML attribute. */
-const ESCAPED_ORIGIN = APP_ORIGIN.replace(/\/+$/, "").replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
-
-/** Serves the built front end, falling back to index.html so client routing works. */
-async function serveStatic(
-  url: URL,
-  res: ServerResponse,
-  {
-    ifNoneMatch = "",
-    acceptEncoding = "",
-    shell = true,
-  }: { ifNoneMatch?: string; acceptEncoding?: string; shell?: boolean } = {},
-): Promise<boolean> {
-  const requested = normalize(decodePath(url.pathname)).replace(/^(\.\.[/\\])+/, "");
-  // An exact-match list of library files outside `public/`; see `src/api/vendor.ts`.
-  const vendored = VENDOR_FILES.get(url.pathname);
-  let filePath = vendored ?? join(PUBLIC_DIR, requested);
-  if (!vendored && !filePath.startsWith(PUBLIC_DIR)) return false; // path traversal
-
-  try {
-    const info = await stat(filePath);
-    if (info.isDirectory()) filePath = join(filePath, "index.html");
-  } catch {
-    // The single-page fallback: any path the router owns (`/heute`, `/liste/…`) is a file that
-    // does not exist, and the app shell is the right answer for it.
-    //
-    // NOT while nobody is signed in. The gate lets a handful of paths through by prefix, and
-    // `/fonts/` is one of them — so without this, `GET /fonts/anything` fell into this branch
-    // and handed the whole application to a stranger at the public hostname. Measured: 200,
-    // text/html, the shell. A miss stays a miss until there is a session.
-    if (!shell) return false;
-    filePath = join(PUBLIC_DIR, "index.html");
-  }
-
-  try {
-    let body: Buffer = await readFile(filePath);
-    // The share-preview tags need absolute addresses; see `public/index.html`.
-    if (filePath === APP_SHELL) body = Buffer.from(body.toString("utf8").replaceAll("%APP_ORIGIN%", ESCAPED_ORIGIN));
-    const type = MIME[extname(filePath)] ?? "application/octet-stream";
-    // Content-addressed rather than mtime-based: a `docker compose up --build` rewrites every
-    // mtime in the image and would invalidate the whole bundle on a build that changed one
-    // stylesheet. The hash only changes when the bytes do.
-    const etag = `"${createHash("sha1").update(body).digest("base64url")}"`;
-
-    // `no-cache` means "ask before reusing", so the phone DOES ask — and until now the answer
-    // was always the whole file again. 657 KB of unchanged JavaScript and CSS came back on
-    // every visit, over the house wifi, to a device that already had all of it.
-    if (ifNoneMatch === etag) {
-      res.writeHead(304, { etag, "cache-control": cacheControl(filePath) });
-      res.end();
-      return true;
-    }
-
-    const headers: Record<string, string> = {
-      "content-type": type,
-      "cache-control": cacheControl(filePath),
-      etag,
-      // Two files with the same URL can now differ by encoding, and a cache that does not know
-      // that will hand a gzipped body to a client that did not ask for one.
-      vary: "Accept-Encoding",
-    };
-
-    // Only text, and only when it is big enough to be worth the CPU. The pictures are already
-    // compressed formats — gzipping a PNG spends time to make it very slightly larger.
-    if (COMPRESSIBLE.test(type) && body.length >= 1024 && /\bgzip\b/.test(acceptEncoding)) {
-      const packed = await gzipAsync(body);
-      headers["content-encoding"] = "gzip";
-      res.writeHead(200, headers);
-      res.end(packed);
-      return true;
-    }
-
-    res.writeHead(200, headers);
-    res.end(body);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const gzipAsync = promisify(gzip);
-
-/** Text formats worth compressing. Deliberately not images, video or fonts. */
-const COMPRESSIBLE = /^(?:text\/|application\/(?:javascript|json|manifest\+json)|image\/svg\+xml)/;
-
-/**
- * How long a file may be reused without asking again.
- *
- * There was no header here at all, which leaves it to the browser's heuristic — and to
- * whatever a reverse proxy in front decides on its own. Two things make that a real problem
- * rather than a tidiness one:
- *
- *   - `sw.js` IS THE PUSH CLIENT. A stale service worker keeps handling notifications with
- *     old code long after the container was rebuilt, and the symptom is not an error: it is
- *     notifications that quietly behave like last week's build.
- *   - `public/` is bind-mounted read-only precisely so editing a stylesheet is a page refresh
- *     rather than an image rebuild (see docker-compose.yml). A cached CSS file takes that
- *     away and replaces it with a confusing hard-refresh dance.
- *
- * `no-cache` does not mean "do not store" — it means "ask before reusing", which is the
- * correct trade for a household app on its own wifi where a conditional request costs
- * nothing. Pictures are the exception: the icons and photos do not change under a fixed
- * name, and they are the only things here big enough for caching to be worth anything.
- */
-/**
- * The photographs, served from our own disk.
- *
- * `/media/<stem>-<width>.webp`, where the stem is a hash of the source URL and the file was
- * rendered once by `photos:store`. Two consequences make this the cheapest route in the app.
- *
- * IT IS IMMUTABLE. A different source URL is a different stem and a different width is a
- * different file, so a name never changes meaning. That earns `immutable` — the phone stops
- * revalidating entirely, where the rest of the bundle still asks and gets a 304.
- *
- * AND IT CANNOT REACH ANYTHING ELSE. The name is matched against a strict pattern rather than
- * being joined to a directory and checked afterwards; there is nothing to normalise, so there
- * is no traversal to get wrong.
- */
-const MEDIA_NAME = /^([0-9a-f]{8,40})-(\d{2,4})\.webp$/;
-
-async function serveMedia(
-  path: string,
-  req: IncomingMessage,
-  res: ServerResponse,
-  /** Only renditions of a freely licensed picture: everybody outside the owner household. */
-  freeImagesOnly: boolean,
-): Promise<void> {
-  const m = MEDIA_NAME.exec(path.slice("/media/".length));
-  if (!m) {
-    json(res, 404, { error: "not found" });
-    return;
-  }
-  const [, stem, width] = m as unknown as [string, string, string];
-  /**
-   * The stem is a hash of the source URL (`photos-store.ts`), so one file can stand for several
-   * image rows; it is served when ANY of them is free, which is what the card readers apply too
-   * (each row's own `rights`). Answered with the same 404 as a file not stored yet, before the
-   * disk is touched: a stranger learns nothing about which unverified pictures exist.
-   */
-  const free = db.prepare("SELECT 1 FROM image WHERE local_path = ? AND rights = 'free' LIMIT 1").get(stem) !== undefined;
-  if (freeImagesOnly && !free) {
-    json(res, 404, { error: "not stored" });
-    return;
-  }
-  const file = join(MEDIA_DIR, stem.slice(0, 2), `${stem}-${width}.webp`);
-
-  /**
-   * A WEEK, NOT A YEAR, AND THE NAME IS NOT A PROMISE ABOUT THE BYTES.
-   *
-   * This used to send `max-age=31536000, immutable` under the claim that "a name never changes
-   * meaning". It does. `stemFor` hashes the SOURCE URL, not the file — `src/sync/media.ts` says
-   * so outright — and `photos:store --force` re-fetches and re-encodes into the same path. So
-   * changing `WIDTHS` or the WebP quality and re-running it left every phone in the house
-   * serving the old renditions for up to a year, with no way to clear them short of wiping site
-   * data. `immutable` made it worse by forbidding revalidation even on a reload.
-   *
-   * A week still means the family fetches each picture roughly never, and it bounds being wrong
-   * to a week instead of a year. The ETag now covers size and mtime, so once it does revalidate
-   * the answer is about the bytes on disk rather than about the file's name.
-   */
-  // `private` for a picture that is not free: a shared cache in front of this process must never
-  // hand the owner household's copy to a stranger.
-  const CACHE = `${free ? "public" : "private"}, max-age=604800`;
-
-  let info;
-  try {
-    info = await stat(file);
-  } catch {
-    // Not stored yet, or pruned. Answered BEFORE the 304 below on purpose: a phone holding the
-    // old ETag for a file that has since been removed would otherwise be told "not modified"
-    // forever and would render a broken image instead of falling back. The client holds the
-    // remote URL and retries there, so this is a miss rather than a lost picture.
-    json(res, 404, { error: "not stored" });
-    return;
-  }
-
-  const etag = `"${stem}-${width}-${info.size}-${Math.trunc(info.mtimeMs)}"`;
-  if (req.headers["if-none-match"] === etag) {
-    res.writeHead(304, { etag, "cache-control": CACHE });
-    res.end();
-    return;
-  }
-
-  const body = await readFile(file);
-  res.writeHead(200, {
-    "content-type": "image/webp",
-    "content-length": String(body.length),
-    "cache-control": CACHE,
-    etag,
-  });
-  res.end(body);
-}
-
-function cacheControl(filePath: string): string {
-  const ext = extname(filePath);
-  const pictures = [".png", ".jpg", ".webp", ".svg", ".ico"];
-  return pictures.includes(ext) ? "public, max-age=86400" : "no-cache";
-}
-
 /**
  * What answers while nobody is signed in.
  *
@@ -818,10 +602,10 @@ const PUBLIC_PATHS = new Set([
 const PUBLIC_PREFIXES = ["/auth/", "/fonts/"];
 
 /**
- * Judged on the path `serveStatic` will actually open, not on the one the request wrote.
+ * Judged on the path `static.ts` will actually open, not on the one the request wrote.
  *
  * `/fonts/%2e%2e/js/app.js` arrives with a pathname that still starts with `/fonts/` — the URL
- * parser leaves a percent-encoded `..` alone — and `serveStatic` then decodes and normalises it
+ * parser leaves a percent-encoded `..` alone — and `static.ts` then decodes and normalises it
  * to `/js/app.js`. Two different answers to "which file is this" is exactly how a prefix rule
  * becomes a way round the gate, so both sides settle it the same way.
  */
@@ -836,81 +620,6 @@ const isPublicPath = (path: string): boolean => {
   const settled = normalize(decoded).replaceAll("\\", "/");
   return PUBLIC_PATHS.has(settled) || PUBLIC_PREFIXES.some((prefix) => settled.startsWith(prefix));
 };
-
-/**
- * The legal pages, by clean URL, and the operator details filled into them.
- *
- * The files hold placeholders only (`#op-name`, `#op-address`, `#op-email`); the real name,
- * address and e-mail come from `WASGEHT_OPERATOR_NAME`, `_ADDRESS` and `_EMAIL` so they are never
- * written into the repository. Read once at boot. Escaped, because they are text and not markup;
- * a newline in the address becomes a line break. An unset variable leaves the placeholder, which
- * says plainly that the detail is missing.
- */
-const LEGAL_PAGES: Readonly<Record<string, string>> = {
-  "/impressum": "impressum.html",
-  "/datenschutz": "datenschutz.html",
-  "/daten": "daten.html",
-  // The file names too, so a link to the file itself does not show the bare placeholders.
-  // They stay behind the gate (not in `PUBLIC_PATHS`); the clean URL is the public one.
-  "/impressum.html": "impressum.html",
-  "/datenschutz.html": "datenschutz.html",
-  "/daten.html": "daten.html",
-};
-
-/** The clean URLs of `LEGAL_PAGES`; their trailing-slash forms are redirected here (`route`). */
-const LEGAL_CLEAN_URLS: ReadonlySet<string> = new Set(Object.keys(LEGAL_PAGES).filter((p) => !p.endsWith(".html")));
-
-const escapeHtml = (text: string): string =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-
-const OPERATOR: ReadonlyArray<{ id: string; html: string | null }> = [
-  { id: "op-name", raw: process.env["WASGEHT_OPERATOR_NAME"] },
-  { id: "op-address", raw: process.env["WASGEHT_OPERATOR_ADDRESS"] },
-  { id: "op-email", raw: process.env["WASGEHT_OPERATOR_EMAIL"] },
-].map(({ id, raw }) => {
-  const value = (raw ?? "").trim();
-  if (value === "") return { id, html: null };
-  if (id === "op-email") return { id, html: guardedEmail(value) };
-  // A `.env` file cannot hold a real newline in most tools, so a literal `\n` counts as one.
-  const lines = value.split(/\r?\n|\\n/).map((l) => escapeHtml(l.trim()));
-  return { id, html: lines.join("<br>") };
-});
-
-/**
- * The operator's address, readable and copyable for a person and awkward for an address
- * harvester, without a script (the legal pages carry none). No `mailto:` link, which is what
- * harvesters look for first; every character as a numeric entity, so the plain text "@" never
- * appears in the source; and a decoy inside the domain in a `hidden` span, which a browser
- * neither shows nor copies but a scraper that ignores markup reads as part of the address.
- */
-function guardedEmail(address: string): string {
-  const entities = (text: string) => [...text].map((c) => `&#${c.codePointAt(0)};`).join("");
-  const at = address.lastIndexOf("@");
-  if (at <= 0) return escapeHtml(address);
-  return `${entities(address.slice(0, at))}&#64;<span hidden>keinspam.</span>${entities(address.slice(at + 1))}`;
-}
-
-/** With a name set and no postal address, the address line is left out rather than shown as missing. */
-const DROP_ADDRESS = OPERATOR.some((o) => o.id === "op-name" && o.html !== null)
-  && OPERATOR.some((o) => o.id === "op-address" && o.html === null);
-
-/** A legal page with the operator details in place of the placeholders that have a value. */
-function fillLegalPage(html: string): string {
-  let out = DROP_ADDRESS ? html.replace(/\n?<span id="op-address">[^<]*<\/span>/g, "") : html;
-  for (const { id, html: value } of OPERATOR) {
-    if (value === null) continue;
-    // A function, so a `$` in somebody's address is not read as a replacement pattern.
-    out = out.replace(new RegExp(`(<span id="${id}">)[^<]*(</span>)`, "g"), (_m, open: string, close: string) =>
-      `${open}${value}${close}`,
-    );
-  }
-  return out;
-}
 
 /**
  * Whether a request with NO session may pass the gate as an anonymous guest (public mode).
@@ -1273,7 +982,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const via = viewer?.kind === "device" ? `device:${viewer.deviceId}` : undefined;
 
   // Everything still running here without a session got through on the public list, and none
-  // of those paths may be answered with the app shell. See `serveStatic`.
+  // of those paths may be answered with the app shell. See `static.ts`.
   // A guest in public mode is not "signed out" in that sense: the app shell is theirs to load.
   const signedOut = auth.mode !== "off" && viewer === null && !guest;
 
@@ -1291,10 +1000,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader("set-cookie", [sessionCookie(auth, null), expiredCookie(true)]);
   }
 
-  // Ahead of `serveStatic`, which falls back to index.html for anything it cannot find: a
+  // Ahead of `static.ts`, which falls back to index.html for anything it cannot find: a
   // missing picture would otherwise be answered with the whole app as an `image/webp`.
   if (path.startsWith("/media/")) {
-    await serveMedia(path, req, res, freeImagesOnly);
+    await serveMedia(path, req, res, db, MEDIA_DIR, freeImagesOnly);
     return;
   }
   if (path.startsWith("/tiles/")) {
@@ -1311,7 +1020,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // holds no data; it hands the code to the settings after sign-in.
   if (path === "/koppeln" || path === "/haushalt") {
     try {
-      const html = await readFile(join(PUBLIC_DIR, path === "/koppeln" ? "koppeln.html" : "haushalt.html"));
+      const html = Buffer.from(await files.page(path === "/koppeln" ? "koppeln.html" : "haushalt.html"));
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "content-length": html.length,
@@ -1331,7 +1040,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const legal = LEGAL_PAGES[path];
   if (legal !== undefined && (req.method === "GET" || req.method === "HEAD")) {
     try {
-      const html = Buffer.from(fillLegalPage(await readFile(join(PUBLIC_DIR, legal), "utf8")));
+      const html = Buffer.from(fillLegalPage(await files.page(legal)));
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "content-length": html.length,
@@ -1421,29 +1130,19 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  // `/login` is the one route that must NOT fall through to the app shell. `serveStatic` answers
+  // `/login` is the one route that must NOT fall through to the app shell. `static.ts` answers
   // anything it cannot find with index.html, so without this the error redirects below would
   // hand back the whole application and the reason for the refusal would never be shown.
   if (path === "/login") {
     const page = new URL(url.href);
     page.pathname = "/login.html";
-    const conditional = {
-      ifNoneMatch: String(req.headers["if-none-match"] ?? ""),
-      acceptEncoding: String(req.headers["accept-encoding"] ?? ""),
-      shell: !signedOut,
-    };
-    if (await serveStatic(page, res, conditional)) return;
+    if (await files.serve(page, req, res, { shell: !signedOut })) return;
     json(res, 404, { error: "not found" });
     return;
   }
 
   if (!path.startsWith("/api/")) {
-    const conditional = {
-      ifNoneMatch: String(req.headers["if-none-match"] ?? ""),
-      acceptEncoding: String(req.headers["accept-encoding"] ?? ""),
-      shell: !signedOut,
-    };
-    if (await serveStatic(url, res, conditional)) return;
+    if (await files.serve(url, req, res, { shell: !signedOut })) return;
     json(res, 404, { error: "not found" });
     return;
   }
@@ -2615,6 +2314,9 @@ const server = createServer((req, res) => {
   // page, asset and API answer; the CSP is for current browsers, X-Frame-Options for old ones.
   res.setHeader("content-security-policy", "frame-ancestors 'none'");
   res.setHeader("x-frame-options", "DENY");
+  // A file is what its type says, and another site learns our address but not the page.
+  res.setHeader("x-content-type-options", "nosniff");
+  res.setHeader("referrer-policy", "strict-origin-when-cross-origin");
   route(req, res).catch((err: unknown) => answerError(req, res, err));
 });
 

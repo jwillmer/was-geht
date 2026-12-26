@@ -180,3 +180,9 @@ export function numberParams<K extends string>(q: URLSearchParams, names: readon
   }
   return out;
 }
+
+/** Whether an `If-None-Match` header names this ETag. A proxy that packs a file writes `W/` in front of its mark. */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  const bare = (tag: string): string => tag.trim().replace(/^W\//, "");
+  return header !== undefined && header.split(",").some((t) => bare(t) === "*" || bare(t) === bare(etag));
+}
