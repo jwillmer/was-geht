@@ -322,15 +322,14 @@ export async function renderSetup(view, ctx) {
   }
 
   function count(box) {
-    fetchStack().then(({ count, note }) => {
+    fetchStack().then(({ count }) => {
       if (!box.isConnected) return;
       fill(box,
         h("b", String(count)),
         h("span.muted",
           count === 0
             ? "Vorschläge passen dazu. Erlaubt eine längere Fahrt, streicht einen Wunsch oder hebt das Budget an."
-            : count === 1 ? "Vorschlag passt dazu." : "Vorschläge passen dazu."),
-        note ? h("span.mono.dim", { style: "flex-basis:100%" }, note) : null);
+            : count === 1 ? "Vorschlag passt dazu." : "Vorschläge passen dazu."));
     }).catch(() => {
       clear(box).append(h("span.muted", "Die Zahl der Vorschläge konnte gerade nicht geladen werden."));
     });

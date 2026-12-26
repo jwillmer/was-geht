@@ -62,7 +62,8 @@ export const deck = {
 const filterKey = () => JSON.stringify([stackFilter(), setup.budget]);
 
 /**
- * The first page of the stack, ordered.
+ * The first page of the stack, ordered; with a budget all of it, because the price is judged
+ * here and the count and the end of the stack are only known once every match has been.
  *
  * With "Entdecken" chosen the ordering is inverted against every recommender instinct:
  * least-endorsed first, because the unknown is the product and the well-documented places
@@ -70,16 +71,16 @@ const filterKey = () => JSON.stringify([stackFilter(), setup.budget]);
  */
 export async function fetchStack() {
   const filter = stackFilter();
+  const cap = budgetCap(setup.budget);
   let eventsFailed = false;
   // In parallel, and the events may fail alone: a stack with nothing in front of it is a worse
   // answer than one with, but it is still an answer.
   const [{ items, total }, ahead] = await Promise.all([
-    api.listOutings(filter),
+    cap === null ? api.listOutings(filter) : api.listAllOutings(filter),
     api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, ...EVENT_ASK })
       .catch(() => { eventsFailed = true; return []; }),
   ]);
 
-  const cap = budgetCap(setup.budget);
   const list = arrange(items);
   const events = ahead.filter((ev) => isSoon(ev) && isOn(ev));
 
@@ -99,24 +100,17 @@ export async function fetchStack() {
   // Wasser-Termin from a Wald-Termin must decline to judge both rather than delete both.
   const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap)).slice(0, EVENT_SLOTS);
 
-  // What the counter is allowed to claim. Without a cap the server's total is the whole
-  // matching set. With one, only the page we hold has been priced, so the number is a floor
-  // and the wording has to say which of the two it is rather than passing a page off as a total.
-  const capped = cap !== null;
   return {
     list: [...front, ...list],
-    count: (capped ? list.length : total) + front.length,
-    more: total > items.length,
+    // The number on the wish page and at the head of the stack.
+    count: (cap === null ? total : list.length) + front.length,
+    more: cap === null && total > items.length,
     eventsFailed,
-    note: [
-      capped && total > items.length ? `Auf den Preis geprüft sind erst ${items.length} von ${total} Orten.` : null,
-      capped && events.some((ev) => !withinBudget(ev, cap)) ? "Termine ohne Preisangabe fehlen hier." : null,
-    ].filter(Boolean).join(" ") || null,
   };
 }
 
 /**
- * One page of places as they go into the stack: over the budget out, then ranked.
+ * Places as they go into the stack: over the budget out, then ranked.
  *
  * The budget cap is applied here rather than on the server. `/api/outings` has no price
  * filter, and giving it one would mean deciding server-side what an absent fee means — which
@@ -181,15 +175,9 @@ export function decide(card, how) {
   }
 }
 
-/**
- * "Vorschlag 3 von 180", over the whole stack and not only the page in hand. With a budget the
- * end is not known until every page has been priced, so then it is only "Vorschlag 3".
- */
-export function position() {
-  const at = `Vorschlag ${deck.seen + 1}`;
-  if (!deck.more) return `${at} von ${deck.seen + deck.list.length}`;
-  return budgetCap(setup.budget) === null ? `${at} von ${deck.total + deck.removed}` : at;
-}
+/** "Vorschlag 3 von 180", over the whole stack and not only the page in hand. */
+export const position = () =>
+  `Vorschlag ${deck.seen + 1} von ${deck.more ? deck.total + deck.removed : deck.seen + deck.list.length}`;
 
 let loading = null;
 
@@ -217,8 +205,6 @@ async function nextCards() {
     const fresh = arrange(items.filter((o) => !deck.decided.has(refOf(o)) && !held.has(refOf(o))));
     if (fresh.length) {
       deck.list = [...deck.list, ...fresh];
-      // With a budget only what is loaded has been priced, so the count grows with it.
-      if (budgetCap(setup.budget) !== null) deck.total += fresh.length;
       return;
     }
     if (!deck.more) return;

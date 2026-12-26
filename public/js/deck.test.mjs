@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, "localStorage", {
 const api = await import("./api.js");
 const { clear: clearGuest } = await import("./guest.js");
 const state = await import("./state.js");
-const { decide, deck, ensureDeck, invalidateDeck, isSoon, loadMore, position } = await import("./deck.js");
+const { decide, deck, ensureDeck, fetchStack, invalidateDeck, isSoon, loadMore, position } = await import("./deck.js");
 
 function server(t, { places = 12, events = [], guest = false } = {}) {
   const all = Array.from({ length: places }, (_, i) => ({
@@ -193,6 +193,26 @@ test("the stack goes on until every match was seen, and skips none", async (t) =
   }
   assert.deepEqual([...seen].sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i + 1), "each once");
   assert.equal(deck.seen, 12);
+});
+
+test("with a budget the wish page and the stack give one number, and it is the end of the stack", async (t) => {
+  for (const guest of [false, true]) {
+    const world = server(t, { places: 23, guest });
+    for (const o of world.all) o.admission = o.id % 2 ? "free" : "usually_charged";
+    state.setSetup({ budget: "frei" });
+    const { count } = await fetchStack();
+    await ensureDeck();
+    assert.equal(count, 12);
+    assert.equal(position(), "Vorschlag 1 von 12");
+    let seen = 0;
+    while (deck.list.length || deck.more) {
+      if (!deck.list.length) { await loadMore(); continue; }
+      assert.equal(position(), `Vorschlag ${seen + 1} von 12`);
+      decide(deck.list[0], "ja");
+      seen += 1;
+    }
+    assert.equal(seen, count);
+  }
 });
 
 test("coming back to the stack deals no card a second time, a new search does", async (t) => {
