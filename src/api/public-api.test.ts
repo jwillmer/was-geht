@@ -15,7 +15,7 @@ import { PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
 import { handlePublic, openReadOnlyDb } from "./public.ts";
 
 /**
- * `/api/public/v1/*`, driven over real HTTP with `handlePublic` mounted the way `server.ts`
+ * `/api/public/v1/*`, driven over real HTTP with `handlePublic` mounted the way `app.ts`
  * is to mount it: first, and answering 404 itself for what it does not know under the prefix. The
  * database is a file seeded through a writable handle and served through `openReadOnlyDb`.
  */

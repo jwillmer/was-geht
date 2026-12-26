@@ -22,7 +22,7 @@ import {
  * RIGHTS. Everything this stage stores is copyrighted by somebody, and we hold no licence for
  * it, so every row carries `rights = 'unverified'`, the page it came from, and NULL in
  * `licence`, `attribution` and `author`. THE APP SHOWS THESE ROWS TO NOBODY (`freeImagesOnly`
- * in `src/api/server.ts`), they are in no export, and `photos:purge-unverified` removes them.
+ * in `src/api/app.ts`), they are in no export, and `photos:purge-unverified` removes them.
  * The stage is not part of any scheduled run.
  *
  * THE ACCURACY GATE IS THE HARD PART, and it matters more than the rights question. A

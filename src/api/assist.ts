@@ -21,7 +21,7 @@ import { localDay } from "../core/time.ts";
  * family's own history lives and the assistant keeps no copy of it. A key writes as the member
  * who created it, into their household; the env token writes as `HOUSEHOLD_USER_ID`.
  *
- * EXACTLY THESE ROUTES, by method and path. `server.ts` lets an assist caller through its gate
+ * EXACTLY THESE ROUTES, by method and path. `app.ts` lets an assist caller through its gate
  * only for an entry of this table (or one of the read token's GETs), so every other write the app
  * has — discards, the roster, lists, push, facts, sync — stays refused, including any route added
  * later. Each handler calls the same core function the app's own route calls; the rules that

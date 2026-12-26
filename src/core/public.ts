@@ -644,7 +644,7 @@ function toPublicEvent(e: EventCard, places: Set<number>, origin: string): Publi
 
 /**
  * Termine, as the app's own calendar reads them: `listEvents` with the route's defaults
- * (`/api/events` in `api/server.ts`: within 60 minutes' drive, full events left out), so the
+ * (`/api/events` in `api/app.ts`: within 60 minutes' drive, full events left out), so the
  * family filter, the "not over yet" cut-off and the host and town matches are the app's. Without
  * `from`/`to` the window is `MAX_RANGE_DAYS` ahead rather than the deck's 14 — a dataset, not
  * a weekend plan.

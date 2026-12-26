@@ -5,14 +5,14 @@
  * touch is not that user: it may look, favourite, record a visit, snooze and bookmark, and that
  * is all. This list is the one place that says so, and it is DENY BY DEFAULT: `deviceMay`
  * answers false for anything not listed here as `allow`, so a route somebody adds next year is
- * closed to devices until a person opens it. `routes.test.ts` reads `server.ts` and fails on any
- * route literal that is missing here, so the list cannot silently fall behind.
+ * closed to devices until a person opens it. A route that is missing here
+ * altogether does not exist: `app.ts` answers 404 for it, wherever its handler is written.
  *
  * Paths are templates: `:id` is digits, `:slug` is one path segment (a place by id or slug),
- * exactly the shapes the regular expressions in `server.ts` accept.
+ * exactly the shapes the regular expressions in `app.ts` accept.
  *
  * Pages, `/media/`, `/tiles/` and the static assets are not routed here: the check in
- * `server.ts` applies to `/api/` and `/auth/` only. The server is the only enforcement; the UI
+ * `app.ts` applies to `/api/` and `/auth/` only. The server is the only enforcement; the UI
  * hiding buttons on a device is a courtesy.
  *
  * `/tiles/<name>.pmtiles` (the map, `src/api/tiles.ts`) is in that static class on purpose, next
@@ -22,7 +22,7 @@
  * anonymous guest should open `/tiles/` with them, because a guest's card shows both.
  *
  * WHETHER AN ANONYMOUS GUEST MAY USE IT, the same way. With `WASGEHT_PUBLIC=on` somebody with
- * no session, no device cookie and no bearer token may read the app (`server.ts`, the gate).
+ * no session, no device cookie and no bearer token may read the app (`app.ts`, the gate).
  * `anon` is deny by default exactly like `device`: an entry without `anon: "allow"` answers a
  * guest with 401 `{reason: "guest"}`, so a route added next year stays closed to strangers until
  * a person opens it here. Only reads of the corpus are open: nothing a household wrote, and no
@@ -133,7 +133,7 @@ export const ROUTE_CLASSES: readonly RouteClass[] = [
   { method: "POST", path: "/api/assist/unsnooze", device: "deny" },
 ];
 
-/** A template as an anchored expression with the same segment shapes `server.ts` matches. */
+/** A template as an anchored expression with the same segment shapes `app.ts` matches. */
 const compile = (template: string): RegExp =>
   new RegExp(
     `^${template

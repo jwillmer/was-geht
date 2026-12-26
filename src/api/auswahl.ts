@@ -48,7 +48,7 @@ export function parseSelection(raw: string | null): Ref[] | string {
 
 /**
  * Each ref looked up for `userId`, in the order given. `freeImagesOnly` for a viewer who may not
- * see unverified pictures (everybody; see `freeImagesOnly` in `server.ts`).
+ * see unverified pictures (everybody; see `freeImagesOnly` in `app.ts`).
  */
 export function selection(
   db: Db,

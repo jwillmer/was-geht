@@ -244,8 +244,8 @@ async function sweepFragments(root: string): Promise<number> {
 /**
  * Where the renditions live, derived rather than configured.
  *
- * The same derivation `src/api/server.ts` and `photos-store.ts` both make, and repeated for the
- * same reason server.ts repeats it: `photos-store.ts` imports `sharp`, and the Dockerfile is
+ * The same derivation `src/api/config.ts` and `photos-store.ts` both make, and repeated for the
+ * same reason config.ts repeats it: `photos-store.ts` imports `sharp`, and the Dockerfile is
  * explicit that the server never loads that native module. The rule is one line and it is stated
  * in three places rather than one shared place that would drag a decoder into the API process.
  */

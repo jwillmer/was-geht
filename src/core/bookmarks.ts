@@ -92,7 +92,7 @@ export function listBookmarks(
   db: Db,
   userId: number,
   now: Date = new Date(),
-  /** Free pictures only; `server.ts` asks for this on every read. */
+  /** Free pictures only; `app.ts` asks for this on every read. */
   opts: { freeImagesOnly?: boolean } = {},
 ): BookmarkCard[] {
   const rows = db

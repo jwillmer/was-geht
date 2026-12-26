@@ -544,7 +544,7 @@ export type Viewer = {
    * Whether this is the account that inherited the household.
    *
    * The corpus — what is published, what has been ruled out for everybody — is the owner's to
-   * curate; see the discard route in `server.ts`. Everything else in the app is per account
+   * curate; see the discard route in `app.ts`. Everything else in the app is per account
    * and asks nobody's permission.
    */
   isOwner: boolean;

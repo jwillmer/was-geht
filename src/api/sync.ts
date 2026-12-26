@@ -11,7 +11,7 @@ import {
 import type { TableSpec } from "../sync/tables.ts";
 import { SYNC_TABLES, specFor, verifySchema } from "../sync/tables.ts";
 import type { SyncGate } from "../sync/token.ts";
-import { bearerFrom, refusalLine, syncGateFrom, syncStartupLine, tokenAccepted } from "../sync/token.ts";
+import { bearerFrom, refusalLine, syncGateFrom, tokenAccepted } from "../sync/token.ts";
 import {
   MAX_BLOB_BYTES,
   MAX_BODY_BYTES,
@@ -36,7 +36,7 @@ import {
  * tables are not merely unlisted, they are listed as forbidden and a test asserts the two lists
  * do not intersect.
  *
- * WIRING. One line in `src/api/server.ts`, and it belongs ABOVE the sign-in gate:
+ * WIRING. One line in `src/api/app.ts`, and it belongs ABOVE the sign-in gate:
  *
  *     if (path.startsWith(SYNC_PREFIX)) { await routeSync(path, req, res, db); return; }
  *
@@ -50,20 +50,11 @@ export const SYNC_PREFIX = "/api/sync/";
 /** Read once at import, exactly as `authFromEnv` and `vapidFromEnv` are. */
 export const syncGate: SyncGate = syncGateFrom(process.env);
 
-/**
- * One line for the boot log, beside the push and sign-in lines `server.ts` already prints.
- *
- * Worth printing even when the answer is "off": a token that was set and is too short leaves the
- * endpoint disabled, and without this the only symptom is a push that says 404 on a machine
- * where somebody is certain they configured it.
- */
-export const syncBootLine = (): string => syncStartupLine(syncGate);
-
 const json = (res: ServerResponse, status: number, body: unknown): void => {
   const payload = Buffer.from(JSON.stringify(body), "utf8");
   const accepts = String(res.req?.headers["accept-encoding"] ?? "").includes("gzip");
   // The plan answer for `poi` can be a megabyte of keys. Everything else here is a few hundred
-  // bytes, hence the same floor `server.ts` uses rather than compressing unconditionally.
+  // bytes, hence the same floor `http.ts` uses rather than compressing unconditionally.
   if (accepts && payload.length >= 1_400) {
     const packed = gzipSync(payload);
     res.writeHead(status, {

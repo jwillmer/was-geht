@@ -110,15 +110,13 @@ The pattern this project explicitly forbids, still present in one place:
 - A cold Ollama hangs interactive search for **120 s** (`ollama.ts:468` hardcodes the pipeline's
   timeout); Ollama availability is cached for the whole process lifetime, so down-at-boot means
   substring search until the container restarts.
-- `discard`/`undiscard` are two writes with no transaction (`server.ts:652`, `:681`).
+- `discard`/`undiscard` are two writes with no transaction (the two routes in `src/api/app.ts`).
 - Un-marking a Termin from Listen passes a partial object (`listen.js:184`), so a failed rollback
   renders "Termin 412" with no date — and a null date reads as "still ahead", so it never expires.
 - A push tap on any browser without `WindowClient.navigate()` dispatches `wg:navigate` and
   **nothing listens for it**.
 - A Termin's Beleg line renders `ev.licence`/`ev.attribution`, which `SELECT_LIST` never selects.
 - One geocoded row flips "Nach Gegend" to a near-empty view (`flecken.js:82` uses `.some()`).
-- `.woff2` is in neither the MIME map nor the cache list — 232 KB of fonts served as
-  `application/octet-stream` and revalidated on every open.
 
 ## Phone performance
 
@@ -133,8 +131,8 @@ The pattern this project explicitly forbids, still present in one place:
   with no in-flight dedup, from two callers.
 - Listen refetches ~926 outings + 400 events after every action, to filter client-side for
   snoozed rows that `corpus()` already has.
-- Every static request re-reads, re-hashes and re-gzips 19 files off a Docker bind mount,
-  including on 304s.
+- What a browser may not keep for good (the page itself, fonts, icons, the service worker) is read,
+  hashed and gzipped again for every request, also for a 304. Scripts and styles no longer are.
 
 ## Content gaps
 

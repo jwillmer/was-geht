@@ -20,7 +20,7 @@ import type { pairingFailureLimit } from "./devices.ts";
 /**
  * The household routes' answers (`/api/household/...`), as plain functions over the database.
  *
- * `server.ts` matches the paths, refuses everybody but a signed-in person, and reads the body;
+ * `app.ts` matches the paths, refuses everybody but a signed-in person, and reads the body;
  * these turn that into a status and a body. Nothing here logs, and no answer carries an e-mail,
  * a code hash or a key hash: names are first names (`core/household.ts`), and a code or a key
  * is in exactly one answer, the one that made it.

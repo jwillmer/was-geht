@@ -49,7 +49,7 @@ export function syncGateFrom(env: NodeJS.ProcessEnv): SyncGate {
 /**
  * `WASGEHT_READ_TOKEN`, under exactly the same rules: no default, the same floor, and too short
  * means off rather than a refusal to boot. It opens three read-only routes for another service
- * on the home network; `server.ts` owns which.
+ * on the home network; `api/config.ts` owns which.
  */
 export function readGateFrom(env: NodeJS.ProcessEnv): SyncGate {
   return gateFrom(env["WASGEHT_READ_TOKEN"]);
@@ -57,7 +57,7 @@ export function readGateFrom(env: NodeJS.ProcessEnv): SyncGate {
 
 /**
  * `WASGEHT_ASSIST_TOKEN`, under exactly the same rules. It opens what the read token opens plus a
- * handful of household writes for the voice assistant; `server.ts` and `api/assist.ts` own which.
+ * handful of household writes for the voice assistant; `api/config.ts` and `api/assist.ts` own which.
  */
 export function assistGateFrom(env: NodeJS.ProcessEnv): SyncGate {
   return gateFrom(env["WASGEHT_ASSIST_TOKEN"]);

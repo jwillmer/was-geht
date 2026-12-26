@@ -12,7 +12,7 @@ export type Reason = (typeof HARD_REASONS)[number] | (typeof SOFT_REASONS)[numbe
 
 /**
  * The reasons an owner-household discard retires a place for EVERYBODY (the discard route in
- * `src/api/server.ts`); any other reason of theirs is a private household exclusion.
+ * `src/api/app.ts`); any other reason of theirs is a private household exclusion.
  *
  * The hard reasons, plus `gone` and `junk_source`: a place that no longer exists, or that only
  * a junk source ever claimed, is a fact about the place, not one family's taste or distance.

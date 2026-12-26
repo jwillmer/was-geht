@@ -184,7 +184,7 @@ export function keyString(values: WireRow): string {
 /**
  * A rendition file name, and nothing else.
  *
- * The same pattern `src/api/server.ts` matches `/media/` against, for the same reason: the name
+ * The same pattern `src/api/static.ts` matches `/media/` against, for the same reason: the name
  * is checked against a strict shape rather than joined to a directory and normalised
  * afterwards, so there is no traversal to get wrong. `photos-store.ts` is where the shape comes
  * from — `<stem>-<width>.webp`, the stem a hash of the source URL — and this file deliberately
