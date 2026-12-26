@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setGuestSession } from "./api.js";
 import {
-  capListItems, guardPush, importCounts, importedLine, importQuestion, isGuestRefusal, overCapLine, postImport, refusalLine, runImport,
+  capListItems, guardPush, importCounts, importedLine, importQuestion, isGuestRefusal, overCapLine, postImport, refusalLine, runImport, savedText,
 } from "./guest-ui.js";
 
 /**
@@ -134,4 +134,22 @@ test("the places of all lists together are capped at 2000, oldest left out and c
   // Under the cap nothing changes.
   const small = { lists: [{ id: -2, name: "A", items: [1, 2] }] };
   assert.equal(capListItems(small, {}).payload, small);
+});
+
+test("a guest hears once that an entry stays on this device, a member never", (t) => {
+  const stored = new Map();
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true, value: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) },
+  });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else delete globalThis.localStorage;
+    setGuestSession(false);
+  });
+  setGuestSession(false);
+  assert.equal(savedText(), "Gespeichert.");
+  setGuestSession(true);
+  assert.equal(savedText(), "Gespeichert. Das bleibt auf diesem Gerät.");
+  assert.equal(savedText(), "Gespeichert.");
 });

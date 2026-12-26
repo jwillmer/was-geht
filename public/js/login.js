@@ -29,7 +29,7 @@ const REASONS = Object.assign(Object.create(null), {
   },
   fehler: {
     title: "Anmeldung fehlgeschlagen",
-    body: "Da ist etwas dazwischengekommen. Versuch es nochmal — wenn es bleibt, hilft ein Blick ins Server-Log.",
+    body: "Da ist etwas dazwischengekommen. Versuch es in ein paar Minuten noch einmal.",
   },
 });
 

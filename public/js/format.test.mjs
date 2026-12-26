@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { creditText, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, thumb } from "./format.js";
+import { creditText, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, reminderPhrase, thumb } from "./format.js";
 
 /**
  * The rendition-or-remote decision, which is the one that decides whether a phone shows a
@@ -226,4 +226,23 @@ test("an organiser's stand-in picture is not labelled as a photo BY the organise
   );
   assert.equal(shot.kind, "Foto aus der Gegend");
   assert.equal(shot.borrowed, true);
+});
+
+test("a bell promises a reminder only where this phone will ring", () => {
+  const morning = new Date(2026, 11, 10, 9);
+  const evening = new Date(2026, 11, 10, 19);
+  const phone = { bell: true, rings: true };
+  const quiet = { bell: true, rings: false };
+  for (const [day, who, now, want] of [
+    ["2026-12-14", phone, morning, "Erinnerung am Vortag um 18 Uhr"],
+    ["2026-12-11", phone, morning, "Erinnerung heute um 18 Uhr"],
+    ["2026-12-11", phone, evening, "steht unter der Glocke"],
+    ["2026-12-14", quiet, morning, "am Vortag unter der Glocke"],
+    ["2026-12-11", quiet, morning, "steht unter der Glocke"],
+    // A guest and a paired tablet have no bell.
+    ["2026-12-14", {}, morning, null],
+    ["2026-12-10", {}, morning, "läuft heute"],
+  ]) {
+    assert.equal(reminderPhrase({ next_occurrence: day }, who, now), want, `${day} ${JSON.stringify(who)}`);
+  }
 });

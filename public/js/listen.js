@@ -59,7 +59,7 @@ export async function renderListen(root, { navigate }) {
     pad.append(stateBlock(
       listsError.offline ? "Kein Netz." : "Listen konnten nicht geladen werden.",
       listsError.offline
-        ? "Listen liegen auf dem Server, in eurem Haushalt. Ohne Verbindung geht das nicht."
+        ? "Ohne Internet können wir eure Listen gerade nicht laden."
         : listsError.message,
       h("button.btn", { type: "button", onclick: redraw }, "Nochmal")));
   } else if (!lists.length) {
@@ -118,7 +118,7 @@ function collectionCard(collection, open, redraw) {
     h("p.note", { style: "margin:3px 0 0" },
       collection.kind === "favourites"
         ? "Nach rechts gewischt oder mit dem Stern gemerkt."
-        : "Selbst angelegt · für den ganzen Haushalt."),
+        : api.guestSession() ? "Selbst angelegt." : "Selbst angelegt · für den ganzen Haushalt."),
     pills);
 
   collectionMembers(collection).then(({ items, complete }) => {
@@ -218,8 +218,10 @@ async function fillSystemLists(slot, open, navigate) {
     systemCard(
       "Vorgemerkte Termine",
       `${markedEvents().length} gemerkt`,
-      "Mit der Glocke gemerkt — für den ganzen Haushalt. Die Erinnerung kommt am Vortag um 18 Uhr. "
-      + "Termine verschwinden von allein, wenn ihr Tag vorbei ist.",
+      api.guestSession()
+        ? "Termine verschwinden von allein, wenn ihr Tag vorbei ist. Erinnern kann die App nur mit Konto."
+        : "Mit der Glocke gemerkt, für den ganzen Haushalt. Termine verschwinden von allein, wenn ihr Tag "
+          + "vorbei ist. Ob dieses Telefon euch am Vortag erinnert, stellt ihr auf „Termine“ unter der Glocke ein.",
       markedRows(events), (row) => navigate(`#/termin/${row.id}`),
       "Nichts vorgemerkt.",
       (row) => ({
@@ -419,7 +421,7 @@ export function newListSheet(onDone, outingToAdd = null) {
       }
     };
     return [
-      h("p.note", { style: "margin:0" }, "Listen gehören zum Haushalt — alle Mitglieder sehen sie."),
+      api.guestSession() ? null : h("p.note", { style: "margin:0" }, "Alle in eurem Haushalt sehen diese Liste."),
       h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: create }, "Anlegen")),
     ];
   }, { focusField: true });
@@ -479,7 +481,7 @@ export function listPickerSheet(outing, onDone) {
     });
 
     return [
-      h("p.note", { style: "margin:0" }, `${outing.name} — Listen gehören zum Haushalt.`),
+      h("p.note", { style: "margin:0" }, outing.name),
       rows,
       deviceMayUi("newList")
         ? h("div.stack-v", { style: "gap:var(--sp-7);border-top:1px solid var(--line);padding-top:13px" },

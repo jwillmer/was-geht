@@ -15,6 +15,7 @@ import {
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, openIntro, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
+import { savedText } from "./guest-ui.js";
 import { listPickerSheet } from "./listen.js";
 import { photoButton } from "./upload.js";
 import {
@@ -286,8 +287,8 @@ async function answer(root, outing, def, value, ctx) {
 
     toast(res?.queued
       ? `„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`
-      : `„${def.label}“ erfasst · im Haushalt.`, {
-      label: "Zurück",
+      : savedText(), {
+      label: "Rückgängig",
       run: () => undoAnswer(root, fresh, def, ctx),
     });
   } catch (err) {
@@ -418,7 +419,7 @@ function footer(root, outing, ctx) {
       await setFavourite(outing, !on);
       on = !on;
       drawStar();
-      toast(on ? "Als Favorit gespeichert · im Haushalt." : "Kein Favorit mehr.");
+      toast(on ? "Gemerkt. Steht unter Listen." : "Nicht mehr gemerkt.");
     } catch (err) {
       toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
     } finally {

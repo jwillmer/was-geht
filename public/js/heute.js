@@ -23,7 +23,7 @@ import {
   cache, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
-import { eventRow, markNote } from "./termine.js";
+import { eventRow, markHint, markToast } from "./termine.js";
 import { clear, fill, h, keepFocus, loadingBlock, section, stateBlock, toast } from "./ui.js";
 
 const HOURS = ["Zwei Stunden", "Halber Tag", "Ganzer Tag"];
@@ -62,17 +62,17 @@ export async function renderStart(view, ctx) {
   // the page draws either way, and says which of the two it is.
   //
   // The start page is the UNFILTERED view and shows every Termin that is on today, however
-  // much it costs and whatever the family last asked the deck for. Only the ring narrows it,
-  // because a Termin two hours away is not on today in any useful sense.
+  // much it costs and whatever the family last asked the deck for. Only the distance narrows it,
+  // to the same hour the Termine tab uses: two screens that disagree about what is on today
+  // would make one of them wrong.
   //
   // `limit` has to be big enough that today's set cannot be cut off by the fortnight sharing
   // the same call — the rows come back sorted by start, so a small limit truncates the FUTURE
-  // first, but only until a fortnight holds more than the limit. 32 Termine in the next
-  // fourteen days at the widest ring, so 200 is slack, not a guess.
+  // first, but only until a fortnight holds more than the limit.
   let events = [];
   let failed = false;
   try {
-    events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+    events = await api.listEvents({ maxDriveMinutes: 60, withinDays: 14, limit: 400 });
   } catch {
     failed = true;
   }
@@ -101,25 +101,30 @@ export async function renderStart(view, ctx) {
               failed
                 ? "Die Termine konnten gerade nicht geladen werden."
                 : next
-                  ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
-                  : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
-                    + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."),
+                  ? `Heute haben wir keinen Termin gefunden. Der nächste: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
+                  : "Für die nächsten zwei Wochen haben wir hier keinen Termin gefunden. Es kann trotzdem etwas geben."),
             failed
               ? h("button.btn", { type: "button", style: "margin-top:12px", onclick: () => renderStart(view, ctx) }, "Nochmal")
               : null)])),
 
       h("section.stack-v.start-go",
         h("p.note", { style: "margin:0;font-size:var(--fs-base)" },
-          "Sonst gilt: zwei Wischer weit weg von einem Ausflug. Sagt kurz, wie der Tag aussehen "
-          + "soll — dann kommen die Karten."),
+          "Ausflüge mit Kindern rund um Reutlingen. Sagt uns, wie viel Zeit ihr habt, dann schlagen "
+          + "wir etwas vor."),
         h("button.btn.primary.bigaction", {
           type: "button",
           onclick: () => ctx.navigate("#/einstellen"),
         }, h("b", "Ausflug suchen"), h("small", "Zeit · Lust · wer dabei ist")),
-        h("button.btn.bigaction", {
-          type: "button",
-          onclick: () => { setSetup({ started: true }); ctx.navigate("#/stapel"); },
-        }, h("b", "Wie letztes Mal"), h("small", setupSummary())))));
+        // Nobody's first visit has a last time: one start, not two.
+        setup.started
+          ? h("button.btn.bigaction", { type: "button", onclick: () => ctx.navigate("#/stapel") },
+            h("b", "Wie letztes Mal"), h("small", setupSummary()))
+          : null),
+
+      h("nav.legalline", { "aria-label": "Rechtliches" },
+        h("a", { href: "/datenschutz" }, "Datenschutz"),
+        h("a", { href: "/impressum" }, "Impressum"),
+        h("a", { href: "/daten" }, "Offene Daten"))));
   };
 
   draw();
@@ -417,7 +422,7 @@ function drawDeck(view, ctx) {
         ? h("b", marked ? "Vorgemerkt" : "Vormerken")
         : h("b", "Da fahren wir hin"),
       h("small", !current ? "" : isEvent(current)
-        ? (marked ? "nochmal tippen hebt auf" : "Erinnerung am Vortag")
+        ? (marked ? "nochmal tippen hebt auf" : markHint(current))
         : navTarget(current).short))),
     deck.eventsFailed ? h("p.deck-hint", "Termine konnten gerade nicht geladen werden.") : null,
     h("p.deck-hint", isEvent(current)
@@ -671,9 +676,7 @@ async function take(outing, view, ctx) {
     invalidateNotifs();
     decide(outing, "ja");
     repaint();
-    toast(on
-      ? `„${outing.title}“ vorgemerkt · ${markNote(outing).replace("Vorgemerkt · ", "")}.`
-      : `„${outing.title}“ ist nicht mehr vorgemerkt.`);
+    toast(markToast(outing, on));
     return;
   }
 

@@ -1173,6 +1173,23 @@ export const weeksSince = (iso) => {
   return Math.floor((Date.now() - d.getTime()) / (7 * 86400000));
 };
 
+/**
+ * What a bell on a Termin promises, in one phrase; null when it only puts it on the list.
+ *
+ * "Erinnerung" is said only where this phone will ring: `rings` is a phone that allowed
+ * notifications. `bell` is a phone with the tray under the bell, which names a marked Termin from
+ * the day before. A guest and a paired tablet have neither. After 18 o'clock on the evening
+ * before, the reminder has already gone out and is not promised again.
+ */
+export function reminderPhrase(ev, { bell = false, rings = false } = {}, now = new Date()) {
+  const d = dayDiff(ev.next_occurrence, now);
+  if (d === 0) return "läuft heute";
+  if (!bell) return null;
+  if (rings && d === 1 && now.getHours() < 18) return "Erinnerung heute um 18 Uhr";
+  if (rings && d > 1) return "Erinnerung am Vortag um 18 Uhr";
+  return d === 1 ? "steht unter der Glocke" : "am Vortag unter der Glocke";
+}
+
 /** Navigation targets the car park where we have one, and says so when we do not. */
 export function navTarget(o) {
   const hasParking = o.parking_lat !== null && o.parking_lat !== undefined

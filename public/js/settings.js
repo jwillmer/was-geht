@@ -20,21 +20,13 @@ import * as api from "./api.js";
 import { household, humanDate, PAYOFF_LABELS, payoffLabel } from "./format.js";
 import { invalidateDeck } from "./deck.js";
 import { markLine } from "./cards.js";
-import { accountNeeded, guestLine } from "./guest-ui.js";
+import { guestLine } from "./guest-ui.js";
 import { photoLinks } from "./review.js";
 import { householdError, householdTitle, previewLines, PENDING_KEY, whenLabel } from "./household.js";
 import {
   cache, checkHousehold, forgetAccount, invalidatePeople, isDevice, meta, people, rememberMembers,
 } from "./state.js";
 import { clear, fill, h, keepFocus, openScreen, openSheet, s, section, toast } from "./ui.js";
-
-/** Rows the mock reserves space for. None of them do anything yet, and they say so. */
-const LATER = [
-  ["Zuhause & Fahrzeiten", "Startadresse und Ringe (10/20/40/60 Min) ändern."],
-  ["Wetterquelle", "Welche Vorhersage das Wetterfenster füttert."],
-  ["Offline-Vorrat", "Kartenausschnitt und Bilder für die Alb vorladen."],
-  ["Daten & Abgleich", "Letzter Abgleich beider Telefone, Stand der Datenbank."],
-];
 
 /** The gear. The header owns the button; this file owns the glyph. */
 export const gearIcon = () => s("svg", {
@@ -55,14 +47,14 @@ s("circle", { cx: 12, cy: 10.45, r: 2.7 }));
  */
 export function openSettings({ refresh, focus = null } = {}) {
   // A guest's family, lists and visits live in this browser and work as they are. Tablets and
-  // a shared household are kept with an account, so those sections say so instead of
-  // offering buttons the server would refuse.
+  // a shared household are kept with an account: `guestLine` names them once at the top, and
+  // their sections, whose buttons the server would refuse, are left out.
   const guest = api.guestSession();
   openSheet("Einstellungen", (close) => {
     return [
       guest ? guestLine() : null,
 
-      section("Familie", "gilt für den ganzen Haushalt",
+      section("Familie", guest ? "bleibt auf diesem Gerät" : "gilt für den ganzen Haushalt",
         h("button.linkrow", {
           type: "button",
           // The screen sits below the sheet layer, so the sheet has to step aside first.
@@ -71,25 +63,12 @@ export function openSettings({ refresh, focus = null } = {}) {
         h("span.nm", h("b", "Wer gehört dazu"), h("span", householdLine())),
         h("span.mono.dim", "→"))),
 
-      guest
-        ? accountNeeded("Geräte", "Ein Tablet an der Wand stöbert als dein Konto.")
-        : devicesSection(),
-
-      guest
-        ? accountNeeded("Haushalt", "Mit Konto teilt ihr Listen und Besuche auf mehreren Telefonen.")
-        : isDevice() ? null : sharingSection({ focus }),
-
-      section("Später hier", null,
-        h("div.stack-v", { style: "gap:var(--sp-6)" }, ...LATER.map(([name, note]) =>
-          h("button.linkrow.dashed", {
-            type: "button",
-            onclick: () => toast(`„${name}“ ist noch nicht gebaut — der Platz ist reserviert.`),
-          },
-          h("span.nm", h("b", name), h("span", note)))))),
+      guest ? null : devicesSection(),
+      guest || isDevice() ? null : sharingSection({ focus }),
 
       guest ? null : photoLinks(),
       accountSection(),
-      sourceSection(),
+      aboutSection(),
       footerLine(),
     ];
   }, { wide: true });
@@ -580,14 +559,20 @@ function householdLine() {
   return shown.join(", ") + (rest ? ` +${rest} weitere` : "");
 }
 
-/** The app is open source, and this is where somebody using it finds that out. */
-const sourceSection = () =>
-  section("Über die App", null,
+const pageRow = (href, name, note) =>
+  h("a.linkrow", { href }, h("span.nm", h("b", name), h("span", note)), h("span.mono.dim", "→"));
+
+/** What the app does with data, who runs it, and, last, that it is open source. */
+const aboutSection = () =>
+  section("Über die App", null, h("div.stack-v", { style: "gap:var(--sp-6)" },
+    pageRow("/datenschutz", "Datenschutz", "Was gespeichert wird und wo."),
+    pageRow("/impressum", "Impressum", "Wer die App betreibt."),
+    pageRow("/daten", "Offene Daten", "Woher die Orte und Termine kommen."),
     h("a.linkrow", {
       href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
     },
     h("span.nm", h("b", "Quellcode auf GitHub"), h("span", "Open Source. Fehler melden oder für die eigene Region anpassen.")),
-    h("span.mono.dim", "↗")));
+    h("span.mono.dim", "↗"))));
 
 /**
  * The footer: what this app is, how much of the region it holds, and how old that is.
@@ -641,8 +626,8 @@ function openHousehold({ refresh } = {}) {
 
     fill(body,
       h("p.note", { style: "margin:0" },
-        "Das Alter zählt aus dem Geburtsjahr mit, die Vorlieben sortieren den Stapel. "
-        + "Beide Telefone sehen dieselben Personen."),
+        "Das Alter zählt aus dem Geburtsjahr von allein mit. "
+        + (api.guestSession() ? "Die Angaben bleiben auf diesem Gerät." : "Alle im Haushalt sehen dieselben Personen.")),
 
       known ? null : h("div.panel.dashed",
         h("p.note", { style: "margin:0" },
@@ -801,7 +786,7 @@ async function personSheet(person, redraw) {
     drawTags();
 
     const noteField = h("input", {
-      type: "text", value: draft.note, "aria-label": "Was zu beachten ist",
+      type: "text", value: draft.note, "aria-label": "Was ist wichtig?",
       placeholder: "z. B. kurzer Weg, Bank unterwegs",
       oninput: (e) => { draft.note = e.target.value; },
     });
@@ -844,7 +829,7 @@ async function personSheet(person, redraw) {
         tags.length
           ? tagRow
           : h("p.note", { style: "margin:0" }, "Die Payoff-Liste kommt vom Server — ohne Verbindung gibt es hier nichts zu wählen.")),
-      section("Was zu beachten ist", "steht später im Detailblatt", noteField),
+      section("Was ist wichtig?", null, noteField),
       section("Gehört zum", null, scopeRow),
       saveBtn,
       isNew ? null : removeButton(person, close, redraw),
@@ -900,7 +885,7 @@ async function reloadRoster() {
  */
 function personError(err, what) {
   if (err?.offline) {
-    return "Ohne Verbindung geht das nicht — die Personen liegen auf dem Server, im Haushalt.";
+    return "Ohne Internet geht das gerade nicht.";
   }
   if (err?.status === 409) {
     // 409 covers deleting the last resident adult and demoting one — to a child, or to a

@@ -998,6 +998,13 @@ a { color: var(--accent); }
    stands beside today as a panel instead (see "a wall tablet" below). */
 .start-go { gap: var(--sp-8); border-top: 1px solid var(--line); padding-top: 16px; }
 
+/* Datenschutz, Impressum, Offene Daten: one quiet line at the end of the start page. */
+.legalline { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--sp-10); }
+.legalline a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  font-size: var(--fs-xs); color: var(--ink3); text-underline-offset: 3px;
+}
+
 .chip.sm.back { align-self: flex-start; }
 
 /* ── a Termin, as a row ─────────────────────────────────────────────────────────── */
@@ -1455,14 +1462,15 @@ a { color: var(--accent); }
   .pad.start {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "day go" "today go";
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "day go" "today go" "legal legal";
     align-items: start;
     column-gap: 28px;
     padding-top: 20px;
   }
   .pad.start > .daylight { grid-area: day; }
   .pad.start > .start-today { grid-area: today; }
+  .pad.start > .legalline { grid-area: legal; }
   .start-go {
     grid-area: go;
     position: sticky; top: 20px;
@@ -1508,11 +1516,12 @@ a { color: var(--accent); }
   .start-today > .spread, .start-today > .panel { grid-column: 1 / -1; }
 }
 
-/* GUESTS (guest-ui.js). The one line Einstellungen shows a visitor without an account, the
-   stand-in for a section only an account may use, and the import sheet after sign-in. Quiet on
-   purpose: being a guest is a normal way to use the app, not a warning. */
-.guestline, .guestneed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); }
-.guestline .btn, .guestneed .btn { text-decoration: none; }
+/* GUESTS (guest-ui.js). The panel Einstellungen shows a visitor without an account, and the
+   import sheet after sign-in. Quiet on purpose: being a guest is a normal way to use the app,
+   not a warning. */
+.guestline { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); }
+.guestline .btn { text-decoration: none; }
+.guestadds { margin: 0; padding-left: 1.2em; }
 .guestimport-cap { color: var(--ink2); }
 .guestimport-status { margin: 0; color: var(--ink); }
 .guestimport-actions { gap: var(--sp-6); flex-wrap: wrap; }

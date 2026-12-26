@@ -144,10 +144,10 @@ export function openNotifs(ctx, { onClose } = {}) {
         ? null
         : h("div.panel.dashed", { style: "border-radius:14px" },
           h("p.note", { style: "margin:0" },
-            "Nichts Neues. Merkt euch einen Termin vor — dann steht die Erinnerung ab dem Vortag hier.")),
+            "Nichts Neues. Merkt euch einen Termin vor, dann steht er ab dem Vortag hier.")),
 
       h("p.kicker", { style: "margin:0;letter-spacing:.08em" },
-        "Nur von heute. Was den Tag überlebt hat, war keine Information — es wird nicht aufgehoben."));
+        "Hier steht nur, was heute wichtig ist."));
   };
 
   const show = (opts) => notifications(opts).then(draw, () => fill(list, stateBlock(

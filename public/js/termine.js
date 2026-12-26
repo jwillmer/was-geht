@@ -12,12 +12,13 @@
  */
 
 import * as api from "./api.js";
+import { guestSession } from "./api.js";
 import { creditLine, picture } from "./cards.js";
 import {
   costOf, dayDiff, dayHeading, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
-  summaryLine,
+  reminderPhrase, summaryLine,
 } from "./format.js";
-import { isMarked, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
+import { isDevice, isMarked, notifPrefs, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
 import { clear, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
 import { hostLink, hostPicker, learnHostKinds, openHostScreen } from "./veranstalter.js";
 
@@ -85,19 +86,28 @@ s("path", { d: bellPath, fill: filled ? "currentColor" : "none" }),
 s("path", { d: "M10 19.4a2.1 2.1 0 0 0 4 0" }));
 
 /**
- * "Vormerken", and what it actually promises.
+ * "Vormerken", and what it actually promises on this phone.
  *
- * The reminder is real and it is generated on the server — 18:00 the evening before, from the
- * same table this bell writes to (src/push/schedule.ts). Whether it arrives as a push or only
- * as a message under the bell depends on whether this phone has granted permission, which is
- * a question for the Glocke and not for a row in a list, so the wording says when rather than
- * how.
+ * The reminder is generated on the server at 18:00 the evening before, from the same table this
+ * bell writes to (src/push/schedule.ts), and reaches only a phone that allowed notifications.
+ * `reminderPhrase` (format.js) turns that into words.
  */
-export const markNote = (ev) => {
-  const d = dayDiff(ev.next_occurrence);
-  if (d === 0) return "Vorgemerkt · läuft heute";
-  if (d === 1) return "Vorgemerkt · Erinnerung heute um 18 Uhr";
-  return "Vorgemerkt · Erinnerung am Vortag um 18 Uhr";
+const promise = (ev) => {
+  const bell = !guestSession() && !isDevice() && Boolean(notifPrefs.vorgemerkt);
+  return reminderPhrase(ev, { bell, rings: bell && globalThis.Notification?.permission === "granted" });
+};
+
+/** The line under a marked Termin. */
+export const markNote = (ev) => ["Vorgemerkt", promise(ev)].filter(Boolean).join(" · ");
+
+/** The small line on the "Vormerken" button in the stack. */
+export const markHint = (ev) => promise(ev) ?? "steht dann unter Listen";
+
+/** The toast after a tap on a bell, on or off. */
+export const markToast = (ev, on) => {
+  if (!on) return `„${ev.title}“ ist nicht mehr vorgemerkt.`;
+  const p = promise(ev);
+  return p ? `„${ev.title}“ ist vorgemerkt · ${p}.` : `„${ev.title}“ ist vorgemerkt. Steht unter Listen.`;
 };
 
 function markButton(ev, after) {
@@ -125,9 +135,7 @@ function markButton(ev, after) {
       // A fresh mark is news again even if the bell was opened an hour ago.
       if (on) unseeNotifs();
       draw(btn);
-      toast(on
-        ? `„${ev.title}“ vorgemerkt · ${markNote(ev).replace("Vorgemerkt · ", "")}.`
-        : `„${ev.title}“ ist nicht mehr vorgemerkt.`);
+      toast(markToast(ev, on));
       after?.();
     },
   });
@@ -245,12 +253,8 @@ export async function renderTermine(view, ctx) {
   const draw = () => {
     const pad = h("div.pad");
 
-    pad.append(h("p.note", { style: "margin:0" },
-      "Termine gibt es nur an ihrem Tag. Sie stehen deshalb im Stapel ganz oben und halten sich "
-      + "nicht an Umkreis, Lust oder „nur Neues“."));
-
-    // Between the opening paragraph and the first day, which is where the family is already
-    // looking when the answer to "was geht" turns out to be "who else does things".
+    // Above the first day, which is where the family is already looking when the answer to "was
+    // geht" turns out to be "who else does things".
     if (hosts.total > 0) {
       pad.append(h("div.hostbar",
         hostPicker({
@@ -270,13 +274,11 @@ export async function renderTermine(view, ctx) {
       pad.append(hostId
         ? stateBlock(
           "In den nächsten vier Wochen steht dazu nichts an.",
-          "Anderen Veranstalter suchen oder den Filter aufheben. Dass hier nichts steht heißt "
-          + "nicht, dass nichts stattfindet — nur, dass nichts veröffentlicht wurde.",
+          "Es kann trotzdem etwas geben: Hier steht nur, was wir in den Kalendern gefunden haben.",
           h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Filter aufheben"))
         : stateBlock(
-          "In den nächsten vier Wochen ist nichts eingetragen.",
-          "Das heißt nicht, dass nichts stattfindet — es heißt, dass keine Gemeinde und kein Verein "
-          + "im Umkreis etwas veröffentlicht hat, das sich maschinell lesen lässt."));
+          "Für die nächsten vier Wochen haben wir keinen Termin gefunden.",
+          "Es kann trotzdem etwas geben: Hier steht nur, was wir in den Kalendern gefunden haben."));
       clear(view).append(pad);
       return;
     }
@@ -459,7 +461,7 @@ function drawEvent(view, ev, ctx) {
       // is rendered as absent — a tour with no published price is unknown, not free.
       h("p.note", { style: "margin:0" }, c.tier === null ? c.title : `Preis: ${c.title}`),
       h("p.note", { style: "margin:0" },
-        ev.signup || "Zur Anmeldung steht nichts in der Ankündigung. Vor der Fahrt beim Veranstalter fragen."),
+        ev.signup || "Ob man sich anmelden muss, wissen wir nicht. Schaut vor der Fahrt in die Ankündigung."),
       // Who put it on, and the way to everything else they put on. Inside this panel rather
       // than beside the facts below, because "the Freilichtmuseum does this sort of thing
       // often" is a reason to go rather than a detail about the announcement. Absent where
@@ -534,9 +536,7 @@ function drawEvent(view, ev, ctx) {
     });
     if (on) unseeNotifs();
     drawMark();
-    toast(on
-      ? `„${ev.title}“ vorgemerkt · ${markNote(ev).replace("Vorgemerkt · ", "")}.`
-      : `„${ev.title}“ ist nicht mehr vorgemerkt.`);
+    toast(markToast(ev, on));
   });
   drawMark();
   foot.append(mark);
