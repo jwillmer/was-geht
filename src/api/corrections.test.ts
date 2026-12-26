@@ -88,6 +88,26 @@ test("a visit taken back does not come back when the phone sends it again", asyn
   db.close();
 });
 
+test("a number the previous release gave out a second time can be taken back too", async () => {
+  const { app, anna } = await setUp();
+  const tap = (clientRef: string) => ({ outingId: 9001, clientRef, visitedOn: "2026-09-01" });
+  const id = (await anna("POST", "/api/visits", tap("before"))).body["id"] as number;
+  await anna("DELETE", `/api/visits/${id}`);
+  // After going back to the previous image: it knows nothing of `deleted_visit`.
+  const db = openTestDb(app.dbPath);
+  db.prepare(
+    `INSERT INTO visit (id, user_id, household_id, outing_id, visited_on, client_ref, created_at)
+     SELECT ?, 1, household_id, 9001, '2026-09-02', 'meanwhile', ? FROM household_member WHERE user_id = 1`,
+  ).run(id, NOW);
+  db.close();
+
+  assert.deepEqual(await anna("DELETE", `/api/visits/${id}`), { status: 200, body: { ok: true } });
+  // Both stay taken back.
+  for (const ref of ["before", "meanwhile"]) {
+    assert.deepEqual(await anna("POST", "/api/visits", tap(ref)), { status: 200, body: { id: null, duplicate: true } }, ref);
+  }
+});
+
 test("a visit the assistant recorded can be taken back and said again", async () => {
   const { app, anna } = await setUp();
   const { key } = (await anna("POST", "/api/household/assist-keys", { name: "Küche" })).body as { key: string };

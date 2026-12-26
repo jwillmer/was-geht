@@ -889,6 +889,9 @@ export function deleteVisit(db: Db, userId: number, visitId: number): boolean {
       .get(visitId, userId) as { household_id: number; user_id: number; client_ref: string | null } | undefined;
     if (visit === undefined) return false;
     db.prepare("DELETE FROM visit WHERE id = ?").run(visitId);
+    // The release before migration 0035 gives a deleted visit's number out again, so after going
+    // back to it for a while the number can be here already. That mark moves on to a free one.
+    db.prepare(`UPDATE deleted_visit SET visit_id = ${NEXT_VISIT_ID} WHERE visit_id = ?`).run(visitId);
     db.prepare("INSERT INTO deleted_visit (visit_id, household_id, user_id, client_ref, deleted_at) VALUES (?, ?, ?, ?, ?)").run(
       visitId, visit.household_id, visit.user_id,
       visit.client_ref?.startsWith("assist:") ? null : visit.client_ref, nowIso(),
