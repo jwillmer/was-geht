@@ -1,5 +1,5 @@
 import { normalizeName } from "../../lib/geo.ts";
-import { endOnClock, previousDay } from "../../core/time.ts";
+import { endOnClock, nextDay, NIGHT_ENDS, previousDay } from "../../core/time.ts";
 
 /**
  * Municipal event calendars: seven families, sixty-six towns, one shape out.
@@ -431,7 +431,12 @@ export function parseHwTypo3(html: string, baseUrl: string): MunicipalEvent[] {
     const endClock = /bis\s+(\d{1,2}):(\d{2})/i.exec(timeText ?? "");
     const endTime = endClock ? `${endClock[1]?.padStart(2, "0")}:${endClock[2]}:00` : null;
     const endsAt = endTime === null ? endDate
-      : endDate !== null ? `${endDate}T${endTime}` : endOnClock(startsAt, endTime);
+      : endDate === null ? endOnClock(startsAt, endTime)
+      // Several evenings into the night: the last one ends after the last day named. With only
+      // two days it may be one night written out, so what the source says stands.
+      : endTime < NIGHT_ENDS && endTime < startsAt.slice(11) && endDate > nextDay(startDate)
+        ? `${nextDay(endDate)}T${endTime}`
+        : `${endDate}T${endTime}`;
 
     out.push({
       externalId: id,

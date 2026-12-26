@@ -30,11 +30,11 @@ function freshDb(): Db {
   return db as unknown as Db;
 }
 
-type Entry = { uid: string; title: string; day: string };
+type Entry = { uid: string; title: string; day: string; clock?: string };
 const entry = (title: string, day: string, uid = `${title}@${day}`): Entry => ({ uid, title, day });
 const feed = (entries: Entry[]): string =>
   entries.map((e) =>
-    `BEGIN:VEVENT\r\nUID:${e.uid}\r\nSUMMARY:${e.title}\r\nDTSTART:${e.day}T140000\r\nEND:VEVENT\r\n`).join("");
+    `BEGIN:VEVENT\r\nUID:${e.uid}\r\nSUMMARY:${e.title}\r\nDTSTART:${e.day}T${e.clock ?? "140000"}\r\nEND:VEVENT\r\n`).join("");
 
 /** One nightly refresh of the town, at 03:30 Berlin time on `day`. `null` is a server that is down. */
 async function night(db: Db, day: string, entries: Entry[] | null, clock = "02:30:00"): Promise<void> {
@@ -105,6 +105,16 @@ test("a bookmarked Termin is kept and marked; one that only changed its id is no
   const rows = listed(db, "2026-12-05");
   assert.deepEqual(rows.filter((r) => r.startsWith("Wintermärchen")), ["Wintermärchen 2026-12-28"], "the moved date only");
   assert.equal(rows.filter((r) => r.startsWith("Adventssingen")).length, 1, "and no old version beside the new one");
+});
+
+test("a bookmarked Termin that moved to another hour is marked, so its bell does not name the old one", async () => {
+  const db = await settled();
+  const old = (db.prepare("SELECT id FROM event WHERE title = 'Kinderkino'").get() as { id: number }).id;
+  addBookmark(db, HOUSEHOLD_USER_ID, old, new Date("2026-12-03T12:00:00Z"));
+  const moved = [...BASE.filter((e) => e.title !== "Kinderkino"), { ...entry("Kinderkino", "20261215", "neu"), clock: "110000" }];
+  await night(db, "2026-12-04", moved);
+  await night(db, "2026-12-05", moved);
+  assert.equal(getEvent(db, old, new Date("2026-12-05T12:00:00Z"))?.withdrawn, true);
 });
 
 const quiet: Array<{ name: string; nights: Array<[day: string, entries: Entry[] | null, clock?: string]>; start?: Entry[] }> = [

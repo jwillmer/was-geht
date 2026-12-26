@@ -52,6 +52,11 @@ test("the source's own words: cancelled, postponed, or on", () => {
     ["Kinderfest (neuer Termin)", null, "postponed"],
     ["Kinderfest", "Die Veranstaltung wird verschoben.", "postponed"],
     ["Vorlesen bei Oma Erna - ABGESAGT", null, "cancelled"],
+    ["Abgesagt: Draußen bei Wind und Wetter", null, "cancelled"],
+    ["Draußen bei Wind und Wetter - ABGESAGT", null, "cancelled"],
+    ["Entfällt: Preisbinokel", null, "cancelled"],
+    ["Kinderfest", "Die Veranstaltung muss leider abgesagt werden.", "cancelled"],
+    ["Kinderfest", "Die Veranstaltung entfällt, Eintrittsgelder werden erstattet.", "cancelled"],
     // On, although a word of it is there.
     ["Kinderfest", null, null],
     ["Der Tag, an dem der Strom ausfällt", null, null],
@@ -62,6 +67,7 @@ test("the source's own words: cancelled, postponed, or on", () => {
     ["Kinderfest", "Die Führung wird bei schlechtem Wetter verschoben.", null],
     ["Kinderfest", "Für Kinder entfällt der Eintritt.", null],
     ["Kinderfest", "Die Anmeldung entfällt.", null],
+    ["Kinderfest", "Die Teilnahmegebühr für Kinder entfällt.", null],
     ["Kinderfest wird nicht abgesagt", null, null],
     ["Kinderfest", "Anmeldung bis Freitag. Wer absagt, meldet sich bitte telefonisch.", null],
   ];

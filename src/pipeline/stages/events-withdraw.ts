@@ -1,6 +1,6 @@
 import type { Db } from "../../db/index.ts";
 import { dayOf } from "../../core/events.ts";
-import { localDay } from "../../core/time.ts";
+import { instantOf, localDay } from "../../core/time.ts";
 import type { TownResult } from "./harvest-events.ts";
 import { usualCount } from "../town-history.ts";
 import { titleNorm, type Coverage } from "../sources/municipal-events.ts";
@@ -68,7 +68,9 @@ export function markWithdrawn(db: Db, read: CalendarRead, now: Date): number {
   if (until === null) return 0;
 
   const listed = new Set(read.events.map((e) => `${read.prefix}${e.externalId}`));
-  const sameTermin = new Set(read.events.map((e) => `${titleNorm(e.title)}@${dayOf(e.startsAt)}`));
+  // To the minute: a Termin that moved from two o'clock to eleven is not the one on the card.
+  const termin = (title: string, startsAt: string): string => `${titleNorm(title)}@${instantOf(startsAt)?.getTime()}`;
+  const stillOn = new Set(read.events.map((e) => termin(e.title, e.startsAt)));
   const rows = db
     .prepare(
       `SELECT e.id, e.external_id, e.title, e.starts_at, e.missing_since,
@@ -95,7 +97,7 @@ export function markWithdrawn(db: Db, read: CalendarRead, now: Date): number {
     if (now.getTime() - Date.parse(row.missing_since) < BETWEEN_READS_MS) continue;
     // The same Termin under a new id takes place. The old row goes, unless a bell hangs on it:
     // telling that family it is gone from the calendar would be wrong.
-    if (row.bookmarked === 1 && sameTermin.has(`${titleNorm(row.title)}@${day}`)) continue;
+    if (row.bookmarked === 1 && stillOn.has(termin(row.title, row.starts_at))) continue;
     withdraw.run(now.toISOString(), row.id);
     withdrawn++;
   }

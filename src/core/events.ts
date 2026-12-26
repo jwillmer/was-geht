@@ -282,7 +282,7 @@ const withFunctions = new WeakSet<Db>();
 
 /**
  * Teach this connection the event rules that SQL cannot say: `event_end` (when it is over),
- * `event_day` (the Berlin day it starts on) and `event_status` (cancelled or postponed). The functions ARE the TypeScript ones, so there is
+ * `event_day` and `event_end_day` (the Berlin days it starts on and ends with) and `event_status` (cancelled or postponed). The functions ARE the TypeScript ones, so there is
  * no second copy to drift. Called by every reader, because connections are opened in many places.
  */
 export function eventFunctions(db: Db): void {
@@ -290,6 +290,8 @@ export function eventFunctions(db: Db): void {
   const text = (v: unknown): string | null => (v === null ? null : String(v));
   db.function("event_end", { deterministic: true }, (starts, ends) =>
     effectiveEnd(text(starts) ?? "", text(ends)));
+  db.function("event_end_day", { deterministic: true }, (starts, ends) =>
+    ends === null ? null : endDayOf(text(starts) ?? "", text(ends) ?? ""));
   db.function("event_status", { deterministic: true }, (title, signup) =>
     eventStatus(text(title) ?? "", text(signup)));
   db.function("event_day", { deterministic: true }, (starts) => dayOf(text(starts) ?? ""));
@@ -334,7 +336,7 @@ const CANCELLED = new RegExp(
   [
     "(?<!\\p{L})(?:abgesagt|entfällt|cancell?ed)(?!\\p{L})",
     // A headline, not a noun in a sentence: "Absage: Laternenumzug".
-    "^\\P{L}*absage\\s*[:!–-]",
+    "^absage$",
     // The object has to be missing: "fällt aus allen Wolken" is a story, "fällt aus" is not.
     "(?<!\\p{L})fällt(?:\\s+(?:leider|heute|ersatzlos|krankheitsbedingt|witterungsbedingt))?" +
       "(?:\\s+(?:wegen|aufgrund)\\s[^.!?]{1,40}?)?\\s+aus(?=\\s*(?:$|[^\\p{L}\\s]|(?:wegen|aufgrund|am)\\s))",
@@ -345,11 +347,12 @@ const CANCELLED = new RegExp(
 const POSTPONED = /(?<!\p{L})(?:verschoben|neuer termin)(?!\p{L})/u;
 /** "wird nicht abgesagt" says the opposite. */
 const DENIED = /(?<!\p{L})nicht\s+(?:abgesagt|entfällt|verschoben)/u;
-/** What is waived is the fee, not the Termin. */
-const WAIVED = /eintritt|gebühr|kosten|beitrag|anmeld|preis/u;
+/** What is waived is the fee, not the Termin: "die Gebühr für Kinder entfällt", "entfällt der Eintritt". */
+const FEE = "\\p{L}*(?:eintritt|gebühr|kosten|beitrag|anmeld|preis)\\p{L}*";
+const WAIVED = new RegExp(`${FEE}(?:\\s+für\\s+\\p{L}+)?\\s+entfällt|entfällt\\s+(?:der|die|das)\\s+${FEE}`, "gu");
 /** A rule for bad weather or too few sign-ups, not news. Titles name people and places after "bei". */
 const IF_TITLE = /(?<!\p{L})(?:falls|sofern|sollte|evtl|eventuell|ggf)(?!\p{L})|(?<!\p{L})bei\s+(?:\p{L}+\s+){0,2}\p{L}*(?:regen|wetter|witterung|sturm|schnee|gewitter|frost|nässe|hitze|glätte)/u;
-const IF_SIGNUP = /(?<!\p{L})(?:bei|falls|wenn|sofern|sollten?|kann|können|könnten?|muss|müssen|müssten?|evtl|eventuell|ggf|vorbehalten)(?!\p{L})/u;
+const IF_SIGNUP = /(?<!\p{L})(?:bei|falls|wenn|sofern|sollten?|kann|können|könnten?|müssten?|evtl|eventuell|ggf|vorbehalten)(?!\p{L})/u;
 
 /**
  * Whether the source's own words say that a Termin is off or was moved.
@@ -358,19 +361,20 @@ const IF_SIGNUP = /(?<!\p{L})(?:bei|falls|wenn|sofern|sollten?|kann|können|kön
  * Ludwigsburg". Read from the title and the signup text only, for the reason `FULL_SQL` gives:
  * prose uses these words for other dates and for fees. The signup text is a sentence and usually
  * states a RULE ("bei Regen entfällt die Veranstaltung"), so a sentence with a condition in it
- * says nothing about this Termin. A row this cannot decide stays on: hiding a Termin that takes
- * place is a mistake too.
+ * says nothing about this Termin. A title is read in its parts, so that "Abgesagt: Draußen bei
+ * Wind und Wetter" is a cancellation and "Kinderfest (entfällt bei Regen)" is not. A row this
+ * cannot decide stays on: hiding a Termin that takes place is a mistake too.
  */
 export function eventStatus(title: string, signup: string | null): "cancelled" | "postponed" | null {
   const plain = (s: string): string => s.normalize("NFC").toLocaleLowerCase("de").replace(/\s+/g, " ").trim();
   const said = [
-    { text: plain(title), unless: IF_TITLE },
-    ...plain(signup ?? "").split(/[.!?;·]\s*/).map((text) => ({ text, unless: IF_SIGNUP })),
-  ].filter(({ text, unless }) => !unless.test(text) && !DENIED.test(text));
-  const cancels = (text: string): boolean =>
-    CANCELLED.test(text) && !(WAIVED.test(text) && CANCELLED.exec(text)?.[0] === "entfällt");
-  if (said.some(({ text }) => cancels(text))) return "cancelled";
-  return said.some(({ text }) => POSTPONED.test(text)) ? "postponed" : null;
+    ...plain(title).split(/\s*[:!()[\]|*–]\s*|\s+-+\s*|\s*-+\s+/).map((text) => ({ text, unless: IF_TITLE })),
+    ...plain(signup ?? "").split(/\s*[.!?;·]\s*/).map((text) => ({ text, unless: IF_SIGNUP })),
+  ]
+    .filter(({ text, unless }) => !unless.test(text) && !DENIED.test(text))
+    .map(({ text }) => text.replace(WAIVED, ""));
+  if (said.some((text) => CANCELLED.test(text))) return "cancelled";
+  return said.some((text) => POSTPONED.test(text)) ? "postponed" : null;
 }
 
 /** It does not take place as listed, by the source's words, its status field or its silence. */
@@ -650,7 +654,7 @@ export function listEvents(db: Db, filter: EventFilter = {}, now: Date = new Dat
   const first = range && filter.from! > today ? filter.from! : today;
   const order = range
     ? `max(event_day(e.starts_at), ?),
-              (e.ends_at IS NOT NULL AND substr(e.ends_at, 1, 10) > substr(e.starts_at, 1, 10)),
+              coalesce(event_end_day(e.starts_at, e.ends_at) > event_day(e.starts_at), 0),
               e.starts_at ASC`
     : "e.starts_at ASC";
 
@@ -720,11 +724,13 @@ function liveWindow(
   const horizon = range
     ? filter.to!
     : localDay(new Date(now.getTime() + (filter.withinDays ?? 14) * DAY_MS));
-  // The later of now and the start of `from`: what is over stays over, whatever was asked. A
-  // day asked about starts at `NIGHT_ENDS`, so Saturday's late party is not one of Sunday's.
+  // The later of now and the start of `from`: what is over stays over, whatever was asked. For
+  // what began before `from`, that day starts at `NIGHT_ENDS`: Saturday's late party is not one
+  // of Sunday's, while a walk from four to six on Sunday morning is.
   const current = localNow(now);
-  const from = `${filter.from}T${NIGHT_ENDS}`;
-  const floor = range && from > current ? from : current;
+  const from = range ? filter.from! : "";
+  const morning = `${from}T${NIGHT_ENDS}`;
+  const floor = range && morning > current ? morning : current;
   eventFunctions(db);
   const gone = filter.bookmarkedBy === undefined
     ? `NOT ${GONE_SQL}`
@@ -738,13 +744,15 @@ function liveWindow(
 
   return {
     sql: `e.family_ok IN (1, ${FAMILY_OPEN_SQL})
-          AND event_end(e.starts_at, e.ends_at) >= ?
+          AND event_end(e.starts_at, e.ends_at) >= CASE WHEN event_day(e.starts_at) < ? THEN ? ELSE ? END
           AND event_day(e.starts_at) <= ?
           AND (? IS NULL OR e.drive_minutes IS NULL OR e.drive_minutes <= ?)
           AND ${filter.includeFull ? gone : `NOT ${FULL_SQL} AND NOT ${NOT_ON_SQL}`}${hostSql === null ? "" : `\n          AND ${hostSql}`}${
             town === null ? "" : `\n          AND ${town.sql}`}`,
     params: [
+      from,
       floor,
+      current,
       horizon,
       filter.maxDriveMinutes ?? null,
       filter.maxDriveMinutes ?? null,

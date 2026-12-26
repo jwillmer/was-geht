@@ -91,6 +91,15 @@ test("asking for a run's last day finds it, asking for the morning after a late 
   assert.equal(on("2026-09-27", "2026-09-20T12:00:00+02:00"), 1);
 });
 
+test("a walk before sunrise is on the day it is on, and a late party sorts as an evening, not as a run", () => {
+  const db = freshDb();
+  const party = add(db, "2027-05-08T18:00:00", "2027-05-09T01:00:00");
+  const run = add(db, "2027-05-08", "2027-05-16");
+  const walk = add(db, "2027-05-08T04:00:00", "2027-05-08T05:45:00");
+  const rows = listEvents(db, { from: "2027-05-08", to: "2027-05-08" }, new Date("2027-05-01T12:00:00+02:00"));
+  assert.deepEqual(rows.map((r) => r.id), [walk, party, run]);
+});
+
 test("a night that ends at one o'clock reads as that evening, not as running until tomorrow", () => {
   const db = freshDb();
   const card = getEvent(db, add(db, "2026-07-04T18:00:00", "2026-07-05T01:00:00"), new Date("2026-07-04T12:00:00+02:00"));
@@ -109,7 +118,12 @@ test("the parsers put an end after midnight on the next day, unless the source n
     "https://www.example.de/kalender",
   )[0]?.endsAt;
   assert.equal(hw("04.07.2026", "18:00 Uhr bis 01:00 Uhr"), "2026-07-05T01:00:00");
-  assert.equal(hw("04.07.2026 bis 06.07.2026", "18:00 Uhr bis 01:00 Uhr"), "2026-07-06T01:00:00");
+  // Three evenings, and the last one ends in the night after the last day named.
+  assert.equal(hw("04.07.2026 bis 06.07.2026", "18:00 Uhr bis 01:00 Uhr"), "2026-07-07T01:00:00");
+  // One night written out, or two evenings: the source's own end stands.
+  assert.equal(hw("04.07.2026 bis 05.07.2026", "18:00 Uhr bis 01:00 Uhr"), "2026-07-05T01:00:00");
+  // A camp from Friday evening to Sunday noon ends on Sunday.
+  assert.equal(hw("03.07.2026 bis 05.07.2026", "18:00 Uhr bis 12:00 Uhr"), "2026-07-05T12:00:00");
 });
 
 test("an iCalendar date-only end is exclusive", () => {
