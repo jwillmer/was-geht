@@ -1,6 +1,7 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
-import { normalize } from "node:path";
+import { existsSync } from "node:fs";
+import { join, normalize } from "node:path";
 import { ANON_USER_ID, type Db, HOUSEHOLD_USER_ID } from "../db/index.ts";
 import {
   addToCollection,
@@ -11,11 +12,14 @@ import {
   addVisit,
   CollectionConflict,
   createCollection,
+  deleteCollection,
+  deleteVisit,
   favouritesCollection,
   getOuting,
   listCollections,
   listOutings,
   metadata,
+  renameCollection,
   removeFromCollection,
   snooze,
   matchingIds,
@@ -41,6 +45,7 @@ import {
   PersonError,
   updatePerson,
 } from "../core/people.ts";
+import { publicEvent } from "../core/public.ts";
 import { eventRange, getEvent, listEvents, listHosts } from "../core/events.ts";
 import { MAX_TOWN_LENGTH } from "../core/town.ts";
 import { normalizeName } from "../lib/geo.ts";
@@ -137,6 +142,9 @@ import {
   readRawBody,
   requestUrl,
 } from "./http.ts";
+import { llmsTxt, robotsLine, sitemapXml, withHomeText } from "./discovery.ts";
+import { eventIcs } from "./ics.ts";
+import { entryPage, withPage } from "./pages.ts";
 import { LEGAL_CLEAN_URLS, LEGAL_PAGES } from "./legal.ts";
 import { createStaticFiles, serveMedia, type StaticFiles } from "./static.ts";
 import { serveTiles } from "./tiles.ts";
@@ -362,6 +370,9 @@ function knownOuting(db: Db, raw: unknown): number {
   return id;
 }
 
+/** An id out of an address. More digits than SQLite can bind name a row nobody has. */
+const rowId = (digits: string): number => (Number.isSafeInteger(Number(digits)) ? Number(digits) : 0);
+
 /** A whole number from `lo` to `hi`, or the sentence that says what is allowed. */
 function wholeNumber(raw: unknown, lo: number, hi: number, otherwise: string): number {
   const n = typeof raw === "number" || typeof raw === "string" ? Number(raw) : NaN;
@@ -470,8 +481,11 @@ const PUBLIC_PATHS = new Set([
   "/datenschutz",
   "/daten",
   "/ki",
-  // What a search engine may read; it has no session either.
+  // What search engines and AI assistants ask for by these names. Without guests the site map
+  // answers 404 and the other two name nothing but what is open anyway.
   "/robots.txt",
+  "/sitemap.xml",
+  "/llms.txt",
 ]);
 const PUBLIC_PREFIXES = ["/auth/", "/fonts/"];
 
@@ -1074,6 +1088,62 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     return;
   }
 
+  // A Termin for the phone's calendar. Behind the gate, so it is as public as the app is.
+  const ics = /^\/termine\/(\d+)\.ics$/.exec(path);
+  if (ics?.[1] && (req.method === "GET" || req.method === "HEAD")) {
+    const event = publicEvent(app.publicDb, rowId(ics[1]), { origin: config.appOrigin });
+    if (event === null) {
+      json(res, 404, { error: "Diesen Termin gibt es nicht oder nicht mehr." });
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `inline; filename="termin-${event.id}.ics"`,
+      "cache-control": "no-cache",
+    });
+    res.end(eventIcs(event, new Date()));
+    return;
+  }
+
+  // What search engines and assistants look for by name. The site map lists the app's pages, so it
+  // exists only where a stranger may open them.
+  if (req.method === "GET" || req.method === "HEAD") {
+    const listed = auth.publicMode === true;
+    // The page about assistants, named only where it is there to be read.
+    const ki = existsSync(join(config.publicDir, "ki.html"));
+    if (path === "/llms.txt") {
+      await app.files.answer(req, res, llmsTxt(config.appOrigin, listed), { type: "text/plain; charset=utf-8" });
+      return;
+    }
+    if (path === "/sitemap.xml") {
+      if (listed) await app.files.answer(req, res, sitemapXml(app.publicDb, config.appOrigin, ki), { type: "application/xml; charset=utf-8" });
+      else json(res, 404, { error: "not found" });
+      return;
+    }
+    if (path === "/robots.txt" && listed) {
+      const robots = `${(await app.files.page("robots.txt")).trimEnd()}\n\n${robotsLine(config.appOrigin)}\n`;
+      await app.files.answer(req, res, robots, { type: "text/plain; charset=utf-8" });
+      return;
+    }
+    if (path === "/" && listed && !signedOut) {
+      const shell = await app.files.page("index.html");
+      await app.files.answer(req, res, withHomeText(shell, app.publicDb, config.appOrigin, ki));
+      return;
+    }
+  }
+
+  // A place or a Termin by its address, with what a link preview, a search engine or an assistant
+  // reads before any script runs. Only where strangers may use the app; the app itself starts
+  // from the same page either way.
+  if (auth.publicMode === true && !signedOut && (req.method === "GET" || req.method === "HEAD")) {
+    const page = entryPage(app.publicDb, path, { origin: config.appOrigin });
+    if (page !== null) {
+      const shell = await app.files.page("index.html");
+      await app.files.answer(req, res, withPage(shell, page), { status: page.found ? 200 : 404 });
+      return;
+    }
+  }
+
   if (!path.startsWith("/api/")) {
     if (await app.files.serve(url, req, res, { shell: !signedOut })) return;
     json(res, 404, { error: "not found" });
@@ -1501,6 +1571,8 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     const people = userId === ANON_USER_ID ? [] : listPeople(db, userId);
     json(res, 200, {
       ...metadata(db, userId),
+      // Whom to tell about a mistake. Only where strangers use the app: at home everybody knows.
+      ...(auth.publicMode === true && config.operatorEmail !== null ? { contact: config.operatorEmail } : {}),
       // `kids` and `ages` are the view of the roster the front end already reads, kept
       // exactly as they were; `people` is the fuller answer the editable roster needs.
       // Both now come from the `person` table, so they cannot describe different families.
@@ -2193,6 +2265,22 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       return;
     }
 
+    const listMatch = /^\/api\/collections\/(\d+)$/.exec(path);
+    if (listMatch?.[1]) {
+      const id = rowId(listMatch[1]);
+      const { name: wanted } = await readJsonBody(req);
+      const name = typeof wanted === "string" ? wanted.trim() : "";
+      if (!name) throw new HttpError(400, "Bitte einen Namen für die Liste angeben.");
+      try {
+        if (!renameCollection(db, userId, id, name)) throw new HttpError(404, "Diese Liste gibt es nicht.");
+      } catch (err) {
+        if (!(err instanceof CollectionConflict)) throw err;
+        throw new HttpError(409, err.message);
+      }
+      json(res, 200, { id, name });
+      return;
+    }
+
     const personMatch = /^\/api\/people\/(\d+)$/.exec(path);
     if (personMatch?.[1]) {
       const body = await readJsonBody(req);
@@ -2226,6 +2314,20 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   }
 
   if (req.method === "DELETE") {
+    const visitMatch = /^\/api\/visits\/(\d+)$/.exec(path);
+    if (visitMatch?.[1]) {
+      if (!deleteVisit(db, userId, rowId(visitMatch[1]))) throw new HttpError(404, "Diesen Besuch gibt es nicht.");
+      json(res, 200, { ok: true });
+      return;
+    }
+
+    const listMatch = /^\/api\/collections\/(\d+)$/.exec(path);
+    if (listMatch?.[1]) {
+      if (!deleteCollection(db, userId, rowId(listMatch[1]))) throw new HttpError(404, "Diese Liste gibt es nicht.");
+      json(res, 200, { ok: true });
+      return;
+    }
+
     const bookmarkMatch = /^\/api\/events\/(\d+)\/bookmark$/.exec(path);
     if (bookmarkMatch?.[1]) {
       json(res, removeBookmark(db, userId, Number(bookmarkMatch[1])) ? 200 : 404, { bookmarked: false });

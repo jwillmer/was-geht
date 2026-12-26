@@ -1,3 +1,5 @@
+import { escapeHtml } from "../lib/html.ts";
+
 /**
  * The legal and information pages, by clean URL, and the operator details filled into them.
  *
@@ -22,14 +24,6 @@ export const LEGAL_PAGES: Readonly<Record<string, string>> = {
 
 /** The clean URLs of `LEGAL_PAGES`; their trailing-slash forms are redirected here (`route`). */
 export const LEGAL_CLEAN_URLS: ReadonlySet<string> = new Set(Object.keys(LEGAL_PAGES).filter((p) => !p.endsWith(".html")));
-
-const escapeHtml = (text: string): string =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 
 /**
  * The operator's address, readable and copyable for a person and awkward for an address

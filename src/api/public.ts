@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { closeSync, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +23,8 @@ import {
   type PlaceQuery,
 } from "../core/public.ts";
 import { ADMISSIONS } from "../core/admission.ts";
-import { LICENCE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
+import { etagMatches, GZIP_FLOOR_BYTES } from "./http.ts";
+import { LICENCE, MEMORIAL_NOTE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE, type PublicPlace } from "../core/public-types.ts";
 
 /**
  * The open HTTP API, `/api/public/v1/*`: the corpus as a stranger may read it.
@@ -98,22 +101,43 @@ function send(
   // chunk's encoding, which would send the "©" in X-Attribution as UTF-8 here and as Latin-1 on
   // every bodiless response. As a Buffer the head always goes out Latin-1.
   const bytes = Buffer.from(JSON.stringify(body), "utf8");
-  res.writeHead(status, {
+  // Weak, because the packed and the plain copy carry the same one.
+  const etag = status === 200 ? `W/"${createHash("sha256").update(bytes).digest("base64url")}"` : null;
+  const headers = {
     ...baseHeaders(origin),
     // A failure on our side is transient; a shared cache must not keep it for five minutes.
     ...(status >= 500 ? { "cache-control": "no-store" } : {}),
-    "content-type": contentType,
-    "content-length": String(bytes.length),
+    vary: "Accept-Encoding",
+    ...(etag === null ? {} : { etag }),
     ...extra,
+  };
+  if (etag !== null && etagMatches(req.headers["if-none-match"], etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  const packed = bytes.length >= GZIP_FLOOR_BYTES && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
+  const sent = packed ? gzipSync(bytes) : bytes;
+  res.writeHead(status, {
+    ...headers,
+    "content-type": contentType,
+    "content-length": String(sent.length),
+    ...(packed ? { "content-encoding": "gzip" } : {}),
   });
-  res.end(req.method === "HEAD" ? undefined : bytes);
+  res.end(req.method === "HEAD" ? undefined : sent);
 }
 
 /**
  * What an answer says about the question, beside the data: parameters this API does not have, and
  * why a list came back empty. Only there when there is something to say.
  */
-type Remarks = { ignored?: string[]; hint?: string };
+type Remarks = { ignored?: string[]; hint?: string; note?: string };
+
+/** The remark an answer with a memorial of violence carries, for a reader that skips the field. */
+const memorialNote = (places: PublicPlace[]): Remarks => {
+  const names = places.filter((p) => p.memorial).map((p) => p.name);
+  return names.length > 0 ? { note: `${names.join(", ")}: ${MEMORIAL_NOTE}` } : {};
+};
 
 const envelope = (data: unknown, remarks: Remarks = {}) => ({ licence: LICENCE, ...remarks, data });
 const problem = (message: string) => ({ licence: LICENCE, error: message });
@@ -233,15 +257,6 @@ function readManifest(dir: string): Manifest | null {
   }
 }
 
-/** Does an `If-None-Match` header name this ETag (or `*`)? Weak validators compare equal here. */
-function matches(header: string | undefined, etag: string): boolean {
-  if (!header) return false;
-  return header.split(",").some((t) => {
-    const v = t.trim().replace(/^W\//, "");
-    return v === "*" || v === etag;
-  });
-}
-
 function serveDump(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext, kind: "places" | "events"): void {
   const manifest = readManifest(ctx.dumpsDir);
   const name = manifest?.latest[kind];
@@ -275,7 +290,7 @@ function serveDump(req: IncomingMessage, res: ServerResponse, ctx: PublicApiCont
     "content-type": "application/gzip",
     "content-disposition": `attachment; filename="${entry.name}"`,
   };
-  if (matches(req.headers["if-none-match"], etag)) {
+  if (etagMatches(req.headers["if-none-match"], etag)) {
     closeSync(fd);
     res.writeHead(304, headers);
     res.end();
@@ -354,6 +369,10 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
   walk_km: nullable("number"),
   ascent_m: nullable("number"),
   look_at_only: { type: "boolean", description: "true: nothing recorded there for a child to do; a place to look at." },
+  memorial: {
+    type: "boolean",
+    description: `true: ${MEMORIAL_NOTE} Lists hold one only when q names it; the downloads hold all.`,
+  },
   seasonal: { type: "boolean", description: "false means nothing is recorded, not that it is open all year." },
   tags: { type: "array", items: str, description: "Tag keys; /tags maps them to labels." },
   endorsement: {
@@ -481,6 +500,7 @@ const enveloped = (data: unknown) => ({
             items: str,
             description: "Query parameters this route does not have. The answer is NOT filtered by them.",
           },
+          note: { type: "string", description: "What must be said about a place in this answer: that it is a memorial site." },
           hint: { type: "string", description: "Only on an empty list: why nothing matched and what to try." },
           data,
         },
@@ -760,13 +780,13 @@ function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext,
     };
     const geo = geojsonWanted(q);
     const page = publicPlaces(db, query, builder);
-    const hint = page.total === 0 ? { hint: placesHint(db, query) } : {};
+    const hint = page.total === 0 ? { hint: placesHint(db, query) } : memorialNote(page.items);
     return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items), { ...remarks, ...hint }) : ok(page, hint);
   }
   if (sub.startsWith("/places/")) {
     const key = segment(sub.slice("/places/".length));
     const place = key === null ? null : publicPlace(db, key, builder);
-    return place ? ok(place) : notFound("no such place");
+    return place ? ok(place, memorialNote([place])) : notFound("no such place");
   }
 
   if (sub === "/events") {

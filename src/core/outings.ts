@@ -6,7 +6,7 @@ import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
 import { localDay } from "./time.ts";
 import { inList, townValues } from "./town.ts";
-import { HOUSEHOLD_OF, householdOf } from "./household.ts";
+import { HOUSEHOLD_OF, householdOf, slugOf } from "./household.ts";
 import {
   checkText,
   isCalendarDay,
@@ -618,7 +618,7 @@ export type OutingDetail = OutingSummary & {
   features: Array<{ kind: string; name: string | null; distance_m: number | null; role: string }>;
   images: Array<{ tier: string; url: string | null; local_path: string | null; licence: string | null; attribution: string | null; author: string | null; source_url: string | null; rights: string }>;
   visitLog: Array<{
-    visited_on: string; rating: number | null; note: string | null; weather: string | null; kids_ages: string | null;
+    id: number; visited_on: string; rating: number | null; note: string | null; weather: string | null; kids_ages: string | null;
     /** The other member who recorded it (first name), or null when it was the viewer. */
     recordedBy: string | null;
     /** NULL the app, `device:<id>` a paired device, `assist` the voice assistant. */
@@ -690,7 +690,7 @@ export function getOuting(
 
   const visitLog = db
     .prepare(
-      `SELECT v.visited_on, v.rating, v.note, v.weather, v.kids_ages, v.via,
+      `SELECT v.id, v.visited_on, v.rating, v.note, v.weather, v.kids_ages, v.via,
               CASE WHEN v.user_id = $viewer THEN NULL ELSE coalesce(u.display_name, '') END AS recordedBy
          FROM visit v JOIN app_user u ON u.id = v.user_id
         WHERE v.outing_id = ? AND v.household_id = ${VIEWER_HOUSEHOLD}
@@ -801,6 +801,10 @@ function checkVisit(v: Parameters<typeof addVisit>[2]): void {
   checkText("Kennung", v.clientRef, MAX_SHORT_TEXT);
 }
 
+/** The next visit's number. Never one a deleted visit had: see migration 0035. */
+export const NEXT_VISIT_ID = `(SELECT 1 + max(coalesce((SELECT max(id) FROM visit), 0),
+                                              coalesce((SELECT max(visit_id) FROM deleted_visit), 0)))`;
+
 /**
  * Log a visit.
  *
@@ -808,6 +812,9 @@ function checkVisit(v: Parameters<typeof addVisit>[2]): void {
  * a timeout returns the visit already recorded rather than adding a second one. This is the
  * only table in the system that cannot be rebuilt from upstream, so a duplicate here is a
  * permanent small lie about where the family has been.
+ *
+ * A retry of a visit somebody has deleted since records nothing: `id` is null and it counts as a
+ * duplicate, so the phone stops asking.
  */
 export function addVisit(
   db: Db,
@@ -823,7 +830,7 @@ export function addVisit(
   },
   /** Who wrote it: NULL is the app, `device:<id>` a paired device (migration 0027). */
   via?: string,
-): { id: number; duplicate: boolean } {
+): { id: number | null; duplicate: boolean } {
   // Per household too (migration 0030): after leaving, the old household's visit with this ref
   // is not this one, and must neither swallow the new write nor be handed back.
   if (input.clientRef) {
@@ -831,6 +838,10 @@ export function addVisit(
       .prepare(`SELECT id FROM visit WHERE household_id = ${HOUSEHOLD_OF} AND user_id = ? AND client_ref = ?`)
       .get(userId, userId, input.clientRef) as { id: number } | undefined;
     if (existing) return { id: existing.id, duplicate: true };
+    const deleted = db
+      .prepare(`SELECT 1 FROM deleted_visit WHERE household_id = ${HOUSEHOLD_OF} AND user_id = ? AND client_ref = ?`)
+      .get(userId, userId, input.clientRef);
+    if (deleted !== undefined) return { id: null, duplicate: true };
   }
 
   checkVisit(input);
@@ -840,9 +851,9 @@ export function addVisit(
 
   const res = db
     .prepare(
-      `INSERT INTO visit (user_id, household_id, outing_id, visited_on, rating, kids_ages,
+      `INSERT INTO visit (id, user_id, household_id, outing_id, visited_on, rating, kids_ages,
                           weather, note, client_ref, created_at, via)
-       VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (${NEXT_VISIT_ID}, ?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       userId,
@@ -862,6 +873,27 @@ export function addVisit(
       via ?? null,
     );
   return { id: Number(res.lastInsertRowid), duplicate: false };
+}
+
+/**
+ * Takes a visit back, whoever in the viewer's household recorded it. False when the household has
+ * no such visit. What stays is the phone's mark for it (`deleted_visit`), so that a replay cannot
+ * bring it back. The assistant's mark (`assist:<place>:<day>`) does not stay: it names the place
+ * and the day, and saying it again means it.
+ */
+export function deleteVisit(db: Db, userId: number, visitId: number): boolean {
+  return tx(db, () => {
+    const visit = db
+      .prepare(`SELECT household_id, user_id, client_ref FROM visit WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+      .get(visitId, userId) as { household_id: number; user_id: number; client_ref: string | null } | undefined;
+    if (visit === undefined) return false;
+    db.prepare("DELETE FROM visit WHERE id = ?").run(visitId);
+    db.prepare("INSERT INTO deleted_visit (visit_id, household_id, user_id, client_ref, deleted_at) VALUES (?, ?, ?, ?, ?)").run(
+      visitId, visit.household_id, visit.user_id,
+      visit.client_ref?.startsWith("assist:") ? null : visit.client_ref, nowIso(),
+    );
+    return true;
+  });
 }
 
 /** How long "nicht jetzt" lasts when nobody says otherwise; the server's and the phone's default. */
@@ -1110,6 +1142,17 @@ export class CollectionConflict extends Error {
   }
 }
 
+/** The star needs this name for its own list, in any spelling: see `favouritesCollection`. */
+const FAVOURITES_NAME = "„Favoriten“ ist der Name der Liste mit den Sternen.";
+
+/** `except` is the list being renamed, whose own name is not in its way. */
+function refuseTakenName(db: Db, userId: number, slug: string, except = 0): void {
+  if (slug && db.prepare(`SELECT 1 FROM collection WHERE household_id = ${HOUSEHOLD_OF} AND slug = ? AND id <> ?`)
+    .get(userId, slug, except) !== undefined) {
+    throw new CollectionConflict("Im Haushalt gibt es schon eine Liste mit diesem Namen.");
+  }
+}
+
 export function createCollection(
   db: Db,
   userId: number,
@@ -1122,7 +1165,7 @@ export function createCollection(
     if (kind === "list" && recordedRows(db, "collection", userId) >= MAX_LISTS) {
       throw new LimitError(409, `Du hast schon ${MAX_LISTS} Listen angelegt. Mehr geht nicht.`);
     }
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const slug = slugOf(name);
     // Checked here rather than left to the 0028 unique indexes, so the caller gets a sentence
     // instead of a constraint failure.
     if (kind === "favourites" && db.prepare(
@@ -1130,10 +1173,9 @@ export function createCollection(
     ).get(userId) !== undefined) {
       throw new CollectionConflict("Im Haushalt gibt es schon eine Favoriten-Liste.");
     }
-    if (slug && db.prepare(`SELECT 1 FROM collection WHERE household_id = ${HOUSEHOLD_OF} AND slug = ?`)
-      .get(userId, slug) !== undefined) {
-      throw new CollectionConflict("Im Haushalt gibt es schon eine Liste mit diesem Namen.");
-    }
+    // Spelled otherwise it is not taken for the favourites, but would stand in their way.
+    if (kind === "list" && slug === "favoriten" && name !== "Favoriten") throw new CollectionConflict(FAVOURITES_NAME);
+    refuseTakenName(db, userId, slug);
     const res = db
       .prepare(
         `INSERT INTO collection (user_id, household_id, name, slug, kind, created_at)
@@ -1141,6 +1183,44 @@ export function createCollection(
       )
       .run(userId, userId, name, slug || `list-${Date.now()}`, kind, nowIso());
     return Number(res.lastInsertRowid);
+  });
+}
+
+/**
+ * One of the household's own lists, for a change to the list itself. Null for a list it does not
+ * have; `LimitError` 400 for the favourites, which the star needs under their own name.
+ */
+function ownList(db: Db, userId: number, collectionId: number): { slug: string } | null {
+  const list = db
+    .prepare(`SELECT kind, slug FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+    .get(collectionId, userId) as { kind: string; slug: string } | undefined;
+  if (list === undefined) return null;
+  if (list.kind === "favourites" || favouritesCollection(db, userId, false) === collectionId) {
+    throw new LimitError(400, "Die Favoriten gehören zum Stern und bleiben, wie sie sind.");
+  }
+  return list;
+}
+
+/** Renames a list; false when the household has no such list. A name already taken is refused as in `createCollection`. */
+export function renameCollection(db: Db, userId: number, collectionId: number, name: string): boolean {
+  checkText("Name der Liste", name, MAX_LIST_NAME);
+  return tx(db, () => {
+    const list = ownList(db, userId, collectionId);
+    if (list === null) return false;
+    const slug = slugOf(name);
+    if (slug === "favoriten") throw new CollectionConflict(FAVOURITES_NAME);
+    refuseTakenName(db, userId, slug, collectionId);
+    db.prepare("UPDATE collection SET name = ?, slug = ? WHERE id = ?").run(name, slug || list.slug, collectionId);
+    return true;
+  });
+}
+
+/** Deletes a list and what is on it, never a place; false when the household has no such list. */
+export function deleteCollection(db: Db, userId: number, collectionId: number): boolean {
+  return tx(db, () => {
+    if (ownList(db, userId, collectionId) === null) return false;
+    db.prepare("DELETE FROM collection WHERE id = ?").run(collectionId);
+    return true;
   });
 }
 

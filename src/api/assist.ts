@@ -8,6 +8,7 @@ import {
   SNOOZE_DAYS,
   unsnooze,
   type OutingSummary,
+  deleteVisit,
 } from "../core/outings.ts";
 import { householdOf } from "../core/household.ts";
 import { localDay } from "../core/time.ts";
@@ -201,10 +202,10 @@ export function assistWrite(
       if (typeof day !== "string") return bad(day.error);
       // Only the visit the ASSISTANT wrote for this household, place and day, by any member's key:
       // a visit the family logged on a phone is not the assistant's to take back.
-      const removed = db
-        .prepare("DELETE FROM visit WHERE household_id = ? AND client_ref = ?")
-        .run(household, visitRef(outingId, day)).changes;
-      if (Number(removed) === 0) {
+      const visit = db
+        .prepare("SELECT id FROM visit WHERE household_id = ? AND client_ref = ?")
+        .get(household, visitRef(outingId, day)) as { id: number } | undefined;
+      if (visit === undefined || !deleteVisit(db, userId, visit.id)) {
         return { status: 404, body: { error: "no visit recorded by the assistant for that place and day" } };
       }
       return { status: 200, body: { outingId, visitedOn: day, removed: true } };

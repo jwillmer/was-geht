@@ -59,3 +59,10 @@ export function inList<T extends string | number>(
   if (values.length === 0) return { sql: "0", params: [] };
   return { sql: `${col} IN (${values.map(() => "?").join(", ")})`, params: [...values] };
 }
+
+/**
+ * Whether an address or a title names the town already, as words of its own: "Schulmensa" does not
+ * name Ulm, and "Beurener Straße" does not name Beuren.
+ */
+export const mentionsTown = (text: string, town: string): boolean =>
+  ` ${normalizeName(text)} `.includes(` ${normalizeName(town)} `);

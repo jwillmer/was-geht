@@ -51,6 +51,12 @@ photos and a link into the app (`app_url`, `/termine/<id>`). Events cover the to
 whose calendars we read, listed under `/hosts`, and no others: an empty answer does not mean that
 nothing is on.
 
+**Memorials of violence** (a former killing centre, a war memorial) are in the data and marked
+`memorial: true`. The lists of the API and the MCP server leave them out, whatever the filter,
+unless `q` names one, because those lists are read out to families looking for a day out. A lookup by
+id, slug or name finds them, with a `note` that says what the place is, and the dumps hold them all.
+The site map leaves them out.
+
 **Hosts and tags** — the event sources and the payoff taxonomy, so filters can be built.
 
 **What is never in it.** No household data of any kind (visits, ratings, notes, lists,
@@ -72,6 +78,7 @@ Fields that are easy to misread:
 | `facts.*` | `null` is unknown, never "no". Flags are `0` no and `1` yes; `shade` also has `2`, which is yes too. No place has an age (`age_min`, `age_max`) today. |
 | `facts.indoor` | `1` recorded as indoors, `0` recorded as outdoors, `null` not looked at, which is most places. |
 | `look_at_only` | `true`: nothing is recorded there for a child to do. |
+| `memorial` | `true`: a site that remembers violence, not an outing with small children. Say so when you name it. |
 | `seasonal` | `false`: no season is recorded. It does not mean open all year. |
 | `endorsement` | 0 to 10: how strongly independent sources vouch for the place. Not a visitor rating. |
 | `drive_minutes_from_eningen` | By car from Eningen unter Achalm. For an event it leads to the municipality's centre unless `coord_precision` is `venue`. |
@@ -83,8 +90,9 @@ Fields that are easy to misread:
 
 Base path `/api/public/v1`. GET only. No authentication; cookies and bearer tokens are ignored.
 CORS: `Access-Control-Allow-Origin: *`. Responses are cacheable for five minutes
-(`Cache-Control: public, max-age=300`). There are no rate limits; please be reasonable, and use
-the dumps for bulk reads.
+(`Cache-Control: public, max-age=300`), compressed for a client that accepts gzip, and carry an
+`ETag`: ask again with `If-None-Match`, and an unchanged answer is an empty 304. There are no rate
+limits; please be reasonable, and use the dumps for bulk reads.
 
 | Path | What it returns |
 |------|-----------------|
@@ -172,6 +180,26 @@ It differs from the API where a language model needs it to:
 
 It has no write tools and cannot reach household data; a test enforces that it imports only
 the public query module.
+
+## Pages, site map and `/llms.txt`
+
+With guest mode on (`WASGEHT_PUBLIC=on`) the same data can be read as ordinary web pages, without
+running the app:
+
+| Address | What it holds |
+|---------|---------------|
+| `/ort/<slug>` | One place: title, preview picture with credit, facts, what is not known, schema.org `TouristAttraction`. |
+| `/termine/<id>` | One event: the same with schema.org `Event`. |
+| `/termine/<id>.ics` | The event for a calendar, with a reminder at 18:00 the day before. |
+| `/sitemap.xml` | Every place and every coming event; `robots.txt` names it. |
+
+They are read through the same functions as the API. An address the API answers with 404 gets the
+app's own page with status 404 and `noindex`. The structured data holds recorded facts only:
+`isAccessibleForFree` appears only when the place is recorded as free, and `endDate` only when the
+announcement has a usable end. With guest mode off, a stranger gets the sign-in page instead.
+
+`/llms.txt` answers in every mode. It tells an AI assistant where the MCP server and the API are,
+and that unknown means unknown.
 
 ## How to cite
 

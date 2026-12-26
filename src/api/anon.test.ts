@@ -721,3 +721,17 @@ test("the expired marker goes on any /auth/me that sees it, and /login does not 
   assert.equal("expired" in body, false, "signed in: not expired");
   assert.ok(me.headers.getSetCookie().some((c) => c.startsWith("wg_expired=;") && /Max-Age=0/.test(c)), "but the marker goes");
 });
+
+test("/api/meta names whom to write to only where strangers use the app and an address is set", async () => {
+  const contact = "betreiber@example.de";
+  for (const [env, expected] of [
+    [{ ...PUBLIC, WASGEHT_OPERATOR_EMAIL: ` ${contact} ` }, contact],
+    [PUBLIC, undefined],
+    [{ WASGEHT_AUTH: "off", WASGEHT_OPERATOR_EMAIL: contact }, undefined],
+  ] as const) {
+    const app = await startApp(env);
+    const meta = (await (await fetch(`${app.origin}/api/meta`)).json()) as { contact?: string };
+    assert.equal(meta.contact, expected);
+    assert.equal("contact" in meta, expected !== undefined);
+  }
+});
