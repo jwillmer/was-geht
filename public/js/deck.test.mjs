@@ -188,6 +188,10 @@ test("a Termin is a suggestion today, tomorrow and at this week's weekend", () =
     assert.deepEqual(
       around.filter((day) => isSoon({ next_occurrence: day }, new Date(`${now}T22:30:00`))), days, now);
   }
+  const wednesday = new Date("2026-09-02T10:00:00");
+  for (const [from, to, soon] of [["2026-09-04", "2026-09-06", true], ["2026-09-04", "2026-09-04", false], ["2026-09-07", "2026-09-13", false]]) {
+    assert.equal(isSoon({ next_occurrence: from, end_day: to }, wednesday), soon, `${from} to ${to}`);
+  }
 });
 
 test("a Termin that is off, moved, gone or too far ahead is no card, and takes no place from one that is on", async (t) => {

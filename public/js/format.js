@@ -1036,7 +1036,8 @@ export function factRows(detail, skipped = []) {
     .filter(Boolean).join(" · ");
   push("cost_adult_cents", "Eintritt", cost || null);
   if (f.opening_hours) {
-    const said = hoursText(f.opening_hours);
+    // What somebody of the family wrote is words already.
+    const said = hoursText(f.opening_hours) ?? (layers.opening_hours === "human" ? f.opening_hours : null);
     const page = said ? null : (detail.sources || []).find((s) => s.url && HOURS_PAGES.has(s.source_kind));
     push("opening_hours", "Öffnungszeiten", said ?? "Auf der Webseite nachsehen", page?.url);
   }

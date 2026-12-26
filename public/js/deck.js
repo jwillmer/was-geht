@@ -14,20 +14,26 @@ import { onPlaceChanged, setup, stackFilter } from "./state.js";
  */
 const EVENT_SLOTS = 6;
 
-/** A week holds today, tomorrow and the weekend, whatever day it is; `isSoon` picks from it. */
-const EVENT_ASK = { withinDays: 7, limit: 60 };
+/**
+ * A week holds today, tomorrow and the weekend, whatever day it is; `isSoon` picks from it. The
+ * list comes in order of start, so a short one would end before the weekend. 200 is the most a
+ * guest is given.
+ */
+const EVENT_ASK = { withinDays: 7, limit: 200 };
 
 export const isEvent = (card) => card?.kind === "event";
 
 /**
- * Whether a Termin answers "Wohin heute?": it is today, tomorrow, or on this week's weekend.
+ * Whether a Termin answers "Wohin heute?": it is on today, tomorrow, or at this week's weekend,
+ * also when it begins before that (Friday to Sunday, asked on a Wednesday).
  * Everything later is in the calendar, which is where somebody planning ahead looks.
  */
 export function isSoon(ev, now = new Date()) {
-  const d = dayDiff(ev.next_occurrence, now);
-  if (d === null || d < 0) return false;
+  const first = dayDiff(ev.next_occurrence, now);
+  if (first === null || first < 0) return false;
+  const last = Math.max(first, dayDiff(ev.end_day, now) ?? first);
   const sunday = (7 - now.getDay()) % 7;
-  return d <= 1 || d === sunday || d === sunday - 1;
+  return first <= 1 || (first <= sunday && last >= sunday - 1);
 }
 
 /** A Termin that is off, moved or gone from its calendar is news for a bell, never a tip. */

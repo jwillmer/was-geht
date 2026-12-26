@@ -271,11 +271,17 @@ export function stateBlock(heading, body, ...actions) {
     actions.length ? h("div.wrap", ...actions) : null);
 }
 
-/** A screen that could not be loaded: no connection, or the server's own fault. */
-export const failBlock = (err, offlineText, ...actions) => stateBlock(
-  err?.offline ? "Keine Verbindung." : "Das hat gerade nicht geklappt.",
-  err?.offline ? offlineText : "Versucht es in ein paar Minuten noch einmal.",
-  ...actions);
+/**
+ * A screen that could not be loaded: no connection, the server's own fault, or a session that
+ * is not (or no longer) allowed to see it. The last is never "in ein paar Minuten noch einmal".
+ */
+export function failBlock(err, offlineText, ...actions) {
+  if (err?.gone) return stateBlock(err.message, "", h("a.btn", { href: "/koppeln" }, "Neu koppeln"));
+  if (err?.status === 401 || err?.status === 403) return stateBlock(err.message, "", ...actions);
+  return err?.offline
+    ? stateBlock("Keine Verbindung.", offlineText, ...actions)
+    : stateBlock("Das hat gerade nicht geklappt.", "Versucht es in ein paar Minuten noch einmal.", ...actions);
+}
 
 export function loadingBlock(rows = 3) {
   return h("div.state", { "aria-busy": "true", "aria-label": "Lädt" },

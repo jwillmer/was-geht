@@ -24,8 +24,11 @@ const CLOCK = `(?:\\d{1,2}:\\d{2}|${Object.keys(SUN).join("|")})`;
 const SPAN = `${CLOCK}(?:-${CLOCK}|\\+)`;
 const HOURS_RULE = new RegExp(`^(${DATE_ITEM}(?:,${DATE_ITEM})*)?:? ?(${DAY_ITEM}(?:,${DAY_ITEM})*)? ?(${SPAN}(?:,${SPAN})*)? ?`
   + "([Oo]pen|[Oo]ff|[Cc]losed)? ?(?:\u0001(\\d+))?$");
-/** A comma that starts a new rule rather than another day or another span of the same one. */
-const NEXT_RULE = new RegExp(`(?<=\\d:\\d{2}|\\+|sunset|dusk|[Oo]ff|[Cc]losed|\u0001\\d+),(?=${DAY}|PH|SH|${MONTH})`);
+/**
+ * A comma that starts a new rule rather than another day or another span of the same one. No
+ * lookbehind: Safari before 16.4 refuses the whole file for one.
+ */
+const NEXT_RULE = new RegExp(`(\\d:\\d{2}|\\+|sunset|dusk|[Oo]ff|[Cc]losed|\u0001\\d+),(?=${DAY}|PH|SH|${MONTH})`, "g");
 
 /** The one stock comment that is in English. */
 const COMMENTS = { "weather dependent": "je nach Wetter" };
@@ -119,7 +122,7 @@ export function hoursText(raw) {
     .replace(/\s*([,;-]|\|\|)\s*/g, "$1").replace(/\s+/g, " ").replace(/ \[/g, "[");
   if (!code) return null;
   if (code === "24/7") return "Immer offen";
-  const rules = code.split(/;|\|\|/).filter(Boolean).map((rule) => rule.split(NEXT_RULE));
+  const rules = code.split(/;|\|\|/).filter(Boolean).map((rule) => rule.replace(NEXT_RULE, "$1\n").split("\n"));
   const alone = rules.length === 1 && rules[0].length === 1;
   const lines = rules.map((parts) => parts.map((part) => ruleText(part.trim(), comments, alone)));
   if (lines.flat().some((line) => !line)) return null;

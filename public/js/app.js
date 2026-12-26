@@ -16,7 +16,7 @@
  */
 
 import { flushOutbox, guestSession, pendingWrites } from "./api.js";
-import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
+import { DEVICE_REFUSED } from "./device.js";
 import { renderAuswahl } from "./auswahl.js";
 import { HOME, learnTagLabels, todayKey } from "./format.js";
 import { invalidateDeck, refreshDeck } from "./deck.js";
@@ -316,10 +316,6 @@ async function render() {
     }
     console.error(err);
     if (err?.refused) { fill(root, refusedBlock()); return; }
-    if (err?.gone) {
-      fill(root, stateBlock(DEVICE_GONE, "", h("a.btn", { href: "/koppeln" }, "Neu koppeln")));
-      return;
-    }
     fill(root, failBlock(err, "Ohne Internet geht das gerade nicht.",
       h("button.btn", { type: "button", onclick: () => render() }, "Nochmal"),
       h("button.btn", { type: "button", onclick: () => ctx.navigate("#/heute") }, "Zum Anfang")));

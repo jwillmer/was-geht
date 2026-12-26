@@ -37,4 +37,6 @@ test("a place never shows the raw code, and links only a page that states the ho
   const wiki = { source_kind: "wikipedia", url: "https://example.org/wiki" };
   assert.deepEqual([row([wiki, tower]).value, row([wiki, tower]).href], ["Auf der Webseite nachsehen", tower.url]);
   assert.equal(row([wiki]).href ?? null, null);
+  const ours = factRows({ facts: { opening_hours: "9-17, Schlüssel nebenan" }, field_layers: { opening_hours: "human" } }).known;
+  assert.equal(ours.find((k) => k.field === "opening_hours").value, "9-17, Schlüssel nebenan");
 });
