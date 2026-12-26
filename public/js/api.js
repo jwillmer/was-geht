@@ -17,7 +17,7 @@
  */
 import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { todayKey } from "./format.js";
-import { excludedIds, guestOverlay, guestRoute, metaFamily } from "./guest.js";
+import { excludedIds, guestOverlay, guestRoute, hasVisits, metaFamily, snoozedIds } from "./guest.js";
 
 const OUTBOX_KEY = "wg.outbox.v1";
 
@@ -352,65 +352,68 @@ const qs = (params) => {
 };
 
 /**
- * Both spellings of every filter go on the wire.
+ * Places matching a filter, nearest first; several `payoff` tags mean any of them.
  *
- * The documented contract and the server as it stands disagree on the parameter names
- * (`maxDriveMinutes` vs `maxDrive`, and so on). Sending both is free — each side ignores
- * the names it does not know — and it means this file does not have to be edited the
- * moment the other one is.
+ * `total` is the size of the whole matching set, not of this page: a guest is served at most
+ * fifty at a time whatever `limit` says.
  */
 export async function listOutings(filter = {}) {
-  // The server ANDs its payoff clauses: one `EXISTS` per tag, so asking for three tags asks
-  // for a place carrying all three, which nothing does. A wish like "Auspowern" means *any*
-  // of klettern/rutschen/buddeln, so each tag is fetched on its own and the results unioned.
-  if (Array.isArray(filter.payoff) && filter.payoff.length > 1) {
-    const pages = await Promise.all(
-      filter.payoff.map((tag) => listOutings({ ...filter, payoff: [tag], limit: 1000, offset: 0 })),
-    );
-    const seen = new Map();
-    for (const page of pages) for (const o of page.items) if (!seen.has(o.id)) seen.set(o.id, o);
-    // Re-apply the server's ordering across the union: nearest first, unknown drive last.
-    const items = [...seen.values()].sort((a, b) => {
-      const da = a.drive_minutes ?? Infinity;
-      const db = b.drive_minutes ?? Infinity;
-      return da - db;
-    });
-    const start = filter.offset || 0;
-    const end = filter.limit ? start + filter.limit : undefined;
-    return { items: items.slice(start, end), total: items.length, hasTotal: true };
-  }
-
   const guest = guestSession();
-  const f = {
-    maxDriveMinutes: filter.maxDriveMinutes,
+  if (guest && filter.visitedOnly) return guestVisited(filter);
+  const exclude = guest
+    // A guest's snoozes and discards live in this browser, so the server is told which ids to
+    // leave out: what it would leave out for a member (snoozes only without `includeSnoozed`).
+    ? excludedIds({ includeSnoozed: Boolean(filter.includeSnoozed), unvisitedOnly: Boolean(filter.unvisitedOnly) })
+    : [];
+  const body = await request("GET", `/api/outings?${qs({
     maxDrive: filter.maxDriveMinutes,
     ring: filter.ring,
     payoff: filter.payoff,
-    unvisitedOnly: filter.unvisitedOnly ? 1 : undefined,
     unvisited: filter.unvisitedOnly ? 1 : undefined,
-    includeLookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
+    visited: filter.visitedOnly ? 1 : undefined,
     lookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
-    includeSnoozed: filter.includeSnoozed ? 1 : undefined,
     snoozed: filter.includeSnoozed ? 1 : undefined,
     cool: filter.cool ? 1 : undefined,
     q: filter.q,
     limit: filter.limit,
     offset: filter.offset,
-    // A guest's snoozes and discards live in this browser, so the server is told which ids to
-    // leave out: what it would leave out for a member (snoozes only without `includeSnoozed`).
-    exclude: guest
-      ? excludedIds({ includeSnoozed: Boolean(filter.includeSnoozed), unvisitedOnly: Boolean(filter.unvisitedOnly) })
-      : undefined,
-  };
-  if (Array.isArray(f.exclude) && !f.exclude.length) f.exclude = undefined;
-  const body = await request("GET", `/api/outings?${qs(f)}`);
-  const raw = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
-  const items = guest ? guestOverlay(raw) : raw;
-  const hasTotal = typeof body?.total === "number";
+    exclude: exclude.length ? exclude : undefined,
+  })}`);
   // `search` says which mechanism answered: "semantic" when the local model was reachable,
   // "name" when it was not. Passed through so the interface can say which, rather than
   // quietly getting worse when Ollama is off.
-  return { items, total: hasTotal ? body.total : items.length, hasTotal, mode: body?.search ?? null };
+  return { items: guest ? guestOverlay(body.items) : body.items, total: body.total, mode: body.search ?? null };
+}
+
+/**
+ * Every match, up to `max`: the first page says how many there are and how many the server
+ * hands out at a time, the rest is asked for side by side.
+ */
+export async function listAllOutings(filter = {}, max = 6000) {
+  const first = await listOutings({ ...filter, limit: 1000, offset: 0 });
+  const size = first.items.length;
+  const offsets = [];
+  for (let at = size; size > 0 && at < Math.min(first.total, max); at += size) offsets.push(at);
+  const rest = await Promise.all(offsets.map((offset) => listOutings({ ...filter, limit: size, offset })));
+  const items = new Map([first, ...rest].flatMap((page) => page.items).map((o) => [o.id, o]));
+  return { items: [...items.values()], total: first.total };
+}
+
+/** "Nur Bekanntes" for a guest: the server cannot see their visits, so its answer is sifted here. */
+async function guestVisited({ visitedOnly, limit, offset = 0, ...filter }) {
+  if (!hasVisits()) return { items: [], total: 0, mode: null };
+  const known = (await listAllOutings(filter)).items.filter((o) => o.visits > 0);
+  return { items: known.slice(offset, limit ? offset + limit : undefined), total: known.length, mode: null };
+}
+
+/** Everything laid aside with "Nicht heute", past the first page too. */
+export async function listSnoozed() {
+  if (guestSession()) {
+    const cards = await lookUp(snoozedIds().map((id) => `o${id}`));
+    return guestOverlay(cards.map((c) => c.card));
+  }
+  const { items } = await listAllOutings({ includeSnoozed: true, includeLookAtOnly: true });
+  return items.filter((o) => o.snoozed_until);
 }
 
 export async function getOuting(idOrSlug) {
@@ -421,29 +424,22 @@ export async function getOuting(idOrSlug) {
 /**
  * What is on, soonest first.
  *
- * Fails SOFT by default and on purpose: a server that predates this endpoint 404s, and the
- * honest response to that is a deck with no events in front of it rather than no deck at
- * all. The calendar passes `soft: false`, because a tab that exists to list events must say
- * "the server did not answer" rather than draw an empty month.
+ * A failure is thrown, never answered with an empty list: "nichts eingetragen" is a statement
+ * about the region, and a dead connection does not support it.
  */
-export async function listEvents(filter = {}, { soft = true } = {}) {
-  try {
-    const body = await request("GET", `/api/events?${qs({
-      maxDrive: filter.maxDriveMinutes,
-      days: filter.withinDays,
-      limit: filter.limit,
-      // Absent by default, so a caller that has not thought about it cannot put a sold-out
-      // workshop on the deck. The calendar asks for them and badges the row.
-      includeFull: filter.includeFull ? 1 : undefined,
-      // One Veranstalter's Termine. The narrowing happens in SQL, so a `limit` still comes
-      // back full rather than being eaten by other organisers' rows.
-      host: filter.hostId || undefined,
-    })}`);
-    return Array.isArray(body) ? body : (body?.items ?? []);
-  } catch (err) {
-    if (!soft) throw err;
-    return [];
-  }
+export async function listEvents(filter = {}) {
+  const body = await request("GET", `/api/events?${qs({
+    maxDrive: filter.maxDriveMinutes,
+    days: filter.withinDays,
+    limit: filter.limit,
+    // Absent by default, so a caller that has not thought about it cannot put a sold-out
+    // workshop on the deck. The calendar asks for them and badges the row.
+    includeFull: filter.includeFull ? 1 : undefined,
+    // One Veranstalter's Termine. The narrowing happens in SQL, so a `limit` still comes
+    // back full rather than being eaten by other organisers' rows.
+    host: filter.hostId || undefined,
+  })}`);
+  return body?.items ?? [];
 }
 
 /**
@@ -453,27 +449,21 @@ export async function listEvents(filter = {}, { soft = true } = {}) {
  * the number of rows the family gets when they tap it — the server asks both questions
  * through one window so the two cannot drift.
  *
- * Soft by default like the deck's event call: a server that predates this endpoint should
- * cost the family the organiser list, not the calendar it sits above.
+ * Thrown like `listEvents`: the calendar can do without its organiser list and says so itself.
  */
-export async function listHosts(filter = {}, { soft = true } = {}) {
-  try {
-    const body = await request("GET", `/api/hosts?${qs({
-      maxDrive: filter.maxDriveMinutes,
-      days: filter.withinDays,
-      includeFull: filter.includeFull ? 1 : undefined,
-    })}`);
-    return {
-      kinds: body?.kinds ?? [],
-      items: body?.items ?? [],
-      total: body?.total ?? 0,
-      withEvents: body?.withEvents ?? 0,
-      events: body?.events ?? 0,
-    };
-  } catch (err) {
-    if (!soft) throw err;
-    return { kinds: [], items: [], total: 0, withEvents: 0, events: 0 };
-  }
+export async function listHosts(filter = {}) {
+  const body = await request("GET", `/api/hosts?${qs({
+    maxDrive: filter.maxDriveMinutes,
+    days: filter.withinDays,
+    includeFull: filter.includeFull ? 1 : undefined,
+  })}`);
+  return {
+    kinds: body?.kinds ?? [],
+    items: body?.items ?? [],
+    total: body?.total ?? 0,
+    withEvents: body?.withEvents ?? 0,
+    events: body?.events ?? 0,
+  };
 }
 
 /**
@@ -526,12 +516,15 @@ export function recordInteraction(kind, items) {
 }
 
 /**
- * What this household discarded, newest first (`src/core/outings.ts`); `{items}` with `slug`,
- * `name`, `reason`, `permanent`.
+ * What this household hid for good, newest first: `slug`, `name`, `reason`, `permanent`.
+ *
+ * The server's list also holds every place the pipeline sorted out for everybody, some three
+ * hundred bus stops and private driveways nobody here ever saw. Those carry a `note` with the
+ * evidence; what a person hides in the app never does, so the note is what tells them apart.
  */
 export async function listDiscarded() {
-  const body = await request("GET", "/api/discarded");
-  return body?.items ?? [];
+  const { items } = await request("GET", "/api/discarded?limit=5000");
+  return items.filter((d) => d.reason && !d.note);
 }
 
 /** The last opened places and events, as cards with `at` and `deviceName`. */
@@ -563,35 +556,20 @@ export const removeBookmark = (id) =>
   // No body on the DELETE, matching the other delete endpoints; the id is the whole request.
   durableWrite("DELETE", `/api/events/${encodeURIComponent(id)}/bookmark`, undefined, "Vormerkung entfernt");
 
-/**
- * The household roster.
- *
- * A 404 here means this server predates the endpoint rather than that the family has no
- * people, so the caller falls back to its mirror rather than learning an empty roster.
- */
+/** The household roster. */
 export async function listPeople() {
   const body = await request("GET", "/api/people");
-  return Array.isArray(body) ? body : (body?.people ?? []);
+  return body?.people ?? [];
 }
 
 export async function listCollections() {
   const body = await request("GET", "/api/collections");
-  return Array.isArray(body) ? body : (body?.collections ?? []);
+  return body.collections;
 }
 
-/**
- * A collection's members. Not in the documented contract yet — until it is, the caller
- * gets `null` and says so on screen rather than inventing a list.
- */
+/** A collection's members, as cards. */
 export async function collectionItems(id) {
-  try {
-    const body = await request("GET", `/api/collections/${id}/items`);
-    const items = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
-    return items;
-  } catch (err) {
-    if (err instanceof ApiError && err.unsupported) return null;
-    throw err;
-  }
+  return (await request("GET", `/api/collections/${id}/items`)).items;
 }
 
 // ── writes ────────────────────────────────────────────────────────────────────────

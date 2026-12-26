@@ -4,8 +4,8 @@
  *
  * The rule for the last category: anything the server can hold, the server holds — two
  * phones must agree. localStorage is used for the day's settings, for a cached copy of the
- * corpus so the app opens without a signal, and for the two things the API cannot express
- * yet (which questions were waved away, and which outings this phone discarded).
+ * corpus so the app opens without a signal, and for the one thing the API cannot express yet
+ * (which questions were waved away).
  */
 
 import * as api from "./api.js";
@@ -90,6 +90,7 @@ export function stackFilter() {
     maxDriveMinutes: cap,
     payoff: tags.length ? [...new Set(tags)] : undefined,
     unvisitedOnly: setup.novelty === "neu",
+    visitedOnly: setup.novelty === "bekannt",
     // "Kühle Orte" for a heatwave day: cave, water, or real shade. The server decides what
     // qualifies, because it is the only side that can see the shade fact and the tags at once.
     cool: setup.cool || undefined,
@@ -182,6 +183,7 @@ const HOUSEHOLD_KEY = "wg.household.v1";
  * notification switches stay: they are this phone's, not the household's. The outbox goes too
  * (`followHousehold`): a visit parked for the old household must not land in the new one.
  */
+// `wg.discarded.v1` is no longer written; phones that still have it get it cleared here.
 const HOUSEHOLD_MIRRORS = [
   "wg.corpus.v1", "wg.people.v1", "wg.collections.v1", "wg.skipped.v1", "wg.marked.v1",
   "wg.discarded.v1", "wg.events.seen.v1", "wg.notifs.seen.v1", "wg.notifs.gone.v1",
@@ -456,26 +458,38 @@ export function invalidatePeople() {
 
 // ── the corpus ────────────────────────────────────────────────────────────────────
 
-const CORPUS_PAGE = 1000;
 const CORPUS_MAX = 6000;
+
+/** The one load under way: the map and the record may both ask before it is back. */
+let loadingCorpus = null;
+// Bumped by `invalidateCorpus`, so a load that was already out when the household changed
+// cannot put the old one's places back.
+let corpusGen = 0;
 
 /**
  * The whole corpus, fetched once per session and mirrored to localStorage.
  *
  * Having it in hand is what lets the map, the search and the discovery record work from one
  * dataset — including on the Alb with no bars, where the mirrored copy is served with its
- * age shown.
+ * age shown. A copy like that is only ever a stand-in: the next caller asks the server again.
  *
- * It is fetched page by page because the server caps a page at a thousand rows and the
- * corpus is already past that. A record that counts "0 von 1000" when there are twelve
- * hundred places would be inventing its own denominator, which is the one thing this app
- * does not do. `truncated` covers the case where even the paging gives up.
+ * It is fetched page by page because the server caps a page. A record that counts "0 von 1000"
+ * when there are twelve hundred places would be inventing its own denominator, which is the one
+ * thing this app does not do. `truncated` covers the case where even the paging gives up.
  */
-export async function corpus({ force = false } = {}) {
-  if (!force && cache.corpus) {
-    return { items: cache.corpus, stale: cache.corpusStale, at: cache.corpusAt, truncated: cache.corpusTruncated };
+export function corpus({ force = false } = {}) {
+  if (!force && cache.corpus && !cache.corpusStale) return Promise.resolve(corpusInHand());
+  if (!loadingCorpus) {
+    const load = loadCorpus(corpusGen).finally(() => { if (loadingCorpus === load) loadingCorpus = null; });
+    loadingCorpus = load;
   }
+  return loadingCorpus;
+}
 
+const corpusInHand = () => (
+  { items: cache.corpus, stale: cache.corpusStale, at: cache.corpusAt, truncated: cache.corpusTruncated });
+
+async function loadCorpus(gen) {
   try {
     // `includeSnoozed`, deliberately. Everything the corpus feeds — the map, the discovery
     // record, the collections — answers "what is out there", not "what shall we do today".
@@ -483,36 +497,86 @@ export async function corpus({ force = false } = {}) {
     // hiding it made the map quietly forget it, so the same spot got tapped again a fortnight
     // later. The deck is the surface that must not show it, and the deck does not come from
     // here — it asks the API with its own filter, which excludes snoozes by default.
-    const page = (offset) => api.listOutings({
-      maxDriveMinutes: 60, includeLookAtOnly: true, includeSnoozed: true,
-      limit: CORPUS_PAGE, offset,
-    });
+    const changedBefore = changes.length;
+    const { items, total } = await api.listAllOutings(
+      { maxDriveMinutes: 60, includeLookAtOnly: true, includeSnoozed: true }, CORPUS_MAX);
+    if (gen !== corpusGen) return corpus();
 
-    const first = await page(0);
-    const items = first.items;
-    while (items.length < first.total && items.length < CORPUS_MAX) {
-      const next = await page(items.length);
-      if (!next.items.length) break;
-      items.push(...next.items);
-    }
-
-    cache.corpus = items;
+    // What the server knew when it was asked needs no help from here. What it has not been sent
+    // yet, or was told while the pages were on their way, still does.
+    changes = changes.filter((c, i) => i >= changedBefore || (c.queued && api.pendingWrites() > 0));
+    cache.corpus = withChanges(items);
     cache.corpusAt = Date.now();
     cache.corpusStale = false;
-    cache.corpusTruncated = items.length < first.total;
-    save(CORPUS_KEY, { at: cache.corpusAt, items, truncated: cache.corpusTruncated });
-    return { items, stale: false, at: cache.corpusAt, truncated: cache.corpusTruncated };
+    cache.corpusTruncated = items.length < total;
+    save(CORPUS_KEY, { at: cache.corpusAt, items: cache.corpus, truncated: cache.corpusTruncated });
   } catch (err) {
-    const mirrored = load(CORPUS_KEY, null);
-    if (mirrored?.items?.length) {
-      cache.corpus = mirrored.items;
+    if (gen !== corpusGen) return corpus();
+    if (!cache.corpus) {
+      const mirrored = load(CORPUS_KEY, null);
+      if (!mirrored?.items?.length) throw err;
+      cache.corpus = withChanges(mirrored.items);
       cache.corpusAt = mirrored.at;
-      cache.corpusStale = true;
       cache.corpusTruncated = Boolean(mirrored.truncated);
-      return { items: mirrored.items, stale: true, at: mirrored.at, truncated: cache.corpusTruncated };
     }
-    throw err;
+    cache.corpusStale = true;
   }
+  return corpusInHand();
+}
+
+// ── a place that changed ──────────────────────────────────────────────────────────
+
+/** What happened to places since the last corpus load: `{id, kind, until, queued}`. */
+let changes = [];
+
+const placeListeners = new Set();
+
+/** `fn(id, change)` after every write about a place; `id` null when all laid-aside ones came back. */
+export const onPlaceChanged = (fn) => { placeListeners.add(fn); };
+
+/**
+ * Every write about a place ends here, so no surface goes on showing what it was before.
+ *
+ *   hidden    gone for good                  back      laid aside or hidden, and fetched back
+ *   snoozed   laid aside, until `until`      facts     a question answered or taken back
+ *   visited   "Wir waren da"                 favourite starred or not
+ *
+ * The detail copy goes, the copy of the corpus is brought up to date in place (with no signal
+ * it is the only one there is), and the stack hears of it through `onPlaceChanged`. `queued`
+ * says the server has not been told yet, so its next answer must not undo the change here.
+ */
+export function placeChanged(id, change) {
+  for (const [key, held] of cache.details) if (id === null || held.id === id) cache.details.delete(key);
+  if (change.kind !== "favourite") {
+    const entry = { ...change, id };
+    changes.push(entry);
+    if (cache.corpus) cache.corpus = applyChange(cache.corpus, entry);
+    // These three are known here only in part (the new average, the place itself): ask again.
+    if (change.kind !== "snoozed" && change.kind !== "hidden") cache.corpusStale = true;
+  }
+  for (const fn of placeListeners) fn(id, change);
+}
+
+const withChanges = (items) => changes.reduce(applyChange, items);
+
+function applyChange(items, { id, kind, until }) {
+  if (kind === "hidden") return items.filter((o) => o.id !== id);
+  return items.map((o) => {
+    if (id !== null && o.id !== id) return o;
+    if (kind === "snoozed") return { ...o, snoozed_until: until };
+    if (kind === "back") return { ...o, snoozed_until: null };
+    if (kind === "visited") return { ...o, visits: (o.visits || 0) + 1, last_visit: todayKey() };
+    return o;
+  });
+}
+
+const SNOOZE_DAYS = 28;
+
+/** "Nicht heute": four weeks out of the stack. */
+export async function snoozePlace(id) {
+  const res = await api.snooze(id, SNOOZE_DAYS, "nicht heute");
+  const until = res?.until ?? new Date(Date.now() + SNOOZE_DAYS * 86_400_000).toISOString();
+  placeChanged(id, { kind: "snoozed", until, queued: res?.queued === true });
 }
 
 export async function detail(slugOrId, { force = false } = {}) {
@@ -531,22 +595,18 @@ export function invalidateCorpus() {
   cache.corpusAt = 0;
   cache.corpusStale = false;
   cache.corpusTruncated = false;
-}
-
-export function forgetDetail(outing) {
-  cache.details.delete(String(outing.id));
-  if (outing.slug) cache.details.delete(outing.slug);
-  invalidateCorpus();
+  corpusGen += 1;
+  loadingCorpus = null;
 }
 
 // ── collections ───────────────────────────────────────────────────────────────────
 
 const MIRROR_KEY = "wg.collections.v1";
 
-/** What this device has put into which list — a stand-in until the API can read members. */
+/** The last known members of each list, for when the server cannot be asked. */
 const mirror = load(MIRROR_KEY, {});
 
-export const mirroredItems = (collectionId) => mirror[String(collectionId)] || [];
+const mirroredItems = (collectionId) => mirror[String(collectionId)] || [];
 
 export function rememberMembership(collectionId, outingId, present) {
   const key = String(collectionId);
@@ -600,26 +660,49 @@ export async function favourites({ create = false } = {}) {
 }
 
 /**
- * Members of a collection, preferring the server and falling back to this device's mirror.
- *
- * `complete` is false when the two disagree, and the screen says so — a list that quietly
- * shows four of seven places is worse than one that admits it cannot read them all.
+ * Members of a collection, from the server or, when it cannot be asked, as this device last
+ * knew them. `complete` is false then, and the screen says so — a list that quietly shows four
+ * of seven places is worse than one that admits it cannot read them all.
  */
 export async function collectionMembers(collection) {
-  const local = mirroredItems(collection.id);
   try {
     const items = await api.collectionItems(collection.id);
-    if (items) return { items, complete: true };
+    mirror[String(collection.id)] = items.map((o) => o.id);
+    save(MIRROR_KEY, mirror);
+    return { items, complete: true };
   } catch {
     // fall through to the mirror
   }
-  let corpusItems = cache.corpus;
-  if (!corpusItems) {
-    try { corpusItems = (await corpus()).items; } catch { corpusItems = []; }
-  }
+  const local = mirroredItems(collection.id);
+  let corpusItems = [];
+  try { corpusItems = (await corpus()).items; } catch { /* not even a stored copy */ }
   const byId = new Map(corpusItems.map((o) => [o.id, o]));
-  const items = local.map((id) => byId.get(id)).filter(Boolean);
-  return { items, complete: items.length >= (collection.count ?? 0) };
+  return { items: local.map((id) => byId.get(id)).filter(Boolean), complete: false };
+}
+
+/**
+ * Whether a place is a favourite: asked of the list itself, since the other phone may have
+ * starred it. A guest's own answer is already on the card. With no connection, the last known.
+ */
+export async function isFavourite(outing) {
+  if (typeof outing.favourite === "boolean") return outing.favourite;
+  const list = await favourites();
+  if (!list) return false;
+  try {
+    return (await api.collectionItems(list.id)).some((o) => o.id === outing.id);
+  } catch {
+    return mirroredItems(list.id).includes(outing.id);
+  }
+}
+
+/** Stars a place or takes the star back; the list is made on first use. */
+export async function setFavourite(outing, on) {
+  const list = await favourites({ create: true });
+  if (on) await api.addToCollection(list.id, outing.id);
+  else await api.removeFromCollection(list.id, outing.id);
+  rememberMembership(list.id, outing.id, on);
+  cache.collections = null;
+  placeChanged(outing.id, { kind: "favourite" });
 }
 
 // ── things only this phone knows ──────────────────────────────────────────────────
@@ -879,19 +962,4 @@ export function markNotifsSeen() {
 export function unseeNotifs() {
   seen = { day: null };
   save(NOTIF_SEEN_KEY, seen);
-}
-
-const DISCARDED_KEY = "wg.discarded.v1";
-let discarded = load(DISCARDED_KEY, []);
-
-export const discardedLocally = () => discarded;
-
-export function rememberDiscard(entry) {
-  discarded = [entry, ...discarded.filter((d) => d.id !== entry.id)].slice(0, 60);
-  save(DISCARDED_KEY, discarded);
-}
-
-export function forgetDiscard(id) {
-  discarded = discarded.filter((d) => d.id !== id);
-  save(DISCARDED_KEY, discarded);
 }

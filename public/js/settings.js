@@ -18,7 +18,7 @@
 
 import * as api from "./api.js";
 import { household, humanDate, PAYOFF_LABELS, payoffLabel } from "./format.js";
-import { invalidateDeck } from "./heute.js";
+import { invalidateDeck } from "./deck.js";
 import { markLine } from "./cards.js";
 import { accountNeeded, guestLine } from "./guest-ui.js";
 import { photoLinks } from "./review.js";

@@ -19,10 +19,11 @@ import { flushOutbox, guestSession, pendingWrites } from "./api.js";
 import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { renderAuswahl } from "./auswahl.js";
 import { HOME, learnTagLabels } from "./format.js";
+import { refreshDeck } from "./deck.js";
 import { renderDetail } from "./detail.js";
 import { isUnsaved } from "./guest.js";
 import { renderFlecken } from "./flecken.js";
-import { invalidateDeck, renderSetup, renderStack, renderStart } from "./heute.js";
+import { renderSetup, renderStack, renderStart } from "./heute.js";
 import { renderKarte } from "./karte.js";
 import { renderListen } from "./listen.js";
 import { renderEventDetail, renderTermine } from "./termine.js";
@@ -351,7 +352,7 @@ async function drain() {
 window.addEventListener("online", () => {
   drawHeader(parseHash());
   drain();
-  invalidateDeck();
+  refreshDeck();
   // A phone that booted with no signal has no roster; the next screen that needs one asks
   // again rather than living out the session on an empty one.
   invalidatePeople();
@@ -384,7 +385,7 @@ async function recheckHousehold() {
   redrawOwed = false;
   invalidateCorpus();
   invalidatePeople();
-  invalidateDeck();
+  refreshDeck();
   await refreshMarks();
   render();
 }

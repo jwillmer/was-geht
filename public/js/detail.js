@@ -18,8 +18,8 @@ import {
 import { listPickerSheet } from "./listen.js";
 import { photoButton } from "./upload.js";
 import {
-  cache, detail as loadDetail, deviceMayUi, favourites, forgetDetail, invalidateCorpus, isDevice, mirroredItems,
-  people, rememberDiscard, rememberMembership, setup, skipFact, skippedFacts,
+  detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
+  skippedFacts,
 } from "./state.js";
 import { clear, h, loadingBlock, openSheet, section, stateBlock, toast } from "./ui.js";
 
@@ -50,11 +50,6 @@ export async function renderDetail(root, slug, ctx) {
 
   api.recordInteraction("opened", [`o${outing.id}`]);
   draw(root, outing, ctx);
-}
-
-function reload(root, outing, ctx) {
-  forgetDetail(outing);
-  renderDetail(root, outing.slug || outing.id, ctx);
 }
 
 /**
@@ -282,6 +277,7 @@ async function answer(root, outing, def, value, ctx) {
     const res = await api.patchFacts(outing.id, { [def.field]: value });
 
     if (res?.queued) {
+      placeChanged(outing.id, { kind: "facts", queued: true });
       toast(`„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`);
       return;
     }
@@ -290,7 +286,7 @@ async function answer(root, outing, def, value, ctx) {
       return;
     }
 
-    forgetDetail(outing);
+    placeChanged(outing.id, { kind: "facts" });
     const fresh = await loadDetail(outing.slug || outing.id, { force: true });
     draw(root, fresh, ctx, { keepScroll: true });
 
@@ -299,16 +295,14 @@ async function answer(root, outing, def, value, ctx) {
       run: () => undoAnswer(root, fresh, def, ctx),
     });
   } catch (err) {
-    toast(err.unsupported
-      ? "Dieser Server kann Antworten noch nicht speichern."
-      : failText(err));
+    toast(failText(err));
   }
 }
 
 async function undoAnswer(root, outing, def, ctx) {
   try {
     await api.patchFacts(outing.id, { [def.field]: null });
-    forgetDetail(outing);
+    placeChanged(outing.id, { kind: "facts" });
     const fresh = await loadDetail(outing.slug || outing.id, { force: true });
     const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;
     draw(root, fresh, ctx, { keepScroll: true });
@@ -385,34 +379,33 @@ function sourcesSection(outing) {
 // ── footer actions ────────────────────────────────────────────────────────────────
 
 function footer(root, outing, ctx) {
-  const star = h("button.fav", { type: "button", "aria-label": "Favorit", title: "Favorit" }, "☆");
+  let on = false;
+  const star = h("button.fav", { type: "button", "aria-label": "Favorit", title: "Favorit" });
+  const drawStar = () => {
+    star.classList.toggle("on", on);
+    star.textContent = on ? "★" : "☆";
+    star.setAttribute("aria-pressed", on ? "true" : "false");
+  };
+  drawStar();
 
-  favourites().then((existing) => {
-    if (existing && mirroredItems(existing.id).includes(outing.id)) {
-      star.classList.add("on");
-      star.textContent = "★";
-    }
-    star.addEventListener("click", async () => {
-      const on = star.classList.contains("on");
-      star.disabled = true;
-      try {
-        const fav = await favourites({ create: true });
-        if (on) await api.removeFromCollection(fav.id, outing.id);
-        else await api.addToCollection(fav.id, outing.id);
-        rememberMembership(fav.id, outing.id, !on);
-        cache.collections = null;
-        star.classList.toggle("on", !on);
-        star.textContent = on ? "☆" : "★";
-        toast(on ? "Kein Favorit mehr." : "Als Favorit gespeichert · im Haushalt.");
-      } catch (err) {
-        toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
-      } finally {
-        star.disabled = false;
-      }
-    });
-  }).catch(() => {
+  // A tap can come before the answer: it waits for it, so it always turns the star over and
+  // never "adds" a place that is on the list already.
+  const known = isFavourite(outing).then((yes) => { on = yes; drawStar(); }, () => {
+    star.title = "Ob das ein Favorit ist, ließ sich gerade nicht laden";
+  });
+  star.addEventListener("click", async () => {
     star.disabled = true;
-    star.title = "Favoriten brauchen eine Verbindung";
+    await known;
+    try {
+      await setFavourite(outing, !on);
+      on = !on;
+      drawStar();
+      toast(on ? "Als Favorit gespeichert · im Haushalt." : "Kein Favorit mehr.");
+    } catch (err) {
+      toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+    } finally {
+      star.disabled = false;
+    }
   });
 
   return h("div.foot",
@@ -498,8 +491,10 @@ function ratingSheet(root, outing, ctx) {
           toast(res?.queued
             ? "Besuch eingetragen. Kein Empfang — wird übertragen, sobald ihr wieder Netz habt."
             : "Besuch eingetragen. Eure Bewertung ist ab jetzt der beste Beleg, den dieser Ort hat.");
-          invalidateCorpus();
-          reload(root, outing, ctx);
+          placeChanged(outing.id, { kind: "visited", queued: res?.queued === true });
+          // Parked, the page cannot be fetched again: it stays as it is rather than turning into
+          // "Kein Netz." right under the line that says the visit is saved.
+          if (!res?.queued) renderDetail(root, outing.slug || outing.id, ctx);
         } catch (err) {
           saveBtn.disabled = false;
           toast(failText(err));
@@ -556,9 +551,7 @@ function discardSheet(root, outing, ctx) {
       confirm.disabled = true;
       try {
         await api.discard(outing.id, reason);
-        rememberDiscard({ id: outing.id, slug: outing.slug, name: outing.name, reason, at: Date.now() });
-        invalidateCorpus();
-        forgetDetail(outing);
+        placeChanged(outing.id, { kind: "hidden" });
         close();
         toast(`„${outing.name}“ ausgeblendet. Steht in „Listen“ unter „Für immer ausgeblendet“.`);
         ctx.back();
