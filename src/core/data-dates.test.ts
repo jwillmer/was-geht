@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { HOUSEHOLD_USER_ID, type Db } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { addVisit, metadata } from "./outings.ts";
 
 function freshDb(): Db {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   const migrations = new URL("../db/migrations/", import.meta.url);
   for (const f of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(new URL(f, migrations), "utf8"));

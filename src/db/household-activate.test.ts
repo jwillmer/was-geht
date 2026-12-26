@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "./index.ts";
+import { installSeal } from "./seal.ts";
 import { assistScope, createHouseholdOfOne, householdOf, members } from "../core/household.ts";
 import { activate } from "./household-activate.ts";
 
@@ -21,6 +22,7 @@ const NOW = "2026-11-26T10:00:00.000Z";
 const HH = "(SELECT household_id FROM household_member WHERE user_id = ?)";
 
 function migrated(db: DatabaseSync): DatabaseSync {
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));
@@ -116,6 +118,7 @@ test("a dry run reports counts and changes nothing, down to the file's bytes", (
     const bytes = readFileSync(path);
 
     const again = new DatabaseSync(path);
+    installSeal(again);
     again.exec("PRAGMA foreign_keys = ON");
     const before = snapshot(again);
     const r = run(again, "--owner-id", jens, "--member-id", anna, "--adopt-from-id", HOUSEHOLD_USER_ID);

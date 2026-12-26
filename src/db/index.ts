@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSeal } from "./seal.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDir = join(here, "migrations");
@@ -93,6 +94,7 @@ export function openDb(path: string = DB_PATH): Db {
     db.exec("PRAGMA journal_mode = DELETE");
   }
   db.exec("PRAGMA foreign_keys = ON");
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
 
   /**

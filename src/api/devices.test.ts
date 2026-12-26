@@ -22,6 +22,7 @@ import {
 } from "./devices.ts";
 import { SESSION_COOKIE, viewerFor, type AuthConfig } from "./auth.ts";
 import { createHouseholdOfOne } from "../core/household.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * A paired device is a credential that browses as its user. These are the properties that make
@@ -33,6 +34,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function migrated(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

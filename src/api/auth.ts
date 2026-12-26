@@ -480,7 +480,7 @@ export function openSession(
   userAgent: string | null,
 ): { cookie: string; userId: number } {
   const now = nowIso();
-  const existing = db.prepare("SELECT id FROM app_user WHERE google_sub = ?").get(claims.sub) as
+  const existing = db.prepare("SELECT id FROM app_user WHERE google_sub = seal_same(?)").get(claims.sub) as
     | { id: number }
     | undefined;
 
@@ -488,7 +488,7 @@ export function openSession(
   if (existing) {
     userId = existing.id;
     db.prepare(
-      `UPDATE app_user SET email = ?, display_name = ?, picture_url = ?, last_login_at = ?
+      `UPDATE app_user SET email = seal(?), display_name = seal(?), picture_url = seal(?), last_login_at = ?
         WHERE id = ?`,
     ).run(claims.email, claims.name, claims.picture, now, userId);
     // Session and device lookups join `household_member`, so an account that somehow lost its
@@ -504,7 +504,7 @@ export function openSession(
         .prepare(
           `INSERT INTO app_user (google_sub, email, display_name, picture_url, is_owner,
                                  created_at, last_login_at)
-           VALUES (?, ?, ?, ?, 0, ?, ?)`,
+           VALUES (seal_same(?), seal(?), seal(?), seal(?), 0, ?, ?)`,
         )
         .run(claims.sub, claims.email, claims.name, claims.picture, now, now);
       const id = Number(info.lastInsertRowid);
@@ -520,7 +520,7 @@ export function openSession(
   const expires = new Date(Date.now() + cfg.sessionDays * 86_400_000).toISOString();
   db.prepare(
     `INSERT INTO session (token, user_id, created_at, expires_at, last_seen_at, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, seal(?))`,
   ).run(sha256hex(raw), userId, now, expires, now, userAgent);
   db.prepare("DELETE FROM session WHERE expires_at < ?").run(now);
 
@@ -614,7 +614,8 @@ function sessionViewer(db: Db, cfg: AuthConfig, req: IncomingMessage): Viewer | 
 
   const row = db
     .prepare(
-      `SELECT s.user_id, s.expires_at, s.last_seen_at, u.email, u.display_name, u.picture_url,
+      `SELECT s.user_id, s.expires_at, s.last_seen_at, unseal(u.email) AS email,
+              unseal(u.display_name) AS display_name, unseal(u.picture_url) AS picture_url,
               u.is_owner, m.household_id, m.role
          FROM session s JOIN app_user u ON u.id = s.user_id
          JOIN household_member m ON m.user_id = s.user_id

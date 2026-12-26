@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import {
   HouseholdError,
   adoptRows,
@@ -32,6 +33,7 @@ const HOUR = 3_600_000;
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(joinPath(migrationsDir, f), "utf8"));

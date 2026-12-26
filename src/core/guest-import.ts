@@ -159,7 +159,7 @@ export function importGuest(
     }
 
     // An account without a household gets one the way sign-in makes it (auth.ts).
-    const user = db.prepare("SELECT display_name FROM app_user WHERE id = ?").get(userId) as { display_name: string | null } | undefined;
+    const user = db.prepare("SELECT unseal(display_name) AS display_name FROM app_user WHERE id = ?").get(userId) as { display_name: string | null } | undefined;
     if (user === undefined) throw new Error(`guest import: account ${userId} does not exist (app_user)`);
     const target = createHouseholdOfOne(db, userId, user.display_name, at);
 
@@ -194,12 +194,12 @@ export function importGuest(
 
     // No member: nobody's reads ever see it, and it is deleted before the transaction ends.
     const scratch = Number(
-      db.prepare("INSERT INTO household (name, created_at, created_by) VALUES ('guest-import', ?, ?)").run(at, userId).lastInsertRowid,
+      db.prepare("INSERT INTO household (name, created_at, created_by) VALUES (seal('guest-import'), ?, ?)").run(at, userId).lastInsertRowid,
     );
 
     // ---------------------------------------------------------------- favourites and lists
     const newList = db.prepare(
-      `INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, seal(?), seal_same(?), ?, ?)`,
     );
     const addItem = db.prepare(
       `INSERT INTO collection_item (collection_id, outing_id, added_at, via, added_by) VALUES (?, ?, ?, ?, ?)
@@ -232,7 +232,7 @@ export function importGuest(
     for (const { result_json } of before) Object.assign(listIds, (JSON.parse(result_json) as StoredResult).list_ids);
     const isOurs = db.prepare("SELECT 1 FROM collection WHERE id = ? AND household_id = ? AND kind = 'list'");
 
-    const slugTaken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
+    const slugTaken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = seal_same(?)");
     for (const list of rows.lists) {
       const name = isObject(list) && typeof list["name"] === "string" ? list["name"].trim().slice(0, MAX_LIST_NAME) : "";
       if (!isObject(list) || name === "" || !Array.isArray(list["items"])) {
@@ -266,7 +266,7 @@ export function importGuest(
     const addVisit = db.prepare(
       `INSERT INTO visit (id, user_id, household_id, outing_id, visited_on, rating, kids_ages, weather, note,
                           client_ref, created_at, via)
-       VALUES (${NEXT_VISIT_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (${NEXT_VISIT_ID}, ?, ?, ?, ?, ?, seal(?), ?, seal(?), ?, ?, ?)`,
     );
     for (const v of rows.visits) {
       if (!isObject(v)) {
@@ -319,7 +319,7 @@ export function importGuest(
     const reasons = [...HARD_REASONS, ...SOFT_REASONS] as readonly string[];
     const addExclusion = db.prepare(
       `INSERT INTO exclusion (user_id, household_id, key_kind, key, reason, permanent, note, group_id, decided_at, decided_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'human')
+       VALUES (?, ?, ?, ?, ?, ?, seal(?), ?, ?, 'human')
        ON CONFLICT (key_kind, key, household_id) WHERE household_id IS NOT NULL DO NOTHING`,
     );
     for (const d of rows.discards) {
@@ -417,7 +417,7 @@ export function importGuest(
     }
 
     // ---------------------------------------------------------------- roster
-    const rosterHas = db.prepare("SELECT 1 FROM person WHERE household_id = ? AND lower(name) = lower(?) AND role = ?");
+    const rosterHas = db.prepare("SELECT 1 FROM person WHERE household_id = ? AND lower(unseal(name)) = lower(?) AND role = ?");
     for (const p of rows.people) {
       if (!isObject(p)) {
         invalid.people++;

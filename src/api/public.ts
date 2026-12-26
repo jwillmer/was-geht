@@ -6,6 +6,7 @@ import { closeSync, createReadStream, fstatSync, openSync, readFileSync } from "
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { Db } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import {
   MAX_PUBLIC_LIMIT,
   PublicInputError,
@@ -68,6 +69,7 @@ export type PublicApiContext = {
  */
 export function openReadOnlyDb(path: string): Db {
   const db = new DatabaseSync(path, { readOnly: true });
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA cache_size = -65536");
   return db;

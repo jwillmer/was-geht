@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDb } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { createApp } from "./app.ts";
 import { SESSION_COOKIE } from "./auth.ts";
 import { configFromEnv } from "./config.ts";
@@ -219,6 +220,7 @@ export const bearer = (token: string): Record<string, string> => ({ authorizatio
 /** The server's database, for a test to seed or look into while the server runs. */
 export function openTestDb(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
   return db;
 }

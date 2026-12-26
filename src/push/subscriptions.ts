@@ -91,7 +91,8 @@ const toSubscription = (r: Row): Subscription => ({
 // `wetterfenster` is not selected: the column is still in the table and still carries
 // whatever the switch last wrote, but it is no longer a Kind and nothing may read it back
 // into a toggle map that no longer has that key.
-const SELECT = `SELECT id, user_id, endpoint, p256dh, auth, device_label, vorgemerkt,
+const SELECT = `SELECT id, user_id, unseal(endpoint) AS endpoint, unseal(p256dh) AS p256dh,
+                       unseal(auth) AS auth, unseal(device_label) AS device_label, vorgemerkt,
                        tagesueberblick, neue_termine, created_at, last_seen_at, last_ok_at,
                        fail_count
                   FROM push_subscription`;
@@ -213,7 +214,7 @@ export function subscribe(db: Db, userId: number, input: SubscribeInput): Subscr
 
   const now = nowIso();
   const existing = db
-    .prepare("SELECT user_id FROM push_subscription WHERE endpoint = ?")
+    .prepare("SELECT user_id FROM push_subscription WHERE endpoint = seal_same(?)")
     .get(input.endpoint) as { user_id: number } | undefined;
   if (existing?.user_id !== userId) makeRoom(db, userId);
 
@@ -222,15 +223,16 @@ export function subscribe(db: Db, userId: number, input: SubscribeInput): Subscr
     // endpoint is the browser, and the browser is now this person's — see the note at the top.
     db.prepare(
       `UPDATE push_subscription
-          SET user_id = ?, p256dh = ?, auth = ?, device_label = coalesce(?, device_label),
+          SET user_id = ?, p256dh = seal(?), auth = seal(?),
+              device_label = coalesce(seal(?), device_label),
               last_seen_at = ?, fail_count = 0
-        WHERE endpoint = ?`,
+        WHERE endpoint = seal_same(?)`,
     ).run(userId, input.p256dh, input.auth, input.deviceLabel?.slice(0, MAX_LABEL_LENGTH) ?? null, now, input.endpoint);
   } else {
     db.prepare(
       `INSERT INTO push_subscription (user_id, endpoint, p256dh, auth, device_label, created_at,
                                       last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, seal_same(?), seal(?), seal(?), seal(?), ?, ?)`,
     ).run(userId, input.endpoint, input.p256dh, input.auth, input.deviceLabel?.slice(0, MAX_LABEL_LENGTH) ?? null, now, now);
   }
 
@@ -259,21 +261,21 @@ export function setToggles(
 
   db.prepare(
     `UPDATE push_subscription SET ${assignments.join(", ")}, last_seen_at = ?
-      WHERE user_id = ? AND endpoint = ?`,
+      WHERE user_id = ? AND endpoint = seal_same(?)`,
   ).run(...values, nowIso(), userId, endpoint);
 
   return byUser(db, userId, endpoint);
 }
 
 export function byEndpoint(db: Db, endpoint: string): Subscription | null {
-  const row = db.prepare(`${SELECT} WHERE endpoint = ?`).get(endpoint) as Row | undefined;
+  const row = db.prepare(`${SELECT} WHERE endpoint = seal_same(?)`).get(endpoint) as Row | undefined;
   return row ? toSubscription(row) : null;
 }
 
 /** The same, refusing to answer about a phone registered to somebody else. */
 function byUser(db: Db, userId: number, endpoint: string): Subscription | null {
   const row = db
-    .prepare(`${SELECT} WHERE user_id = ? AND endpoint = ?`)
+    .prepare(`${SELECT} WHERE user_id = ? AND endpoint = seal_same(?)`)
     .get(userId, endpoint) as Row | undefined;
   return row ? toSubscription(row) : null;
 }
@@ -313,7 +315,7 @@ export function subscribersFor(db: Db, kind: Kind, userId: number | null): Subsc
 /** Returns true when a row was actually removed, so the API can answer 404 honestly. */
 export function unsubscribe(db: Db, userId: number, endpoint: string): boolean {
   const info = db
-    .prepare("DELETE FROM push_subscription WHERE user_id = ? AND endpoint = ?")
+    .prepare("DELETE FROM push_subscription WHERE user_id = ? AND endpoint = seal_same(?)")
     .run(userId, endpoint);
   return Number(info.changes) > 0;
 }

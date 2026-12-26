@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { addVisit, snooze } from "../core/outings.ts";
 import { createPerson } from "../core/people.ts";
 import { setFacts } from "../core/facts.ts";
@@ -30,6 +31,7 @@ let eventId: number;
 
 function seed(): DatabaseSync {
   const d = new DatabaseSync(":memory:");
+  installSeal(d);
   d.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     d.exec(readFileSync(join(migrationsDir, f), "utf8"));

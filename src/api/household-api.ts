@@ -58,7 +58,7 @@ const tooMany = (retryAfterSeconds: number): Answer => ({
 /** `GET /api/household`: who is in it, the open invites, the assistant's keys. */
 export function householdView(db: Db, userId: number, now: number): Answer {
   const id = householdOf(db, userId);
-  const { name } = db.prepare("SELECT name FROM household WHERE id = ?").get(id) as { name: string };
+  const { name } = db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(id) as { name: string };
   const people = members(db, id);
   return {
     status: 200,

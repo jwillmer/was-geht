@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { HOUSEHOLD_USER_ID, type Db } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { addBookmark, listBookmarks } from "./bookmarks.ts";
 import { eventStatus, getEvent, listEvents, listHosts } from "./events.ts";
 import { publicEvent, publicEvents } from "./public.ts";
@@ -13,6 +14,7 @@ import { dueNewEvents, dueOverview, dueReminders } from "../push/schedule.ts";
 
 function freshDb(): Db {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   const migrations = new URL("../db/migrations/", import.meta.url);
   for (const f of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(new URL(f, migrations), "utf8"));
