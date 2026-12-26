@@ -56,7 +56,7 @@ test("what is added after the store was offered to an account goes under the nex
   assert.equal(id(), "uuid-1.3");
 });
 
-test("favourites: ensure, add, list, remove (server.ts:1859, :1880, outings.ts:862)", () => {
+test("favourites: ensure, add, list, remove (app.ts, outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.listCollections(), { status: 200, body: { collections: [] } });
   assert.deepEqual(g.ensureFavourites(), { status: 200, body: { id: -1 } });
@@ -70,7 +70,7 @@ test("favourites: ensure, add, list, remove (server.ts:1859, :1880, outings.ts:8
   assert.equal(g.overlay([{ id: 7 }])[0].favourite, false);
 });
 
-test("lists: create, refuse, rename, items, delete (server.ts:1864, outings.ts:1042)", () => {
+test("lists: create, refuse, rename, items, delete (app.ts, outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.createCollection("  "), { status: 400, body: { error: "name required" } });
   const made = g.createCollection("Regentage");
@@ -100,14 +100,14 @@ test("lists: create, refuse, rename, items, delete (server.ts:1864, outings.ts:1
   assert.deepEqual(g.createCollection("Neu").body, { id: -3 }, "a deleted list's id is not handed out again");
 });
 
-test("a list named Favoriten is the favourites list, as favouritesCollection reads it (outings.ts:547)", () => {
+test("a list named Favoriten is the favourites list, as favouritesCollection reads it (outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.createCollection("Favoriten"), { status: 201, body: { id: -1 } });
   assert.deepEqual(g.ensureFavourites().body, { id: -1 });
   assert.deepEqual(g.listCollections().body.collections.map((c) => c.id), [-1]);
 });
 
-test("visits: 201 then a duplicate 200 on the same clientRef (server.ts:1618, outings.ts:782)", () => {
+test("visits: 201 then a duplicate 200 on the same clientRef (app.ts, outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.addVisit({}), { status: 400, body: { error: "outingId required" } });
   const first = g.addVisit({ outingId: 9, clientRef: "r1", visitedOn: "2026-12-10", rating: 4 });
@@ -121,7 +121,7 @@ test("visits: 201 then a duplicate 200 on the same clientRef (server.ts:1618, ou
   assert.equal(o.avg_rating, 4.5);
 });
 
-test("a visit without kidsAges takes the roster's ages as kidAgesFrom does (people.ts:357)", () => {
+test("a visit without kidsAges takes the roster's ages as kidAgesFrom does (people.ts)", () => {
   const { g } = store();
   g.createPerson({ name: "Anna", role: "adult", bornYear: 1988 });
   g.createPerson({ name: "Ben", role: "kid", bornYear: 2020 });
@@ -154,7 +154,7 @@ test("a note longer than an account may keep is refused while it can still be sh
   assert.equal(g.addVisit({ outingId: 9, clientRef: "r1", note: "x".repeat(5_000) }).status, 201);
 });
 
-test("snooze answers {until}, and an expired one is ignored on read (server.ts:1655, outings.ts:238)", () => {
+test("snooze answers {until}, and an expired one is ignored on read (app.ts, outings.ts)", () => {
   let clock = NOW;
   const { g } = store({ now: () => clock });
   assert.deepEqual(g.snooze(4, 2), { status: 200, body: { until: "2026-12-13T10:00:00.000Z" } });
@@ -167,10 +167,10 @@ test("snooze answers {until}, and an expired one is ignored on read (server.ts:1
   assert.deepEqual(g.exportForImport().payload.snoozes.map((s) => s.outingId), [5], "expired ones are not exported");
   assert.deepEqual(g.unsnooze(5), { status: 200, body: { ok: true } });
   g.snooze(6);
-  assert.deepEqual(g.unsnoozeAll(), { status: 200, body: { cleared: 2 } }, "the expired row counts too (outings.ts:858)");
+  assert.deepEqual(g.unsnoozeAll(), { status: 200, body: { cleared: 2 } }, "the expired row counts too (outings.ts)");
 });
 
-test("discard and undiscard as a non-owner (server.ts:1666, :1716)", () => {
+test("discard and undiscard as a non-owner (app.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.discard(3, "bogus"), {
     status: 400,
@@ -195,7 +195,7 @@ test("discard and undiscard as a non-owner (server.ts:1666, :1716)", () => {
   });
 });
 
-test("facts answer like setFacts and overlay the card (facts.ts:83, outings.ts:272)", () => {
+test("facts answer like setFacts and overlay the card (facts.ts, outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.patchFacts(1, { nope: 1 }), {
     status: 400,
@@ -216,7 +216,7 @@ test("facts answer like setFacts and overlay the card (facts.ts:83, outings.ts:2
   ]);
 });
 
-test("bookmarks (server.ts:1845, :1953, :1587)", () => {
+test("bookmarks (app.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.addBookmark(12), { status: 201, body: { bookmarked: true, event: null } });
   g.addBookmark(3);
@@ -225,7 +225,7 @@ test("bookmarks (server.ts:1845, :1953, :1587)", () => {
   assert.deepEqual(g.removeBookmark(12), { status: 404, body: { bookmarked: false } });
 });
 
-test("people: CRUD with the server's validation and refusals (people.ts:248-355)", () => {
+test("people: CRUD with the server's validation and refusals (people.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.createPerson({ name: "Anna" }), { status: 400, body: { error: "role is required" } });
   assert.deepEqual(g.createPerson({ name: "A", role: "adult", bornyear: 1 }), {

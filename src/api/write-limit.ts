@@ -1,9 +1,9 @@
 /**
  * How fast one account may write.
  *
- * A bucket of `burst` writes that refills at `perSecond`. The burst has to stay well above 100:
- * a phone that was offline sends up to 100 parked entries at once (`public/js/api.js`), and it
- * drops one that is refused. In memory, one process; a restart hands everybody a full bucket.
+ * A bucket of `burst` writes that refills at `perSecond`. A phone that was offline sends everything
+ * it parked at once (`public/js/api.js`), so the burst is far more than a day out brings. What is
+ * still refused here (429) stays on the phone and goes with the next replay. In memory, one process; a restart hands everybody a full bucket.
  */
 export function writeLimiter({ burst = 300, perSecond = 1 }: { burst?: number; perSecond?: number } = {}) {
   const buckets = new Map<number, { left: number; at: number }>();

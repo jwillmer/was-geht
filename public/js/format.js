@@ -900,7 +900,7 @@ export function pictures(o, width = 1080) {
       // phone would fall back to the generated field. A wrong `WASGEHT_MEDIA` does the same.
       //
       // The remote URL is right there in the payload, which is what three comments in this
-      // file and in server.ts already promise happens. Now it does.
+      // file and in app.ts already promise happens. Now it does.
       fallback: i.local_path ? thumb(i.url, width, null) : null,
       // Per entry, not per card. A Termin's gallery can open on its own photograph and continue
       // into the venue's, so one shared `o.image_subject` would have labelled the museum's
@@ -1006,9 +1006,6 @@ export const FACTS = [
   { field: "bbq_ok", label: "Grillen", ask: "Darf man grillen?", options: [["Ja", 1], ["Nein", 0]], render: jaNein },
   { field: "cost_note", label: "Eintritt", ask: "Kostet es Eintritt?", options: [["Kostenlos", "kostenlos"], ["Eintritt", "kostet Eintritt"]], render: (v) => (v ? String(v) : null) },
 ];
-
-const FACT_BY_FIELD = new Map(FACTS.map((f) => [f.field, f]));
-export const factDef = (field) => FACT_BY_FIELD.get(field);
 
 /** Sources whose page states opening hours. An encyclopedia has none, destination.one's link is raw data. */
 const HOURS_PAGES = new Set(["albverein-turm"]);

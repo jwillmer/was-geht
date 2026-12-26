@@ -182,8 +182,7 @@ The pattern this project explicitly forbids, still present in one place:
   ("Bei Zuwiderhaldung droht Anzeige"), #4647 is waymark codes.
 - Dead code: `eventTags()` reads `ev.payoff`, a column the `event` table does not have; 8 of 10
   `push-client.js` methods are unreferenced, including the only code that can tell "permission
-  blocked" from "no VAPID keys"; `notifs.js:306` re-exports two symbols nobody imports;
-  `bookmarks.ts:40 isBookmarked`.
+  blocked" from "no VAPID keys"; `notifs.js:306` re-exports two symbols nobody imports.
 - A migration file numbered at or below `user_version` is **silently skipped** (`db/index.ts:88`).
   findings.md already records this costing hours once; `0007` is missing from the sequence, so
   the invitation is sitting there.

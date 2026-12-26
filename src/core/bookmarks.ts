@@ -56,14 +56,6 @@ export function removeBookmark(db: Db, userId: number, eventId: number): boolean
   return Number(info.changes) > 0;
 }
 
-export function isBookmarked(db: Db, userId: number, eventId: number): boolean {
-  return (
-    db
-      .prepare(`SELECT 1 FROM event_bookmark WHERE household_id = ${HOUSEHOLD_OF} AND event_id = ?`)
-      .get(userId, eventId) !== undefined
-  );
-}
-
 /** Just the ids, for the front end's bell state. Cheap enough to send with any payload. */
 export function bookmarkedIds(db: Db, userId: number): number[] {
   return (

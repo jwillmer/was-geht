@@ -109,7 +109,7 @@ async function lookUp(refs, enough = Infinity) {
   return cards;
 }
 
-/** How many cards "Zuletzt angesehen" shows; src/api/server.ts RECENT_LIMIT. */
+/** How many cards "Zuletzt angesehen" shows; src/core/interactions.ts RECENT_LIMIT. */
 const RECENT_LIMIT = 20;
 
 /**
@@ -557,7 +557,7 @@ export async function weather() {
   }
 }
 
-/** One event, by id. An event whose day has passed 404s — see src/api/server.ts. */
+/** One event, by id. An event whose day has passed 404s — see src/api/app.ts. */
 export const getEvent = (id) => request("GET", `/api/events/${encodeURIComponent(id)}`);
 
 /** The places and events one selection link names, in its order (`#/auswahl/o12,e5`). */

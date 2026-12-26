@@ -43,9 +43,6 @@ import { clean, type MunicipalEvent, type PagedHarvest } from "./municipal-event
  * all, six pages). The harvest drops what is already over, as for every family.
  */
 
-/** The family name, as `municipal-calendars.json` writes it. */
-export const HITCOM_FAMILY = "hitcom_api";
-
 /** Cards per list request: what the sites' own widget asks for. Larger values were not tried. */
 export const HITCOM_PAGE_SIZE = 24;
 

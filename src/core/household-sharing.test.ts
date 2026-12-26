@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHouseholdOfOne } from "./household.ts";
 import { createPerson, deletePerson, listPeople } from "./people.ts";
-import { addBookmark, bookmarkedIds, isBookmarked, listBookmarks, removeBookmark } from "./bookmarks.ts";
+import { addBookmark, bookmarkedIds, listBookmarks, removeBookmark } from "./bookmarks.ts";
 import { setFacts, userFacts } from "./facts.ts";
 import { recentOpened, recordInteractions } from "./interactions.ts";
 import { discard, reopen } from "../pipeline/exclusions.ts";
@@ -78,7 +78,6 @@ test("a roster entry written by A is B's too, marked as A's, and not C's", () =>
 test("a bookmark set by A is B's, B can remove it, C never sees it", () => {
   const db = freshDb();
   addBookmark(db, A, 5);
-  assert.equal(isBookmarked(db, B, 5), true);
   assert.deepEqual(bookmarkedIds(db, B), [5]);
   const card = listBookmarks(db, B)[0] as { recordedBy?: string | null };
   assert.equal(card.recordedBy, "Anna");

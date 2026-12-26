@@ -7,7 +7,7 @@
  * (`exportForImport`, POST /api/guest/import).
  *
  * THE RULE THIS FILE KEEPS: every personal call is answered in the server's own words. Each
- * operation returns `{status, body}` exactly as the matching route in src/api/server.ts would
+ * operation returns `{status, body}` exactly as the matching route in src/api/app.ts would
  * for the same input, so api.js can hand a guest's call here instead of to `fetch` and every
  * screen above it keeps working unchanged. Where the server answers with corpus data this
  * store does not hold (a list's cards, a bookmark's event), the answer carries `refs` — the
@@ -29,10 +29,10 @@ export const CORRUPT_KEY = "wg.guest.v1.corrupt";
 /** Rows per array the import accepts (design: POST /api/guest/import). */
 export const IMPORT_CAP = 2000;
 
-/** "Nicht heute" lasts this long when nobody says otherwise; src/core/outings.ts:816. */
+/** "Nicht heute" lasts this long when nobody says otherwise; src/core/outings.ts. */
 const SNOOZE_DAYS = 60;
 
-/** How many opened places and events are kept for "Zuletzt angesehen"; src/core/interactions.ts:30, :97. */
+/** How many opened places and events are kept for "Zuletzt angesehen"; src/core/interactions.ts. */
 const RECENT_KEEP = 60;
 
 /** The longest visit note an account takes; src/core/limits.ts. */
@@ -41,10 +41,10 @@ const MAX_VISIT_NOTE = 5_000;
 /** The arrays that make up a guest's state, in the import payload's order. */
 const ARRAYS = ["favourites", "lists", "visits", "snoozes", "discards", "people", "facts", "bookmarks", "recent"];
 
-/** Every reason the discard route accepts; src/api/server.ts:1673 (`[...HARD_REASONS, ...SOFT_REASONS]`). */
+/** Every reason the discard route accepts; src/api/app.ts (`[...HARD_REASONS, ...SOFT_REASONS]`). */
 const REASONS = DISCARD_REASONS.map(([id]) => id);
 
-/** The hand-writable facts and their types; a copy of `WRITABLE` in src/core/facts.ts:32. */
+/** The hand-writable facts and their types; a copy of `WRITABLE` in src/core/facts.ts. */
 const WRITABLE = {
   age_min: "int",
   age_max: "int",
@@ -73,7 +73,7 @@ const newUuid = () => (globalThis.crypto?.randomUUID
 
 const ok = (status, body) => ({ status, body });
 
-/** The slug `createCollection` derives from a name; src/core/outings.ts:1049. */
+/** The slug `createCollection` derives from a name; src/core/outings.ts. */
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -111,7 +111,7 @@ const MAX_NAME = 40;
 const MAX_NOTE = 200;
 const DERIVED = new Set(["id", "age", "initial", "recordedBy"]);
 
-/** `readPatch`, src/core/people.ts:217, in this store's field names. */
+/** `readPatch`, src/core/people.ts, in this store's field names. */
 function readPersonPatch(input, now) {
   if (!isObject(input)) bad("expected an object describing a person");
   const values = {};
@@ -171,7 +171,7 @@ function readPersonPatch(input, now) {
   return values;
 }
 
-/** A stored person as the API hands it out (`hydrate`, src/core/people.ts:82). */
+/** A stored person as the API hands it out (`hydrate`, src/core/people.ts). */
 const personOut = (p, year) => ({
   id: p.id,
   name: p.name,
@@ -188,7 +188,7 @@ const personOut = (p, year) => ({
 
 const isResident = (p) => p.role === "adult" && p.guest === 0;
 
-/** `coerce`, src/core/facts.ts:61. Throws with the server's `why`. */
+/** `coerce`, src/core/facts.ts. Throws with the server's `why`. */
 function coerceFact(kind, value) {
   if (value === null || value === "") return null;
   if (kind === "bool") {
@@ -209,7 +209,7 @@ function coerceFact(kind, value) {
   return text.length === 0 ? null : text;
 }
 
-/** Item refs as the interactions route reads them; src/core/interactions.ts:37. */
+/** Item refs as the interactions route reads them; src/core/interactions.ts. */
 function parseRefs(body) {
   if (!isObject(body)) return "body must be a JSON object";
   const { kind, items } = body;
@@ -319,7 +319,7 @@ export function createGuestStore({
   const time = () => now().getTime();
   const activeSnoozes = (doc) => doc.snoozes.filter((s) => Date.parse(s.until) > time());
 
-  /** The roster's kids with a birth year, youngest first; `kidAgesFrom`, src/core/people.ts:357. */
+  /** The roster's kids with a birth year, youngest first; `kidAgesFrom`, src/core/people.ts. */
   const kidAges = (doc) => {
     const year = now().getFullYear();
     return doc.people
@@ -329,7 +329,7 @@ export function createGuestStore({
       .sort((a, b) => a - b);
   };
 
-  /** Household first, then guests; within each the order added (src/core/people.ts:106). */
+  /** Household first, then guests; within each the order added (src/core/people.ts). */
   const roster = (doc) => {
     const year = now().getFullYear();
     return [...doc.people]
@@ -342,13 +342,13 @@ export function createGuestStore({
 
   // ── favourites and lists ─────────────────────────────────────────────────────
 
-  /** POST /api/favourites → 200 {id}; src/api/server.ts:1859. */
+  /** POST /api/favourites → 200 {id}; src/api/app.ts. */
   const ensureFavourites = () => change((doc) => {
     doc.favouritesMade = true;
     return ok(200, { id: FAVOURITES_ID });
   });
 
-  /** GET /api/collections → {collections}; ordered by kind, then name (src/core/outings.ts:862). */
+  /** GET /api/collections → {collections}; ordered by kind, then name (src/core/outings.ts). */
   const listCollections = () => {
     const doc = read();
     const rows = doc.lists.map((l) => ({ id: l.id, name: l.name, slug: slugOf(l.name) || `list${l.id}`, kind: "list", count: l.items.length }));
@@ -359,7 +359,7 @@ export function createGuestStore({
     return ok(200, { collections: rows });
   };
 
-  /** POST /api/collections → 201 {id} | 400 | 409; src/api/server.ts:1864, src/core/outings.ts:1042. */
+  /** POST /api/collections → 201 {id} | 400 | 409; src/api/app.ts, src/core/outings.ts. */
   const createCollection = (rawName, rawKind) => change((doc) => {
     const name = String(rawName ?? "").trim();
     if (!name) return ok(400, { error: "name required" });
@@ -369,7 +369,7 @@ export function createGuestStore({
     }
     const slug = slugOf(name);
     // A list named "Favoriten" IS the favourites list to the server (`favouritesCollection`,
-    // src/core/outings.ts:547 matches kind or name), so here it becomes the one list -1.
+    // src/core/outings.ts matches kind or name), so here it becomes the one list -1.
     if (slug === "favoriten" && !doc.favouritesMade) {
       doc.favouritesMade = true;
       return ok(201, { id: FAVOURITES_ID });
@@ -412,18 +412,18 @@ export function createGuestStore({
     return doc.lists.length === before ? ok(404, { error: "no such collection" }) : ok(200, { ok: true });
   });
 
-  /** POST /api/collections/:id/items → 201 {ok:true} | 404; src/api/server.ts:1880. */
+  /** POST /api/collections/:id/items → 201 {ok:true} | 404; src/api/app.ts. */
   const addToCollection = (collectionId, rawOutingId) => change((doc) => {
     if (!owns(doc, collectionId)) return ok(404, { error: "no such collection" });
     const outingId = Number(rawOutingId);
     if (!Number.isInteger(outingId)) return ok(400, { error: "outingId required" });
     const items = collectionId === FAVOURITES_ID ? doc.favourites : listOf(doc, collectionId).items;
-    // Already on the list is a success, as ON CONFLICT DO NOTHING is (src/core/outings.ts:1012).
+    // Already on the list is a success, as ON CONFLICT DO NOTHING is (src/core/outings.ts).
     if (!items.includes(outingId)) items.push(outingId);
     return ok(201, { ok: true });
   });
 
-  /** DELETE /api/collections/:id/items/:outingId → 200 {ok:true}, whatever it removed; src/api/server.ts:1974. */
+  /** DELETE /api/collections/:id/items/:outingId → 200 {ok:true}, whatever it removed; src/api/app.ts. */
   const removeFromCollection = (collectionId, outingId) => change((doc) => {
     const n = Number(outingId);
     if (collectionId === FAVOURITES_ID) doc.favourites = doc.favourites.filter((x) => x !== n);
@@ -437,7 +437,7 @@ export function createGuestStore({
   /**
    * GET /api/collections/:id/items → {items}, in the order added. The cards are corpus data:
    * `items` is empty here and `refs` names what to look up. Another list's id answers an
-   * empty list, as the server's join does (src/core/outings.ts:884).
+   * empty list, as the server's join does (src/core/outings.ts).
    */
   const collectionItems = (collectionId) => {
     const doc = read();
@@ -458,7 +458,7 @@ export function createGuestStore({
 
   /**
    * POST /api/visits → 201 {id, duplicate:false} | 200 {id, duplicate:true} | 400;
-   * src/api/server.ts:1597, src/core/outings.ts:765.
+   * src/api/app.ts, src/core/outings.ts.
    */
   const addVisit = (body = {}) => change((doc) => {
     const outingId = Number(body.outingId);
@@ -479,7 +479,7 @@ export function createGuestStore({
       // every guest visit carries one; the server would store NULL for a caller that sent none.
       clientRef: clientRef || uuid(),
       outingId,
-      // The server's default is the UTC day (src/core/outings.ts:799); api.js always sends the local one.
+      // api.js always sends the local day.
       visitedOn: typeof body.visitedOn === "string" ? body.visitedOn : now().toISOString().slice(0, 10),
       rating: body.rating === undefined || body.rating === null ? null : Number(body.rating),
       note: typeof body.note === "string" ? body.note : null,
@@ -498,7 +498,7 @@ export function createGuestStore({
 
   // ── snoozes ──────────────────────────────────────────────────────────────────
 
-  /** POST /api/outings/:id/snooze → 200 {until}; src/api/server.ts:1644, src/core/outings.ts:819. */
+  /** POST /api/outings/:id/snooze → 200 {until}; src/api/app.ts, src/core/outings.ts. */
   const snooze = (outingId, rawDays, reason) => change((doc) => {
     const days = Number(rawDays ?? SNOOZE_DAYS);
     // The server lets a non-number through to an Invalid Date and a 500; a 400 says it better.
@@ -510,13 +510,13 @@ export function createGuestStore({
     return ok(200, { until });
   });
 
-  /** POST /api/outings/:id/unsnooze → 200 {ok:true}; src/api/server.ts:1658. */
+  /** POST /api/outings/:id/unsnooze → 200 {ok:true}; src/api/app.ts. */
   const unsnooze = (outingId) => change((doc) => {
     doc.snoozes = doc.snoozes.filter((s) => s.outingId !== Number(outingId));
     return ok(200, { ok: true });
   });
 
-  /** POST /api/outings/unsnooze-all → 200 {cleared}, expired rows counted too (src/core/outings.ts:858). */
+  /** POST /api/outings/unsnooze-all → 200 {cleared}, expired rows counted too (src/core/outings.ts). */
   const unsnoozeAll = () => change((doc) => {
     const cleared = doc.snoozes.length;
     doc.snoozes = [];
@@ -526,7 +526,7 @@ export function createGuestStore({
   // ── discards ─────────────────────────────────────────────────────────────────
 
   /**
-   * POST /api/outings/:id/discard → 200 {groupId, keysWritten} | 400; src/api/server.ts:1666.
+   * POST /api/outings/:id/discard → 200 {groupId, keysWritten} | 400; src/api/app.ts.
    * Always the private kind (a guest is never the owner). `keysWritten` is 1: only the id key
    * is held here, where the server also derives a geohash+name key from the corpus row.
    */
@@ -535,7 +535,7 @@ export function createGuestStore({
     if (!REASONS.includes(reason)) return ok(400, { error: "unknown reason", allowed: REASONS });
     const id = Number(outingId);
     // A repeat without a note keeps the earlier one, as `coalesce(excluded.note, …)` does
-    // (src/pipeline/exclusions.ts:184).
+    // (src/pipeline/exclusions.ts).
     const kept = typeof note === "string" ? note : doc.discards.find((d) => d.outingId === id)?.note;
     doc.discards = doc.discards.filter((d) => d.outingId !== id);
     doc.discards.push({
@@ -549,7 +549,7 @@ export function createGuestStore({
 
   /**
    * POST /api/outings/:id/undiscard → 200 {ok, removed} | 409 permanent | 403 not ours;
-   * src/api/server.ts:1716 with `curates` false, src/pipeline/exclusions.ts:237.
+   * src/api/app.ts with `curates` false, src/pipeline/exclusions.ts.
    */
   const undiscard = (outingId) => change((doc) => {
     const id = Number(outingId);
@@ -565,7 +565,7 @@ export function createGuestStore({
   });
 
   /**
-   * GET /api/discarded → {items}, newest first; src/core/outings.ts:927. `slug`, `name` and
+   * GET /api/discarded → {items}, newest first; src/core/outings.ts. `slug`, `name` and
    * `municipality` are the corpus's and come back null; `refs` names what to look up.
    */
   const listDiscarded = () => {
@@ -590,7 +590,7 @@ export function createGuestStore({
 
   // ── facts ────────────────────────────────────────────────────────────────────
 
-  /** PATCH /api/outings/:id/facts → 200 {updated, cleared, rejected} | 400; src/core/facts.ts:83. */
+  /** PATCH /api/outings/:id/facts → 200 {updated, cleared, rejected} | 400; src/core/facts.ts. */
   const patchFacts = (outingId, patch) => change((doc) => {
     const result = { updated: [], cleared: [], rejected: [] };
     const values = {};
@@ -623,7 +623,7 @@ export function createGuestStore({
   // ── bookmarks ────────────────────────────────────────────────────────────────
 
   /**
-   * POST /api/events/:id/bookmark → 201 {bookmarked:true, event}; src/api/server.ts:1845.
+   * POST /api/events/:id/bookmark → 201 {bookmarked:true, event}; src/api/app.ts.
    * Whether the event is still on is the corpus's to say: `event` is null here, and an event
    * that has passed drops out when the list is looked up.
    */
@@ -633,7 +633,7 @@ export function createGuestStore({
     return ok(201, { bookmarked: true, event: null });
   });
 
-  /** DELETE /api/events/:id/bookmark → 200 | 404, {bookmarked:false}; src/api/server.ts:1953. */
+  /** DELETE /api/events/:id/bookmark → 200 | 404, {bookmarked:false}; src/api/app.ts. */
   const removeBookmark = (eventId) => change((doc) => {
     const id = Number(eventId);
     const had = doc.bookmarks.includes(id);
@@ -641,7 +641,7 @@ export function createGuestStore({
     return ok(had ? 200 : 404, { bookmarked: false });
   });
 
-  /** GET /api/bookmarks → {ids, items}: ids ascending (src/core/bookmarks.ts:66); cards via `refs`. */
+  /** GET /api/bookmarks → {ids, items}: ids ascending (src/core/bookmarks.ts); cards via `refs`. */
   const listBookmarks = () => {
     const ids = [...read().bookmarks].sort((a, b) => a - b);
     return { ...ok(200, { ids, items: [] }), refs: ids.map((id) => `e${id}`) };
@@ -658,10 +658,10 @@ export function createGuestStore({
     }
   };
 
-  /** GET /api/people → {people}; src/api/server.ts:1524. */
+  /** GET /api/people → {people}; src/api/app.ts. */
   const listPeople = () => ok(200, { people: roster(read()) });
 
-  /** POST /api/people → 201 Person | 400; src/core/people.ts:248. */
+  /** POST /api/people → 201 Person | 400; src/core/people.ts. */
   const createPerson = (input) => personCall(() => change((doc) => {
     const values = readPersonPatch(input, now());
     if (values.name === undefined) bad("name is required");
@@ -681,7 +681,7 @@ export function createGuestStore({
     return ok(201, personOut(person, now().getFullYear()));
   }));
 
-  /** PATCH /api/people/:id → 200 Person | 400 | 404 | 409; src/core/people.ts:297. */
+  /** PATCH /api/people/:id → 200 Person | 400 | 404 | 409; src/core/people.ts. */
   const updatePerson = (id, patch) => personCall(() => change((doc) => {
     const person = doc.people.find((p) => p.id === Number(id));
     if (!person) throw new PersonError(404, "no such person");
@@ -695,7 +695,7 @@ export function createGuestStore({
     return ok(200, personOut(person, now().getFullYear()));
   }));
 
-  /** DELETE /api/people/:id → 204 (no body) | 404 | 409; src/core/people.ts:336, src/api/server.ts:1959. */
+  /** DELETE /api/people/:id → 204 (no body) | 404 | 409; src/core/people.ts, src/api/app.ts. */
   const deletePerson = (id) => personCall(() => change((doc) => {
     const person = doc.people.find((p) => p.id === Number(id));
     if (!person) throw new PersonError(404, "no such person");
@@ -708,7 +708,7 @@ export function createGuestStore({
   }));
 
   /**
-   * The `family` block of GET /api/meta, from this roster (src/api/server.ts:1278). The server
+   * The `family` block of GET /api/meta, from this roster (src/api/app.ts). The server
    * answers an anonymous caller with an empty roster; api.js lays this over it.
    */
   const metaFamily = () => {
@@ -741,7 +741,7 @@ export function createGuestStore({
   /**
    * GET /api/interactions/recent → {items}; newest first, cards via `refs` (`at` per ref in
    * `recent`). Up to 60 refs, like the server's lookup; the caller drops the missing cards
-   * and keeps the first 20, as src/api/server.ts:1517 does (RECENT_LIMIT).
+   * and keeps the first 20, as src/api/app.ts does (RECENT_LIMIT).
    */
   const recentlyViewed = () => {
     const recent = read().recent;
@@ -752,11 +752,11 @@ export function createGuestStore({
 
   /**
    * Lays the guest's household fields over corpus cards, the way the server's BASE_SELECT
-   * fills them for a member (src/core/outings.ts:229-262): visits, last_visit, avg_rating,
+   * fills them for a member (src/core/outings.ts): visits, last_visit, avg_rating,
    * the live snooze, the guest's own answers over the cost fields, `field_layers` marking
-   * those answers `human`, and assist's `favourite` flag (src/api/assist.ts:244). A detail
+   * those answers `human`, and assist's `favourite` flag (src/api/assist.ts). A detail
    * (one with `facts` or `visitLog`) gets those overlaid too, as `getOuting` does
-   * (src/core/outings.ts:606).
+   * (src/core/outings.ts).
    *
    * The server's values for an anonymous caller are those of nobody's household, so these
    * replace them rather than add to them. Returns new objects; the input is not touched.
@@ -823,7 +823,7 @@ export function createGuestStore({
   /**
    * The ids for listOutings' `exclude=`: live snoozes and every discard, ascending. With
    * `includeSnoozed` the discards only, as the server keeps snoozed places in that answer
-   * (src/core/outings.ts:421) and never a discarded one.
+   * (src/core/outings.ts) and never a discarded one.
    */
   const excludedIds = ({ includeSnoozed = false, unvisitedOnly = false } = {}) => {
     const doc = read();
