@@ -413,8 +413,12 @@ export async function listOutings(filter = {}) {
   })}`);
   // `search` says which mechanism answered: "semantic" when the local model was reachable,
   // "name" when it was not. Passed through so the interface can say which, rather than
-  // quietly getting worse when Ollama is off.
-  return { items: guest ? guestOverlay(body.items) : body.items, total: body.total, mode: body.search ?? null };
+  // quietly getting worse when Ollama is off. `read_as` is there when an everyday word was taken
+  // for something else, and says for what.
+  return {
+    items: guest ? guestOverlay(body.items) : body.items,
+    total: body.total, mode: body.search ?? null, readAs: body.read_as ?? [],
+  };
 }
 
 /**
@@ -560,12 +564,11 @@ export function recordInteraction(kind, items) {
  * What this household hid for good, newest first: `slug`, `name`, `reason`, `permanent`.
  *
  * The server's list also holds every place the pipeline sorted out for everybody, some three
- * hundred bus stops and private driveways nobody here ever saw. Those carry a `note` with the
- * evidence; what a person hides in the app never does, so the note is what tells them apart.
+ * hundred bus stops and private driveways nobody here ever saw. `own` tells them apart.
  */
 export async function listDiscarded() {
   const { items } = await request("GET", "/api/discarded?limit=5000");
-  return items.filter((d) => d.reason && !d.note);
+  return items.filter((d) => d.own);
 }
 
 /** The last opened places and events, as cards with `at` and `deviceName`. */

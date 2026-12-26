@@ -56,8 +56,8 @@ function server(t, { places = 12, events = [], guest = false } = {}) {
     }
     if (pathname === "/api/discarded") {
       return json({ items: [
-        { id: 900, name: "Bushaltestelle", reason: "not_an_outing", permanent: 1, note: "anchor tagged highway=bus_stop" },
-        ...[...world.hidden].map((id) => ({ id, name: `Ort ${id}`, reason: "too_far", permanent: 0, note: null })),
+        { id: 900, name: "Bushaltestelle", reason: "not_an_outing", permanent: 1, note: "anchor tagged highway=bus_stop", own: false },
+        ...[...world.hidden].map((id) => ({ id, name: `Ort ${id}`, reason: "too_far", permanent: 0, note: "zu viele Treppen", own: true })),
       ] });
     }
     const [, id, verb] = /^\/api\/outings\/(\d+)\/(\w+)$/.exec(pathname) ?? [];

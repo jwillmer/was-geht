@@ -161,7 +161,7 @@ test("discard and undiscard as a non-owner (server.ts:1666, :1716)", () => {
   assert.deepEqual(g.excludedIds(), [3, 8]);
   assert.deepEqual(g.listDiscarded().body.items.find((d) => d.id === 8), {
     id: 8, slug: null, name: null, municipality: null, reason: "not_an_outing", permanent: 1, note: null,
-    decided_at: NOW.toISOString(),
+    own: true, decided_at: NOW.toISOString(),
   });
   assert.deepEqual(g.undiscard(8), {
     status: 409, body: { error: "this discard is permanent and cannot be undone here", permanent: 1 },

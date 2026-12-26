@@ -567,6 +567,7 @@ export function createGuestStore({
           reason: d.reason,
           permanent: HARD_REASONS.has(d.reason) ? 1 : 0,
           note: d.note ?? null,
+          own: true,
           decided_at: d.at ?? null,
         })),
       }),

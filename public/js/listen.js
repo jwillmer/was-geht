@@ -288,7 +288,7 @@ async function fillSystemLists(slot, open, navigate) {
           }
         },
       }),
-      (entry) => `${REASON_LABEL.get(entry.reason) || entry.reason}${entry.permanent ? " · endgültig" : ""}`));
+      (entry) => `${REASON_LABEL.get(entry.reason) || entry.reason || "ohne Grund"}${entry.permanent ? " · endgültig" : ""}`));
 }
 
 const REASON_LABEL = new Map(DISCARD_REASONS);

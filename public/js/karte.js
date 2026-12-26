@@ -55,7 +55,7 @@ const SORTERS = {
   unbekannt: (a, b) => (a.endorsement || 0) - (b.endorsement || 0),
 };
 
-/** Set to "off" once somebody does not want the hint below; /ki.html sets the same key. */
+/** Set to "off" once somebody does not want the hint below; /ki sets the same key. */
 const AI_HINT_KEY = "wg.ai.hint.v1";
 
 const aiHintOff = () => {
@@ -73,7 +73,7 @@ export const offersAssistant = (query) =>
 function assistantHint() {
   const line = h("p.note", { style: "margin:0 var(--pad)" },
     "Lieber in ganzen Sätzen fragen? Das geht mit einem KI-Assistenten wie ChatGPT oder Claude. ",
-    h("a", { href: "/ki.html" }, "So geht es"),
+    h("a", { href: "/ki" }, "So geht es"),
     h("button.linkbtn", {
       style: "display:block",
       type: "button",
@@ -87,6 +87,16 @@ function assistantHint() {
 
 /** Single words that find something, for a search that found nothing. */
 const SUGGESTIONS = ["Wasser", "Tiere", "Spielplatz"];
+
+/**
+ * What the search took everyday words for, as one line: "Schwimmbad" finds a Freibad, and somebody
+ * who reads "Freibad" in the results should not have to wonder why. Null when it took them as said.
+ */
+export function readAsLine(readAs = []) {
+  const plain = (as) => as.replace(/^als (.+) erfasst$/, "$1").replace(/ erfasst$/, "").replace(/ oder (?=\p{Lu})/gu, ", ");
+  const said = [...new Set(readAs.filter(({ word, as }) => as.toLowerCase() !== word).map(({ as }) => plain(as)))];
+  return said.length ? `Gesucht nach: ${said.join(", ")}` : null;
+}
 
 /** Survives navigation away and back, so a search is not lost on a detour to a detail. */
 const ui = { query: "", sort: "nah", selected: null, shown: PAGE };
@@ -257,10 +267,12 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
     // and re-sorting it by distance would throw away the only reason it is relevant.
     let list;
     let semantic = false;
+    let readAs = null;
     if (q && ranked.ids && ranked.query === ui.query.trim()) {
       const byId = new Map(items.map((o) => [o.id, o]));
       const hits = ranked.ids.map((id) => byId.get(id)).filter(Boolean);
       semantic = ranked.mode === "semantic";
+      readAs = readAsLine(ranked.readAs);
       list = ui.sort === "nah" && semantic
         ? hits
         : hits.slice().sort(SORTERS[ui.sort] || SORTERS.nah);
@@ -300,6 +312,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
       semantic
         ? h("div.hint", `${list.length === 1 ? "1 Treffer" : `${list.length} Treffer, beste zuerst`}`)
         : null,
+      readAs ? h("div.hint", readAs) : null,
       showList ? listPane(list, open, () => keepFocus(body, paint)) : mapPane(list, open, navigate));
   }
 
@@ -319,7 +332,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
     try {
       const res = await listOutings({ q: query, maxDriveMinutes: 60, limit: 200 });
       if (seq !== ranked.seq || !root.isConnected) return;
-      ranked = { query, ids: res.items.map((o) => o.id), mode: res.mode ?? "semantic", seq };
+      ranked = { query, ids: res.items.map((o) => o.id), mode: res.mode ?? "semantic", readAs: res.readAs, seq };
       paint();
     } catch {
       if (seq !== ranked.seq) return;

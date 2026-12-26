@@ -553,7 +553,7 @@ const aboutSection = () =>
     pageRow("/datenschutz", "Datenschutz", "Was gespeichert wird und wo."),
     pageRow("/impressum", "Impressum", "Wer die App betreibt."),
     pageRow("/daten", "Offene Daten", "Woher die Orte und Termine kommen."),
-    pageRow("/ki.html", "Mit einem KI-Assistenten fragen", "Freiwillig. Die App geht genauso ohne."),
+    pageRow("/ki", "Mit einem KI-Assistenten fragen", "Freiwillig. Die App geht genauso ohne."),
     h("a.linkrow", {
       href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
     },
