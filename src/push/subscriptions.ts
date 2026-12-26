@@ -268,11 +268,43 @@ export function forget(db: Db, id: number): void {
 
 export function recordSuccess(db: Db, id: number): void {
   const now = nowIso();
+  countedAt.get(db)?.delete(id);
   db.prepare(
     "UPDATE push_subscription SET last_ok_at = ?, last_seen_at = ?, fail_count = 0 WHERE id = ?",
   ).run(now, now, id);
 }
 
-export function recordFailure(db: Db, id: number): void {
-  db.prepare("UPDATE push_subscription SET fail_count = fail_count + 1 WHERE id = ?").run(id);
+/** A subscription that failed this often in a row, on as many occasions, is given up. */
+export const MAX_FAILURES = 10;
+
+/**
+ * Failures closer together than this are one occasion.
+ *
+ * The scheduler retries an undelivered reminder every minute for six hours. Counting each of
+ * those would drop every phone in the house over a push service that was down for ten minutes;
+ * counted per occasion, ten of them are days of failures without one success in between.
+ */
+const FAILURE_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+/** When each subscription's last failure was counted. In memory: a restart costs one extra count. */
+const countedAt = new WeakMap<Db, Map<number, number>>();
+
+/**
+ * Counts a failure that is not a verdict (a timeout, a 5xx), and drops the subscription at
+ * `MAX_FAILURES`. Returns true when it did. A phone that comes back registers itself again.
+ */
+export function recordFailure(db: Db, id: number, now: number = Date.now()): boolean {
+  let counted = countedAt.get(db);
+  if (counted === undefined) countedAt.set(db, (counted = new Map()));
+  const last = counted.get(id);
+  if (last !== undefined && now - last < FAILURE_WINDOW_MS) return false;
+  counted.set(id, now);
+
+  const row = db
+    .prepare("UPDATE push_subscription SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count")
+    .get(id) as { fail_count: number } | undefined;
+  if (row === undefined || row.fail_count < MAX_FAILURES) return false;
+  counted.delete(id);
+  forget(db, id);
+  return true;
 }

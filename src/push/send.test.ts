@@ -9,7 +9,7 @@ import { HOUSEHOLD_USER_ID } from "../db/index.ts";
 import type { Db } from "../db/index.ts";
 import { b64u, unb64u, type VapidKeys } from "./crypto.ts";
 import { fanOut, sendTo, type PushPayload } from "./send.ts";
-import { subscribe } from "./subscriptions.ts";
+import { MAX_FAILURES, recordFailure, recordSuccess, subscribe } from "./subscriptions.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
 
@@ -305,4 +305,53 @@ test("one dead phone does not stop the other one being told", async () => {
 
   const result = await fanOut(db, [subA, subB], { title: "x", body: "y", kind: "test" }, VAPID, impl);
   assert.deepEqual(result, { sent: 1, failed: 0, removed: 1 });
+});
+
+test("a hanging phone does not hold up the others, and no more than eight are asked at once", async () => {
+  const db = freshDb();
+  const subs = Array.from({ length: 20 }, (_, i) => {
+    const b = fakeBrowser();
+    return subscribe(db, HOUSEHOLD_USER_ID, {
+      endpoint: `https://fcm.googleapis.com/fcm/send/${i}`, p256dh: b.p256dh, auth: b.auth,
+    });
+  });
+  let release = (): void => {};
+  const hanging = new Promise<void>((resolve) => (release = resolve));
+  let open = 0;
+  let most = 0;
+  let done = 0;
+  const impl = (async (url: string | URL) => {
+    most = Math.max(most, ++open);
+    if (String(url).endsWith("/0")) await hanging;
+    else await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    // Everybody else has been served while the first is still hanging: let it go.
+    if (++done === 19) release();
+    return new Response(null, { status: 201 });
+  }) as typeof fetch;
+
+  const result = await fanOut(db, subs, { title: "x", body: "y", kind: "test" }, VAPID, impl);
+  assert.deepEqual(result, { sent: 20, failed: 0, removed: 0 });
+  assert.equal(most, 8);
+});
+
+test("a subscription is dropped after failing on many occasions, never over one outage", () => {
+  const db = freshDb();
+  const b = fakeBrowser();
+  const { id } = subscribe(db, HOUSEHOLD_USER_ID, {
+    endpoint: "https://fcm.googleapis.com/fcm/send/abc", p256dh: b.p256dh, auth: b.auth,
+  });
+  const HOUR = 3_600_000;
+  const rows = () => (db.prepare("SELECT count(*) n FROM push_subscription").get() as { n: number }).n;
+
+  // A push service down for five hours, retried every minute, is one occasion.
+  for (let minute = 0; minute < 300; minute++) assert.equal(recordFailure(db, id, minute * 60_000), false);
+  assert.equal(rows(), 1);
+
+  // One success starts the count again.
+  recordSuccess(db, id);
+  for (let i = 1; i < MAX_FAILURES; i++) assert.equal(recordFailure(db, id, i * 24 * HOUR), false);
+  assert.equal(rows(), 1);
+  assert.equal(recordFailure(db, id, MAX_FAILURES * 24 * HOUR), true);
+  assert.equal(rows(), 0);
 });

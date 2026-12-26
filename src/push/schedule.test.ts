@@ -16,6 +16,7 @@ import {
   localDay,
   localTime,
   pruneLog,
+  pushScheduler,
   tick,
   todaysNotifications,
 } from "./schedule.ts";
@@ -347,6 +348,35 @@ test("a notification that could not be delivered is retried, then given up on", 
   // And now that it has gone out, it is not sent a third time.
   const after = await tick(db, VAPID, new Date("2026-09-11T16:20:00Z"), service.fetch);
   assert.equal(after.sent, 0);
+});
+
+test("a tick that outlasts the minute does not make the next one send again", async () => {
+  const db = freshDb();
+  const id = addEvent(db, "2026-09-12T15:00:00+02:00");
+  addBookmark(db, HOUSEHOLD_USER_ID, id, new Date("2026-09-10T12:00:00Z"));
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/good");
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/slow");
+  dueNewEvents(db, new Date("2026-09-10T12:00:00Z"));
+
+  // The slow phone answers only when the test lets it.
+  let answer = (): void => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  const calls: string[] = [];
+  const service = (async (url: string | URL) => {
+    calls.push(String(url).split("/").at(-1)!);
+    if (String(url).endsWith("slow")) await slow;
+    return new Response(null, { status: 201 });
+  }) as typeof fetch;
+
+  const scheduler = pushScheduler(db, VAPID, service);
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:00:00Z")), "started");
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:01:00Z")), "skipped");
+  answer();
+  await scheduler.idle();
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:02:00Z")), "started", "the next minute runs again");
+  await scheduler.idle();
+
+  assert.deepEqual(calls.sort(), ["good", "slow"], "one reminder per phone");
 });
 
 // ── the tray ──────────────────────────────────────────────────────────────────────

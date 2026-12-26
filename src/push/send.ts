@@ -8,6 +8,7 @@ import {
 } from "./crypto.ts";
 import {
   forget,
+  MAX_FAILURES,
   recordFailure,
   recordSuccess,
   type Subscription,
@@ -42,8 +43,8 @@ export type PushPayload = {
 
 export type SendOutcome =
   | { ok: true; status: number }
-  /** The endpoint is dead and the row has been removed. */
-  | { ok: false; gone: true; status: number }
+  /** The row has been removed: the endpoint is dead, or has failed for too long. */
+  | { ok: false; gone: true; status: number; why: string }
   | { ok: false; gone: false; status: number; error: string };
 
 /**
@@ -54,6 +55,17 @@ export type SendOutcome =
  * you like" would do exactly that.
  */
 const TTL_SECONDS = 12 * 60 * 60;
+
+/**
+ * How long one push service may take to answer.
+ *
+ * They answer in well under a second. Everybody's reminders wait for this one, so a hanging
+ * address may not hold the round for long.
+ */
+const TIMEOUT_MS = 5_000;
+
+/** How many subscriptions are sent to at the same time. */
+const CONCURRENCY = 8;
 
 /** A dead endpoint. 404: never existed. 410: existed and is gone. Both are permanent. */
 const isGone = (status: number): boolean => status === 404 || status === 410;
@@ -91,8 +103,7 @@ export async function sendTo(
       auth: unb64u(subscription.auth),
     });
   } catch (err) {
-    recordFailure(db, subscription.id);
-    return { ok: false, gone: false, status: 0, error: (err as Error).message };
+    return failed(db, subscription, 0, (err as Error).message);
   }
 
   let res: Response;
@@ -108,16 +119,15 @@ export async function sendTo(
         urgency: "normal",
       },
       body,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
-    recordFailure(db, subscription.id);
-    return { ok: false, gone: false, status: 0, error: (err as Error).message };
+    return failed(db, subscription, 0, (err as Error).message);
   }
 
   if (isGone(res.status)) {
     forget(db, subscription.id);
-    return { ok: false, gone: true, status: res.status };
+    return { ok: false, gone: true, status: res.status, why: `HTTP ${res.status}` };
   }
 
   if (res.ok) {
@@ -125,26 +135,29 @@ export async function sendTo(
     return { ok: true, status: res.status };
   }
 
-  recordFailure(db, subscription.id);
   // The body is the only place a push service explains itself, and it is short. Reading it
   // is what turns "410" into "the subscription expired" in the log.
   const detail = await res.text().catch(() => "");
-  return {
-    ok: false,
-    gone: false,
-    status: res.status,
-    error: detail.slice(0, 200) || `HTTP ${res.status}`,
-  };
+  return failed(db, subscription, res.status, detail.slice(0, 200) || `HTTP ${res.status}`);
+}
+
+/** Counts the failure, and says so when it was the one that cost the subscription its row. */
+function failed(db: Db, subscription: Subscription, status: number, error: string): SendOutcome {
+  return recordFailure(db, subscription.id)
+    ? { ok: false, gone: true, status, why: `${MAX_FAILURES} failures in a row, last: ${error}` }
+    : { ok: false, gone: false, status, error };
 }
 
 export type FanOutResult = { sent: number; failed: number; removed: number };
 
 /**
- * Sends one payload to many subscriptions.
+ * Sends one payload to many subscriptions, `CONCURRENCY` at a time.
  *
- * Sequential rather than parallel. There are at most a handful of phones in a household, the
- * push services rate-limit, and a `Promise.all` here would buy nothing measurable while
- * making a partial failure harder to reason about.
+ * Not one after the other: a phone whose push service hangs would hold up every family behind it
+ * in the list. Not all at once either, because the push services rate-limit. One failure never
+ * stops the others; each outcome is counted for itself.
+ *
+ * A subscription that has failed `MAX_FAILURES` times in a row is dropped (see `recordFailure`).
  */
 export async function fanOut(
   db: Db,
@@ -154,18 +167,23 @@ export async function fanOut(
   fetchImpl: typeof fetch = fetch,
 ): Promise<FanOutResult> {
   const result: FanOutResult = { sent: 0, failed: 0, removed: 0 };
+  let next = 0;
 
-  for (const subscription of subscriptions) {
-    const outcome = await sendTo(db, subscription, payload, vapid, fetchImpl);
-    if (outcome.ok) {
-      result.sent++;
-    } else if (outcome.gone) {
-      result.removed++;
-      console.log(`push: dropped dead subscription ${subscription.id} (${outcome.status})`);
-    } else {
-      result.failed++;
-      console.warn(`push: ${subscription.id} failed (${outcome.status}): ${outcome.error}`);
+  const worker = async (): Promise<void> => {
+    while (next < subscriptions.length) {
+      const subscription = subscriptions[next++]!;
+      const outcome = await sendTo(db, subscription, payload, vapid, fetchImpl);
+      if (outcome.ok) {
+        result.sent++;
+      } else if (outcome.gone) {
+        result.removed++;
+        console.log(`push: dropped subscription ${subscription.id} (${outcome.why})`);
+      } else {
+        result.failed++;
+        console.warn(`push: ${subscription.id} failed (${outcome.status}): ${outcome.error}`);
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, subscriptions.length) }, worker));
   return result;
 }

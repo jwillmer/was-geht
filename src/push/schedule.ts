@@ -440,6 +440,38 @@ export function todaysNotifications(
 const TICK_MS = 60_000;
 
 /**
+ * Ticks that never overlap.
+ *
+ * A tick can outlast the minute: every phone waits for a push service that may be slow. A second
+ * one starting meanwhile would find the first one's notifications claimed but not yet marked
+ * sent, take them for undelivered, and send them again. So a tick that finds one still running
+ * does nothing; what it would have found is still due a minute later.
+ */
+export function pushScheduler(db: Db, vapid: VapidKeys, fetchImpl: typeof fetch = fetch) {
+  let running: Promise<void> | null = null;
+
+  const run = (now: Date = new Date()): "started" | "skipped" => {
+    if (running) return "skipped";
+    running = tick(db, vapid, now, fetchImpl)
+      .then(() => {})
+      .catch((err: unknown) => {
+        console.error("push scheduler tick failed", err);
+      })
+      .finally(() => {
+        running = null;
+      });
+    return "started";
+  };
+
+  /** Resolves when no tick is in flight. */
+  const idle = async (): Promise<void> => {
+    while (running) await running;
+  };
+
+  return { tick: run, idle };
+}
+
+/**
  * Starts the timer that makes any of this happen.
  *
  * A plain interval in the always-on container. There is no browser-side alternative: the
@@ -448,13 +480,9 @@ const TICK_MS = 60_000;
  * process alive on its own.
  */
 export function startScheduler(db: Db, vapid: VapidKeys, intervalMs: number = TICK_MS): NodeJS.Timeout {
-  const run = (): void => {
-    tick(db, vapid).catch((err: unknown) => {
-      console.error("push scheduler tick failed", err);
-    });
-  };
-  run();
-  const timer = setInterval(run, intervalMs);
+  const scheduler = pushScheduler(db, vapid);
+  scheduler.tick();
+  const timer = setInterval(() => scheduler.tick(), intervalMs);
   timer.unref();
   return timer;
 }
