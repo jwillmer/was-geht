@@ -284,30 +284,14 @@ const PHOTO_UPLOADS = (process.env["WASGEHT_PHOTO_UPLOADS"] ?? "").trim().toLowe
 
 /**
  * The Google accounts that run this deployment, from `WASGEHT_ADMIN_EMAILS` (the same list that
- * gets the pipeline's attention pushes, `attention.ts`): comma-separated,
- * compared trimmed and lowercased, read the way `allowedEmailsFrom` (`auth.ts`) reads its list.
+ * gets the pipeline's attention pushes, `attention.ts`).
  * Read once at boot. Empty when unset.
  *
  * Needed because `is_owner` sits only on the `local:household` row, which no Google account ever
  * becomes (`openSession`): with sign-in on, without this list, nobody is in the owner household.
  * The addresses are never logged, only their count.
  */
-const OWNER_EMAILS: readonly string[] = [
-  ...new Set(
-    (process.env["WASGEHT_ADMIN_EMAILS"] ?? "")
-      .split(/[,;\s]+/)
-      .map((e) => e.trim().toLowerCase())
-      .filter((e) => e.length > 0),
-  ),
-];
-for (const entry of OWNER_EMAILS) {
-  if (entry.split("@").length !== 2) {
-    console.warn(
-      `[auth] WASGEHT_ADMIN_EMAILS entry ${JSON.stringify(entry)} is not an address. ` +
-        "It will match nobody. Separate addresses with commas.",
-    );
-  }
-}
+const OWNER_EMAILS: readonly string[] = adminEmailsFromEnv();
 
 /**
  * Whether this household is the owner's: the one the `is_owner` account belongs to, or one with
@@ -2764,9 +2748,8 @@ server.listen(PORT, HOST, () => {
   const backup = backupSettingsFromEnv();
   if (backup.error) console.error(`backup: ${backup.error}`);
   // The night's notice goes to the admins' phones; without VAPID keys it is a log warning.
-  const adminEmails = adminEmailsFromEnv();
   startEventsRefresh(db, refresh.settings, backup.settings, (text) =>
-    notifyAdmins(db, text, { vapid, adminEmails, webhook: ATTENTION_WEBHOOK.url }),
+    notifyAdmins(db, text, { vapid, adminEmails: OWNER_EMAILS, webhook: ATTENTION_WEBHOOK.url }),
   );
   console.log(
     refresh.settings.enabled
