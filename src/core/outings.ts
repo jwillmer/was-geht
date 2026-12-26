@@ -304,7 +304,7 @@ const baseSelect = (freeImagesOnly?: boolean): string => {
              AND s.until > datetime('now'))                            AS snoozed_until,
          -- Who snoozed it, when that was another member: their display name, first word taken
          -- in hydrate(). NULL when it was the viewer, or when nothing is snoozed.
-         (SELECT CASE WHEN s.user_id = $viewer THEN NULL ELSE coalesce(u.display_name, '') END
+         (SELECT CASE WHEN s.user_id = $viewer THEN NULL ELSE coalesce(unseal(u.display_name), '') END
             FROM snooze s JOIN app_user u ON u.id = s.user_id
            WHERE s.outing_id = o.id AND s.household_id = ${VIEWER_HOUSEHOLD}
              AND s.until > datetime('now'))                            AS snoozed_by,
@@ -571,7 +571,7 @@ export function listOutings(db: Db, userId: number, filter: OutingFilter = {}): 
 const FAVOURITE_IDS_SQL = `SELECT ci.outing_id FROM collection_item ci
                              JOIN collection c ON c.id = ci.collection_id
                             WHERE c.household_id = ${VIEWER_HOUSEHOLD}
-                              AND (c.kind = 'favourites' OR c.name = 'Favoriten')`;
+                              AND (c.kind = 'favourites' OR unseal(c.name) = 'Favoriten')`;
 
 export function favouriteIds(db: Db, userId: number): Set<number> {
   const rows = db.prepare(FAVOURITE_IDS_SQL).all({ viewer: userId }) as Array<{ outing_id: number }>;
@@ -587,7 +587,7 @@ export function favouritesCollection(db: Db, userId: number, create: boolean): n
   const found = db
     .prepare(
       `SELECT id FROM collection
-        WHERE household_id = ${HOUSEHOLD_OF} AND (kind = 'favourites' OR name = 'Favoriten')
+        WHERE household_id = ${HOUSEHOLD_OF} AND (kind = 'favourites' OR unseal(name) = 'Favoriten')
         ORDER BY kind = 'favourites' DESC, id LIMIT 1`,
     )
     .get(userId) as { id: number } | undefined;
@@ -710,8 +710,9 @@ export function getOuting(
 
   const visitLog = db
     .prepare(
-      `SELECT v.id, v.visited_on, v.rating, v.note, v.weather, v.kids_ages, v.via,
-              CASE WHEN v.user_id = $viewer THEN NULL ELSE coalesce(u.display_name, '') END AS recordedBy
+      `SELECT v.id, v.visited_on, v.rating, unseal(v.note) AS note, v.weather,
+              unseal(v.kids_ages) AS kids_ages, v.via,
+              CASE WHEN v.user_id = $viewer THEN NULL ELSE coalesce(unseal(u.display_name), '') END AS recordedBy
          FROM visit v JOIN app_user u ON u.id = v.user_id
         WHERE v.outing_id = ? AND v.household_id = ${VIEWER_HOUSEHOLD}
         ORDER BY v.visited_on DESC, v.id DESC`,
@@ -874,7 +875,7 @@ export function addVisit(
     .prepare(
       `INSERT INTO visit (id, user_id, household_id, outing_id, visited_on, rating, kids_ages,
                           weather, note, client_ref, created_at, via)
-       VALUES (${NEXT_VISIT_ID}, ?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (${NEXT_VISIT_ID}, ?, ${HOUSEHOLD_OF}, ?, ?, ?, seal(?), ?, seal(?), ?, ?, ?)`,
     )
     .run(
       userId,
@@ -937,7 +938,7 @@ export function snooze(
   const until = new Date(Date.now() + days * 86_400_000).toISOString();
   db.prepare(
     `INSERT INTO snooze (user_id, household_id, outing_id, until, reason, created_at, via)
-     VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?)
+     VALUES (?, ${HOUSEHOLD_OF}, ?, ?, seal(?), ?, ?)
      ON CONFLICT(household_id, outing_id) DO UPDATE SET user_id = excluded.user_id,
                                                         until = excluded.until,
                                                         reason = excluded.reason,
@@ -974,9 +975,9 @@ export function listCollections(
 ): Array<{ id: number; name: string; slug: string; kind: string; count: number }> {
   return db
     .prepare(
-      `SELECT c.id, c.name, c.slug, c.kind,
+      `SELECT c.id, unseal(c.name) AS name, unseal(c.slug) AS slug, c.kind,
               (SELECT count(*) FROM collection_item ci WHERE ci.collection_id = c.id) AS count
-         FROM collection c WHERE c.household_id = ${HOUSEHOLD_OF} ORDER BY c.kind, c.name`,
+         FROM collection c WHERE c.household_id = ${HOUSEHOLD_OF} ORDER BY c.kind, unseal(c.name)`,
     )
     .all(userId) as Array<{ id: number; name: string; slug: string; kind: string; count: number }>;
 }
@@ -1001,7 +1002,7 @@ export function collectionItems(
       `${baseSelect(opts.freeImagesOnly).replace(
         /\s*FROM outing o$/,
         `, ci.via AS item_via, ci.added_by AS item_by,
-              (SELECT display_name FROM app_user WHERE app_user.id = ci.added_by) AS item_by_name
+              (SELECT unseal(display_name) FROM app_user WHERE app_user.id = ci.added_by) AS item_by_name
     FROM outing o`,
       )}
          JOIN collection_item ci ON ci.outing_id = o.id
@@ -1087,7 +1088,7 @@ export function listDiscarded(
   // sorts as 1 and therefore last — because if they discarded it themselves, that is why it is
   // gone for them.
   const lookup = db.prepare(
-    `SELECT reason, permanent, note, decided_at, decided_by FROM exclusion
+    `SELECT reason, permanent, unseal(note) AS note, decided_at, decided_by FROM exclusion
       WHERE key_kind = 'geohash_name' AND key = ?
         AND (household_id IS NULL OR household_id = ${HOUSEHOLD_OF})
       ORDER BY household_id IS NULL LIMIT 1`,
@@ -1176,7 +1177,7 @@ const FAVOURITES_NAME = "„Favoriten“ ist der Name der Liste mit den Sternen.
 
 /** `except` is the list being renamed, whose own name is not in its way. */
 function refuseTakenName(db: Db, userId: number, slug: string, except = 0): void {
-  if (slug && db.prepare(`SELECT 1 FROM collection WHERE household_id = ${HOUSEHOLD_OF} AND slug = ? AND id <> ?`)
+  if (slug && db.prepare(`SELECT 1 FROM collection WHERE household_id = ${HOUSEHOLD_OF} AND slug = seal_same(?) AND id <> ?`)
     .get(userId, slug, except) !== undefined) {
     throw new CollectionConflict("Im Haushalt gibt es schon eine Liste mit diesem Namen.");
   }
@@ -1208,7 +1209,7 @@ export function createCollection(
     const res = db
       .prepare(
         `INSERT INTO collection (user_id, household_id, name, slug, kind, created_at)
-         VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?)`,
+         VALUES (?, ${HOUSEHOLD_OF}, seal(?), seal_same(?), ?, ?)`,
       )
       .run(userId, userId, name, slug || `list-${Date.now()}`, kind, nowIso());
     return Number(res.lastInsertRowid);
@@ -1221,7 +1222,7 @@ export function createCollection(
  */
 function ownList(db: Db, userId: number, collectionId: number): { slug: string } | null {
   const list = db
-    .prepare(`SELECT kind, slug FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+    .prepare(`SELECT kind, unseal(slug) AS slug FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
     .get(collectionId, userId) as { kind: string; slug: string } | undefined;
   if (list === undefined) return null;
   if (list.kind === "favourites" || favouritesCollection(db, userId, false) === collectionId) {
@@ -1239,7 +1240,7 @@ export function renameCollection(db: Db, userId: number, collectionId: number, n
     const slug = slugOf(name);
     if (slug === "favoriten") throw new CollectionConflict(FAVOURITES_NAME);
     refuseTakenName(db, userId, slug, collectionId);
-    db.prepare("UPDATE collection SET name = ?, slug = ? WHERE id = ?").run(name, slug || list.slug, collectionId);
+    db.prepare("UPDATE collection SET name = seal(?), slug = seal_same(?) WHERE id = ?").run(name, slug || list.slug, collectionId);
     return true;
   });
 }

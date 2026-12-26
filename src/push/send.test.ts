@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
 import type { Db } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { b64u, unb64u, type VapidKeys } from "./crypto.ts";
 import { fanOut, sendTo, type PushPayload } from "./send.ts";
 import {
@@ -23,6 +24,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): Db {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

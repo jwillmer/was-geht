@@ -11,7 +11,7 @@ import { HOUSEHOLD_OF } from "./household.ts";
 
 /** SQL for the display name of the account in `<alias>.user_id`, for a SELECT list. */
 export const recordedByNameSql = (alias: string): string =>
-  `(SELECT display_name FROM app_user WHERE app_user.id = ${alias}.user_id)`;
+  `(SELECT unseal(display_name) FROM app_user WHERE app_user.id = ${alias}.user_id)`;
 
 /** Shown when another member's account has no name at all, which only a hand-made row has. */
 const UNNAMED = "Mitglied";
@@ -42,7 +42,7 @@ export function deviceNamer(db: Db, viewerId: number): (via: string | null | und
       (
         db
           .prepare(
-            `SELECT d.id, d.name FROM device d
+            `SELECT d.id, unseal(d.name) AS name FROM device d
                JOIN household_member m ON m.user_id = d.user_id
               WHERE m.household_id = ${HOUSEHOLD_OF}`,
           )

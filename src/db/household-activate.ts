@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import { HouseholdError, adoptRows, createAssistKey, mergeInto } from "../core/household.ts";
 import { DB_PATH, nowIso, tx, type Db } from "./index.ts";
+import { installSeal } from "./seal.ts";
 
 /**
  * First activation of households (plan section 7), run once by hand on the server:
@@ -126,7 +127,7 @@ function assistKey(io: ActivateIo, userId: number, name: string, apply: boolean,
   const { household } = membership(db, userId, "key");
   const label = name.trim();
   const existing = db
-    .prepare("SELECT id FROM assist_key WHERE household_id = ? AND name = ? AND revoked_at IS NULL")
+    .prepare("SELECT id FROM assist_key WHERE household_id = ? AND unseal(name) = ? AND revoked_at IS NULL")
     .all(household, label) as Array<{ id: number }>;
   if (existing.length > 0 && !replace) {
     throw new Refused(`household ${household} already has a live key with that name (add --replace to revoke it and make a new one)`);
@@ -196,6 +197,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // already brought the schema up to date by the time this runs.
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA foreign_keys = ON");
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
   const ready = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'household_member'").get() !== undefined;
   if (!ready) {

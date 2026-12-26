@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import {
   createPerson,
   deletePerson,
@@ -19,6 +20,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));
@@ -195,7 +197,7 @@ test("a roster that has run out of adults is still editable", () => {
   const db = freshDb();
   // Reachable only from a database edited by hand, but if it happens the family has to be
   // able to fix it — refusing every delete until an adult reappears locks them out.
-  db.exec("UPDATE person SET guest = 1 WHERE name = 'Erwachsene'");
+  db.exec("UPDATE person SET guest = 1 WHERE unseal(name) = 'Erwachsene'");
 
   const emma = listPeople(db, HOUSEHOLD_USER_ID).find((p) => p.name === "Emma")!;
   deletePerson(db, HOUSEHOLD_USER_ID, emma.id);

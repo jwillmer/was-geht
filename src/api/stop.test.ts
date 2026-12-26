@@ -43,7 +43,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     assert.equal(await answer, 201);
     assert.deepEqual(await ended, [0, null], app.output());
     const db = openTestDb(app.dbPath);
-    assert.equal((db.prepare("SELECT count(*) AS n FROM collection WHERE name = 'Sommer'").get() as { n: number }).n, 1);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM collection WHERE unseal(name) = 'Sommer'").get() as { n: number }).n, 1);
     db.close();
   });
 }

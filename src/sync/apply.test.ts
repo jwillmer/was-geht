@@ -239,7 +239,7 @@ describe("exclusions — the pipeline's, and nobody else's", () => {
     applyRows(db, s, [["osm_id", "node/1", "gone", 1, null, "g9", NOW, "pipeline"]]);
 
     const rows = db
-      .prepare("SELECT user_id, reason, note, decided_by FROM exclusion WHERE key = 'node/1' ORDER BY user_id")
+      .prepare("SELECT user_id, reason, unseal(note) AS note, decided_by FROM exclusion WHERE key = 'node/1' ORDER BY user_id")
       .all() as Array<Record<string, unknown>>;
     // Spread: `node:sqlite` returns null-prototype objects, which never deep-equal a literal.
     assert.deepEqual(rows.map((r) => ({ ...r })), [

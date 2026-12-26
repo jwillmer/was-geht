@@ -215,7 +215,7 @@ export function createApp(config: Config, db: Db, { publicDb }: { publicDb: Db }
   const ownerHouseholdQuery = db.prepare(
     `SELECT 1 FROM household_member m JOIN app_user u ON u.id = m.user_id
       WHERE m.household_id = ?
-        AND (u.is_owner = 1${ownerEmails.length > 0 ? ` OR lower(u.email) IN (${ownerEmails.map(() => "?").join(", ")})` : ""})
+        AND (u.is_owner = 1${ownerEmails.length > 0 ? ` OR lower(unseal(u.email)) IN (${ownerEmails.map(() => "?").join(", ")})` : ""})
       LIMIT 1`,
   );
   const app: App = {
@@ -1458,7 +1458,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       }
 
       if (path === "/api/photos/pending") {
-        const emailOf = db.prepare("SELECT email FROM app_user WHERE id = ?");
+        const emailOf = db.prepare("SELECT unseal(email) AS email FROM app_user WHERE id = ?");
         json(
           res,
           200,

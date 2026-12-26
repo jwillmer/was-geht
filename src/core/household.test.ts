@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { adoptRows, createHouseholdOfOne, householdOf } from "./household.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
@@ -12,6 +13,7 @@ const NOW = "2026-11-26T00:00:00Z";
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));
@@ -28,7 +30,7 @@ test("a household is named by the first name only, or \"Haushalt\" without one",
   const add = db.prepare(
     `INSERT INTO app_user (google_sub, email, display_name, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)`,
   );
-  const name = (id: number) => (db.prepare("SELECT name FROM household WHERE id = ?").get(id) as { name: string }).name;
+  const name = (id: number) => (db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(id) as { name: string }).name;
   const full = Number(add.run("10", "a@example.org", "Anna Maria Muster", NOW, NOW).lastInsertRowid);
   const none = Number(add.run("11", "b@example.org", null, NOW, NOW).lastInsertRowid);
   assert.equal(name(createHouseholdOfOne(db, full, "  Anna Maria Muster ", NOW)), "Anna");
@@ -48,7 +50,7 @@ test("a new account gets a household of one, once, named after it", () => {
   assert.equal(createHouseholdOfOne(db, id, "Anna", NOW), home, "a second call changes nothing");
   assert.equal(householdOf(db, id), home);
   assert.deepEqual(
-    { ...(db.prepare("SELECT name FROM household WHERE id = ?").get(home) as object) },
+    { ...(db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(home) as object) },
     { name: "Anna" },
   );
 });

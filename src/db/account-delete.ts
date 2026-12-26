@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { deleteAccount, type DeletedAccount } from "../core/household.ts";
 import { defaultDirs, privatePath, type SubmissionDirs } from "../core/submissions.ts";
 import { DB_PATH, HOUSEHOLD_USER_ID, nowIso, tx, type Db } from "./index.ts";
+import { installSeal } from "./seal.ts";
 
 /**
  * Deletes one account, when somebody asks for it (the privacy page names the address to write to):
@@ -33,7 +34,7 @@ function accountId(db: Db, email: string | undefined, id: string | undefined): n
   const found = (
     id !== undefined
       ? db.prepare("SELECT id FROM app_user WHERE id = ?").all(Number(id))
-      : db.prepare("SELECT id FROM app_user WHERE lower(email) = ? ORDER BY id").all(email!.trim().toLowerCase())
+      : db.prepare("SELECT id FROM app_user WHERE lower(unseal(email)) = ? ORDER BY id").all(email!.trim().toLowerCase())
   ) as Array<{ id: number }>;
   if (found.length === 0) throw new Refused("no such account");
   // Google may give an address to somebody else after an account there was closed.
@@ -112,6 +113,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // Not `openDb`: that would migrate, and a dry run must not change the file.
   const db = new DatabaseSync(DB_PATH);
   db.exec("PRAGMA foreign_keys = ON");
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
   process.exitCode = await deleteCommand(process.argv.slice(2), {
     db,

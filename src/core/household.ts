@@ -33,7 +33,7 @@ export function createHouseholdOfOne(db: Db, userId: number, name: string | null
     if (existing !== undefined) return existing.household_id;
     const label = firstName(name) ?? "Haushalt";
     const id = Number(
-      db.prepare("INSERT INTO household (name, created_at, created_by) VALUES (?, ?, ?)")
+      db.prepare("INSERT INTO household (name, created_at, created_by) VALUES (seal(?), ?, ?)")
         .run(label, now, userId).lastInsertRowid,
     );
     db.prepare("INSERT INTO household_member (user_id, household_id, role, joined_at) VALUES (?, ?, 'owner', ?)")
@@ -130,7 +130,7 @@ const firstName = (displayName: string | null): string | null => displayName?.tr
 export function members(db: Db, householdId: number): Member[] {
   const rows = db
     .prepare(
-      `SELECT m.user_id, u.display_name, m.role, m.joined_at
+      `SELECT m.user_id, unseal(u.display_name) AS display_name, m.role, m.joined_at
          FROM household_member m JOIN app_user u ON u.id = m.user_id
         WHERE m.household_id = ? ORDER BY m.role = 'owner' DESC, m.joined_at, m.user_id`,
     )
@@ -173,7 +173,7 @@ export type InviteSummary = { id: number; createdBy: string | null; createdAt: s
 export function listInvites(db: Db, userId: number, now: string): InviteSummary[] {
   const rows = db
     .prepare(
-      `SELECT i.id, u.display_name, i.created_at, i.expires_at
+      `SELECT i.id, unseal(u.display_name) AS display_name, i.created_at, i.expires_at
          FROM household_invite i LEFT JOIN app_user u ON u.id = i.created_by
         WHERE i.household_id = ? AND i.used_at IS NULL AND i.expires_at > ?
         ORDER BY i.created_at, i.id`,
@@ -236,10 +236,10 @@ export function previewJoin(db: Db, userId: number, code: unknown, now: string):
   const invite = openInvite(db, code, iso(now));
   const from = householdOf(db, userId);
   checkJoiner(db, from, invite.household_id);
-  const { name } = db.prepare("SELECT name FROM household WHERE id = ?").get(invite.household_id) as { name: string };
+  const { name } = db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(invite.household_id) as { name: string };
   const inviter = invite.created_by === null
     ? null
-    : firstName((db.prepare("SELECT display_name FROM app_user WHERE id = ?").get(invite.created_by) as { display_name: string | null } | undefined)?.display_name ?? null);
+    : firstName((db.prepare("SELECT unseal(display_name) AS display_name FROM app_user WHERE id = ?").get(invite.created_by) as { display_name: string | null } | undefined)?.display_name ?? null);
   const people = members(db, invite.household_id);
   return {
     householdName: name,
@@ -283,7 +283,7 @@ export function join(db: Db, userId: number, code: unknown, now: string): number
 function favouritesOf(db: Db, householdId: number): number | null {
   const row = db
     .prepare(
-      `SELECT id FROM collection WHERE household_id = ? AND (kind = 'favourites' OR name = 'Favoriten')
+      `SELECT id FROM collection WHERE household_id = ? AND (kind = 'favourites' OR unseal(name) = 'Favoriten')
         ORDER BY kind = 'favourites' DESC, id LIMIT 1`,
     )
     .get(householdId) as { id: number } | undefined;
@@ -294,7 +294,7 @@ function favouritesOf(db: Db, householdId: number): number | null {
 export const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function freeSlug(db: Db, householdId: number, base: string): string {
-  const taken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
+  const taken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = seal_same(?)");
   let slug = base || "liste";
   for (let i = 2; taken.get(householdId, slug) !== undefined; i++) slug = `${base || "liste"}-${i}`;
   return slug;
@@ -322,24 +322,25 @@ export function mergeInto(db: Db, from: number, to: number, joinerId: number): v
   }
 
   const joiner = firstName(
-    (db.prepare("SELECT display_name FROM app_user WHERE id = ?").get(joinerId) as { display_name: string | null } | undefined)
+    (db.prepare("SELECT unseal(display_name) AS display_name FROM app_user WHERE id = ?").get(joinerId) as { display_name: string | null } | undefined)
       ?.display_name ?? null,
   );
-  const lists = db.prepare("SELECT id, name, slug FROM collection WHERE household_id = ? ORDER BY id").all(from) as Array<{
+  const lists = db.prepare("SELECT id, unseal(name) AS name, unseal(slug) AS slug FROM collection WHERE household_id = ? ORDER BY id").all(from) as Array<{
     id: number;
     name: string;
     slug: string;
   }>;
-  const clash = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
+  const clash = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = seal_same(?)");
   for (const l of lists) {
     let { name, slug } = l;
     if (clash.get(to, slug) !== undefined) {
       name = joiner === null ? name : `${l.name} (${joiner})`;
       slug = freeSlug(db, to, slugOf(name));
     }
-    db.prepare("UPDATE collection SET household_id = ?, name = ?, slug = ? WHERE id = ?").run(to, name, slug, l.id);
+    db.prepare("UPDATE collection SET household_id = ?, name = seal(?), slug = seal_same(?) WHERE id = ?").run(to, name, slug, l.id);
   }
 
+  // `reason` is copied sealed, as it is.
   // `WHERE true`: SQLite's upsert after INSERT ... SELECT needs it to parse.
   db.prepare(
     `INSERT INTO snooze (user_id, household_id, outing_id, until, reason, created_at, via)
@@ -369,7 +370,7 @@ export function mergeInto(db: Db, from: number, to: number, joinerId: number): v
   db.prepare(
     `UPDATE person SET household_id = ?, sort_order = sort_order + ?
       WHERE household_id = ?
-        AND NOT EXISTS (SELECT 1 FROM person p WHERE p.household_id = ? AND lower(p.name) = lower(person.name)
+        AND NOT EXISTS (SELECT 1 FROM person p WHERE p.household_id = ? AND lower(unseal(p.name)) = lower(unseal(person.name))
                                                 AND p.role = person.role)`,
   ).run(to, last + 1, from, to);
 }
@@ -401,7 +402,7 @@ export function leave(db: Db, userId: number, now: string): number {
                             ORDER BY joined_at, user_id LIMIT 1)`,
       ).run(household);
     }
-    const { display_name } = db.prepare("SELECT display_name FROM app_user WHERE id = ?").get(userId) as { display_name: string | null };
+    const { display_name } = db.prepare("SELECT unseal(display_name) AS display_name FROM app_user WHERE id = ?").get(userId) as { display_name: string | null };
     return createHouseholdOfOne(db, userId, display_name, at);
   });
 }
@@ -457,7 +458,7 @@ export function createAssistKey(db: Db, userId: number, name: unknown, now: stri
     db.prepare(
       // `last_used_at` stays NULL until the first use: the list says "noch nie benutzt".
       `INSERT INTO assist_key (household_id, created_by, name, key_hash, created_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, NULL)`,
+       VALUES (?, ?, seal(?), ?, ?, NULL)`,
     ).run(household, userId, label, sha256hex(key), at).lastInsertRowid,
   );
   return { id, key };
@@ -467,7 +468,7 @@ export function createAssistKey(db: Db, userId: number, name: unknown, now: stri
 export function listAssistKeys(db: Db, userId: number): AssistKeySummary[] {
   const rows = db
     .prepare(
-      `SELECT k.id, k.name, u.display_name, k.created_at, k.last_used_at
+      `SELECT k.id, unseal(k.name) AS name, unseal(u.display_name) AS display_name, k.created_at, k.last_used_at
          FROM assist_key k JOIN app_user u ON u.id = k.created_by
         WHERE k.household_id = ? AND k.revoked_at IS NULL ORDER BY k.created_at, k.id`,
     )
@@ -543,7 +544,7 @@ export function adoptRows(db: Db, fromUserId: number, toUserId: number, now: str
       toFav = Number(
         db.prepare(
           `INSERT INTO collection (user_id, household_id, name, slug, kind, created_at)
-           VALUES (?, ?, 'Favoriten', ?, 'favourites', ?)`,
+           VALUES (?, ?, seal('Favoriten'), seal_same(?), 'favourites', ?)`,
         ).run(toUserId, to, freeSlug(db, to, "favoriten"), iso(now)).lastInsertRowid,
       );
     }
@@ -632,7 +633,7 @@ export function deleteAccount(db: Db, userId: number, now: string): DeletedAccou
   // A household is named after whoever made it.
   const named = db.prepare("SELECT id FROM household WHERE created_by = ? AND id <> ?").all(userId, own) as Array<{ id: number }>;
   for (const { id } of named) {
-    db.prepare("UPDATE household SET name = ?, created_by = NULL WHERE id = ?").run(members(db, id)[0]?.name ?? "Haushalt", id);
+    db.prepare("UPDATE household SET name = seal(?), created_by = NULL WHERE id = ?").run(members(db, id)[0]?.name ?? "Haushalt", id);
   }
 
   const pendingPhotos = (

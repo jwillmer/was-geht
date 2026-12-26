@@ -18,6 +18,7 @@ import {
   startApp,
   startServer,
 } from "./test-server.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * `/api/household/...`: a signed-in person sees their household, invites somebody by code,
@@ -39,7 +40,7 @@ const SIGNED_IN = {
 function openDb(dbPath: string): DatabaseSync {
   const db = openTestDb(dbPath);
   db.prepare(
-    "UPDATE app_user SET email = 'owner@example.com', display_name = 'Olga Owner' WHERE id = 1 AND email = 'haushalt@localhost'",
+    "UPDATE app_user SET email = 'owner@example.com', display_name = 'Olga Owner' WHERE id = 1 AND unseal(email) = 'haushalt@localhost'",
   ).run();
   return db;
 }
@@ -332,6 +333,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

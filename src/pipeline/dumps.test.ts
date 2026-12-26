@@ -9,11 +9,13 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { MAX_PUBLIC_LIMIT } from "../core/public.ts";
 import { dumpSettingsFromEnv, ensureTodaysDump, KEEP, runDumps, writeDumps, type Manifest } from "./dumps.ts";
+import { installSeal } from "../db/seal.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

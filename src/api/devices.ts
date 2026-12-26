@@ -101,7 +101,7 @@ export function createDevice(
     throw new DeviceError("limit", `Höchstens ${MAX_DEVICES} Geräte pro Konto.`);
   }
   const id = Number(
-    db.prepare("INSERT INTO device (user_id, name, created_at) VALUES (?, ?, ?)")
+    db.prepare("INSERT INTO device (user_id, name, created_at) VALUES (?, seal(?), ?)")
       .run(userId, clean, now.toISOString()).lastInsertRowid,
   );
   const pairing = newPairing(db, userId, id, now);
@@ -171,7 +171,8 @@ export function deviceViewer(
   const hash = sha256hex(cookieToken);
   const row = db
     .prepare(
-      `SELECT d.id, d.user_id, d.name, d.paired_at, d.last_seen_at, u.display_name, u.email,
+      `SELECT d.id, d.user_id, unseal(d.name) AS name, d.paired_at, d.last_seen_at,
+              unseal(u.display_name) AS display_name, unseal(u.email) AS email,
               m.household_id, m.role
          FROM device d JOIN app_user u ON u.id = d.user_id
          JOIN household_member m ON m.user_id = d.user_id
@@ -227,7 +228,7 @@ export function revoke(db: Db, userId: number, deviceId: number, now: Date = new
 export function listDevices(db: Db, userId: number, now: Date = new Date()): DeviceSummary[] {
   const rows = db
     .prepare(
-      `SELECT id, name, created_at, paired_at, last_seen_at, pairing_expires_at
+      `SELECT id, unseal(name) AS name, created_at, paired_at, last_seen_at, pairing_expires_at
          FROM device WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at, id`,
     )
     .all(userId) as Array<{

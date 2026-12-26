@@ -1,10 +1,12 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Db } from "../db/index.ts";
+import { installSeal, SEALED } from "../db/seal.ts";
 import { discard, isExcluded, filterExcluded, whyExcluded, reopen } from "./exclusions.ts";
 import { geohashNameKey } from "../lib/geo.ts";
 
@@ -12,6 +14,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): Db {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));
@@ -117,4 +120,25 @@ test("re-discarding the same key updates rather than duplicating", () => {
 
 test("discard with no identifying key is refused", () => {
   assert.throws(() => discard(db, {}, "dull_for_kids"), /at least one identifying key/);
+});
+
+test("with a key the pipeline's note stays open and a person's is sealed, also when one decides after the other", () => {
+  installSeal(db, randomBytes(32));
+  const place = { osmId: "node/7" };
+  const stored = (): string => (db.prepare("SELECT note FROM exclusion WHERE key = 'node/7'").get() as { note: string }).note;
+  const read = (): string | null | undefined => whyExcluded(db, [{ kind: "osm_id", key: "node/7" }])[0]?.note;
+
+  discard(db, place, "too_far", { note: "90 min away", decidedBy: "pipeline" });
+  assert.equal(stored(), "90 min away", "a push reads it as it is");
+
+  discard(db, place, "dull_for_kids");
+  assert.ok(stored().startsWith(SEALED));
+  assert.equal(read(), "90 min away");
+
+  discard(db, place, "dull_for_kids", { note: "went, it was dull" });
+  assert.ok(stored().startsWith(SEALED));
+  assert.equal(read(), "went, it was dull");
+
+  discard(db, place, "too_far", { decidedBy: "pipeline" });
+  assert.equal(stored(), "went, it was dull", "sealed once, and open again");
 });

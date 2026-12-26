@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { GuestImportError, importGuest } from "./guest-import.ts";
 import { GUEST_IMPORT_MAX_ROWS } from "./guest-types.ts";
 import { createHouseholdOfOne, householdOf } from "./household.ts";
+import { installSeal } from "../db/seal.ts";
 
 const migrationsDir = joinPath(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
 const NOW = "2026-11-26T10:00:00.000Z";
@@ -15,6 +16,7 @@ const later = (days: number): string => new Date(Date.parse(NOW) + days * 86_400
 /** Outings 1–6 published, 7 a candidate; events 1–6 live, 7 over. */
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(joinPath(migrationsDir, f), "utf8"));
@@ -80,16 +82,16 @@ test("a first import lands every kind of row in the account's household", () => 
   });
   const fav = db.prepare("SELECT id FROM collection WHERE household_id = ? AND kind = 'favourites'").get(hh) as { id: number };
   assert.equal(n(db, "collection_item WHERE collection_id = ? AND via = 'guest-import' AND added_by = ?", fav.id, me), 2);
-  assert.equal(n(db, "collection c JOIN collection_item ci ON ci.collection_id = c.id WHERE c.household_id = ? AND c.slug = 'wald'", hh), 2);
-  const v = db.prepare("SELECT * FROM visit WHERE household_id = ?").get(hh) as Record<string, unknown>;
+  assert.equal(n(db, "collection c JOIN collection_item ci ON ci.collection_id = c.id WHERE c.household_id = ? AND c.slug = seal_same('wald')", hh), 2);
+  const v = db.prepare("SELECT *, unseal(kids_ages) AS ages FROM visit WHERE household_id = ?").get(hh) as Record<string, unknown>;
   assert.equal(v["user_id"], me);
   assert.equal(v["client_ref"], "g-1");
   assert.equal(v["rating"], 4);
-  assert.equal(v["kids_ages"], "[2,4,7]");
+  assert.equal(v["ages"], "[2,4,7]");
   assert.equal(v["via"], "guest-import");
   assert.equal(n(db, "snooze WHERE household_id = ? AND outing_id = 5 AND via = 'guest-import'", hh), 1);
   assert.equal(n(db, "exclusion WHERE household_id = ? AND key_kind = 'outing_id' AND key = '6'", hh), 1);
-  assert.equal(n(db, "person WHERE household_id = ? AND name = 'Emma' AND user_id = ?", hh, me), 1);
+  assert.equal(n(db, "person WHERE household_id = ? AND unseal(name) = 'Emma' AND user_id = ?", hh, me), 1);
   assert.deepEqual(
     { ...(db.prepare("SELECT value, answered_at FROM user_outing_facts WHERE household_id = ? AND field = 'stroller_ok'").get(hh) as object) },
     { value: "1", answered_at: "2026-11-20T00:00:00.000Z" },
@@ -97,7 +99,7 @@ test("a first import lands every kind of row in the account's household", () => 
   assert.equal(n(db, "event_bookmark WHERE household_id = ? AND event_id = 1", hh), 1);
   assert.equal(n(db, "interaction WHERE household_id = ? AND kind = 'opened'", hh), 2);
   // The scratch household is gone; only the account's own remains.
-  assert.equal(n(db, "household WHERE name = 'guest-import'"), 0);
+  assert.equal(n(db, "household WHERE unseal(name) = 'guest-import'"), 0);
   assert.equal(n(db, "guest_import WHERE user_id = ? AND household_id = ?", me, hh), 1);
 });
 
@@ -124,7 +126,7 @@ test("a store that grew after an import whose answer was lost brings what is new
   const me = user(db, "Jens Willmer");
   const hh = householdOf(db, me);
   // A list of the account's own, so the guest's is renamed on its way in.
-  db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Wald', 'wald', 'list', ?)").run(me, hh, later(-1));
+  db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Wald', seal_same('wald'), 'list', ?)").run(me, hh, later(-1));
   importGuest(db, { userId: me, payload: store(), now: NOW });
   const old = store();
   const grown = store({
@@ -139,26 +141,26 @@ test("a store that grew after an import whose answer was lost brings what is new
   assert.equal(r.imported.visits, 1);
   assert.equal(r.skipped.duplicateVisits, 1);
   assert.equal(n(db, "visit WHERE household_id = ?", hh), 2);
-  assert.equal(n(db, "person WHERE household_id = ? AND name = 'Emma'", hh), 1);
+  assert.equal(n(db, "person WHERE household_id = ? AND unseal(name) = 'Emma'", hh), 1);
   const lists = db.prepare(
-    `SELECT c.name, count(ci.outing_id) AS places FROM collection c LEFT JOIN collection_item ci ON ci.collection_id = c.id
+    `SELECT unseal(c.name) AS name, count(ci.outing_id) AS places FROM collection c LEFT JOIN collection_item ci ON ci.collection_id = c.id
       WHERE c.household_id = ? AND c.kind = 'list' GROUP BY c.id ORDER BY c.id`,
   ).all(hh) as Array<{ name: string; places: number }>;
   assert.deepEqual(lists.map((l) => ({ ...l })), [{ name: "Wald", places: 0 }, { name: "Wald (Jens)", places: 3 }, { name: "See", places: 1 }]);
 
   // Another browser's store is no continuation: its "See" is a list of its own.
   importGuest(db, { userId: me, payload: store({ importId: "another", lists: [{ id: -3, name: "See", items: [1] }] }), now: later(2) });
-  assert.equal(n(db, "collection WHERE household_id = ? AND name LIKE 'See%'", hh), 2);
+  assert.equal(n(db, "collection WHERE household_id = ? AND unseal(name) LIKE 'See%'", hh), 2);
 });
 
 test("merging into an existing household follows the join rules", () => {
   const db = freshDb();
   const me = user(db, "Jens Willmer");
   const hh = householdOf(db, me);
-  const fav = Number(db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Favoriten', 'favoriten', 'favourites', ?)")
+  const fav = Number(db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Favoriten', seal_same('favoriten'), 'favourites', ?)")
     .run(me, hh, NOW).lastInsertRowid);
   db.prepare("INSERT INTO collection_item (collection_id, outing_id, added_at) VALUES (?, 1, ?)").run(fav, NOW);
-  db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Wald', 'wald', 'list', ?)").run(me, hh, NOW);
+  db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Wald', seal_same('wald'), 'list', ?)").run(me, hh, NOW);
   db.prepare("INSERT INTO snooze (user_id, household_id, outing_id, until, created_at) VALUES (?, ?, 5, ?, ?)").run(me, hh, later(30), NOW);
   db.prepare("INSERT INTO snooze (user_id, household_id, outing_id, until, created_at) VALUES (?, ?, 4, ?, ?)").run(me, hh, later(2), NOW);
   db.prepare("INSERT INTO user_outing_facts (user_id, household_id, outing_id, field, value, answered_at) VALUES (?, ?, 1, 'stroller_ok', '0', '2026-11-01T00:00:00.000Z')").run(me, hh);
@@ -186,7 +188,7 @@ test("merging into an existing household follows the join rules", () => {
     [1, 2],
   );
   // The guest's "Wald" clashes with the household's, so it is renamed after the account.
-  const lists = db.prepare("SELECT name, slug FROM collection WHERE household_id = ? AND kind = 'list' ORDER BY id").all(hh) as Array<{ name: string; slug: string }>;
+  const lists = db.prepare("SELECT unseal(name) AS name, unseal(slug) AS slug FROM collection WHERE household_id = ? AND kind = 'list' ORDER BY id").all(hh) as Array<{ name: string; slug: string }>;
   assert.deepEqual(lists.map((l) => ({ ...l })), [{ name: "Wald", slug: "wald" }, { name: "Wald (Jens)", slug: "wald-jens" }]);
   // The later snooze wins either way.
   const until = (o: number) => (db.prepare("SELECT until FROM snooze WHERE household_id = ? AND outing_id = ?").get(hh, o) as { until: string }).until;
@@ -197,10 +199,10 @@ test("merging into an existing household follows the join rules", () => {
   assert.equal(fact("stroller_ok"), "1");
   assert.equal(fact("toilets"), "1");
   // The roster keeps one Paul the kid, and gains Paul the adult.
-  assert.equal(n(db, "person WHERE household_id = ? AND role = 'kid' AND lower(name) = 'paul'", hh), 1);
-  assert.equal(n(db, "person WHERE household_id = ? AND role = 'adult' AND name = 'Paul'", hh), 1);
+  assert.equal(n(db, "person WHERE household_id = ? AND role = 'kid' AND lower(unseal(name)) = 'paul'", hh), 1);
+  assert.equal(n(db, "person WHERE household_id = ? AND role = 'adult' AND unseal(name) = 'Paul'", hh), 1);
   assert.equal(r.skipped.duplicatePeople, 1);
-  assert.equal(n(db, "household WHERE name = 'guest-import'"), 0);
+  assert.equal(n(db, "household WHERE unseal(name) = 'guest-import'"), 0);
 });
 
 test("a visit whose clientRef the household already has is skipped, as is a repeat in the payload", () => {
@@ -247,7 +249,7 @@ test("a visit is taken over by the rule the visit route uses", () => {
   assert.equal(r.imported.visits, 2);
   assert.equal(r.skipped.invalid.visits, 4);
   assert.deepEqual(
-    (db.prepare("SELECT client_ref, kids_ages FROM visit WHERE household_id = ? ORDER BY id").all(hh) as Array<Record<string, unknown>>)
+    (db.prepare("SELECT client_ref, unseal(kids_ages) AS kids_ages FROM visit WHERE household_id = ? ORDER BY id").all(hh) as Array<Record<string, unknown>>)
       .map((v) => [v["client_ref"], JSON.parse(v["kids_ages"] as string).length]),
     [["no-year", 2], ["many", 21]],
   );
@@ -369,7 +371,7 @@ test("a discard's note lands on its exclusion rows, trimmed; an over-long one re
   });
   assert.equal(r.imported.discards, 2);
   assert.equal(r.skipped.invalid.discards, 2);
-  const notes = (o: string) => (db.prepare("SELECT DISTINCT note FROM exclusion e WHERE group_id = (SELECT group_id FROM exclusion WHERE key_kind = 'outing_id' AND key = ?)").all(o) as Array<{ note: string | null }>).map((x) => x.note);
+  const notes = (o: string) => (db.prepare("SELECT DISTINCT unseal(note) AS note FROM exclusion e WHERE group_id = (SELECT group_id FROM exclusion WHERE key_kind = 'outing_id' AND key = ?)").all(o) as Array<{ note: string | null }>).map((x) => x.note);
   assert.deepEqual(notes("6"), ["zu weit mit dem Kinderwagen"]);
   assert.deepEqual(notes("3"), [null]);
   assert.equal(n(db, "exclusion WHERE key_kind = 'outing_id' AND key IN ('4', '5')"), 0);
@@ -382,7 +384,7 @@ test("an account without a household gets one the way sign-in makes it", () => {
   db.prepare("DELETE FROM household WHERE id NOT IN (SELECT household_id FROM household_member)").run();
   const r = importGuest(db, { userId: me, payload: store(), now: NOW });
   assert.equal(householdOf(db, me), r.householdId);
-  assert.equal((db.prepare("SELECT name FROM household WHERE id = ?").get(r.householdId) as { name: string }).name, "Jens");
+  assert.equal((db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(r.householdId) as { name: string }).name, "Jens");
   assert.equal(n(db, "visit WHERE household_id = ?", r.householdId), 1);
 });
 

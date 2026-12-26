@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import {
   addToCollection,
   addVisit,
@@ -30,6 +31,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));
@@ -94,7 +96,7 @@ test("a logged visit takes its ages from the roster as it stands now", () => {
   const thisYear = new Date().getFullYear();
 
   addVisit(db, HOUSEHOLD_USER_ID, { outingId: id });
-  const first = db.prepare("SELECT kids_ages FROM visit WHERE outing_id = ?").get(id) as {
+  const first = db.prepare("SELECT unseal(kids_ages) AS kids_ages FROM visit WHERE outing_id = ?").get(id) as {
     kids_ages: string;
   };
   assert.deepEqual(JSON.parse(first.kids_ages), [thisYear - 2024, thisYear - 2022, thisYear - 2019]);
@@ -104,7 +106,7 @@ test("a logged visit takes its ages from the roster as it stands now", () => {
   createPerson(db, HOUSEHOLD_USER_ID, { name: "Nora", role: "kid", bornYear: 2021 });
   addVisit(db, HOUSEHOLD_USER_ID, { outingId: id, clientRef: "second" });
 
-  const second = db.prepare("SELECT kids_ages FROM visit WHERE client_ref = 'second'").get() as {
+  const second = db.prepare("SELECT unseal(kids_ages) AS kids_ages FROM visit WHERE client_ref = 'second'").get() as {
     kids_ages: string;
   };
   assert.deepEqual(JSON.parse(second.kids_ages), [

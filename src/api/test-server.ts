@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDb } from "../db/index.ts";
+import { dataKey, installSeal, SEALED, SEALED_COLUMNS } from "../db/seal.ts";
 import { createApp } from "./app.ts";
 import { SESSION_COOKIE } from "./auth.ts";
 import { configFromEnv } from "./config.ts";
@@ -128,11 +129,31 @@ export type Instance = {
 };
 export type ProcessInstance = Instance & { child: ChildProcess; output: () => string };
 
+/**
+ * Makes the app's own connection refuse to write a personal value open. Temporary triggers belong
+ * to one connection, so a test may still seed plain rows through `openTestDb`. This is what makes
+ * a run of the suite with `WASGEHT_DATA_KEY` set find a statement that forgot `seal`.
+ */
+function refuseOpenValues(db: DatabaseSync): void {
+  for (const { table, columns, same = [] } of SEALED_COLUMNS) {
+    // The pipeline's own notes stay open: a push carries them.
+    const only = table === "exclusion" ? "NEW.decided_by <> 'pipeline' AND " : "";
+    for (const c of [...columns, ...same]) {
+      const open = `${only}NEW.${c} IS NOT NULL AND substr(NEW.${c}, 1, ${SEALED.length}) <> '${SEALED}'`;
+      const refuse = `BEGIN SELECT RAISE(ABORT, '${table}.${c} is written without seal'); END`;
+      db.exec(`CREATE TEMP TRIGGER sealed_insert_${table}_${c} BEFORE INSERT ON main.${table} WHEN ${open} ${refuse};
+               CREATE TEMP TRIGGER sealed_update_${table}_${c} BEFORE UPDATE OF ${c} ON main.${table}
+                 WHEN NEW.${c} IS NOT OLD.${c} AND ${open} ${refuse}`);
+    }
+  }
+}
+
 /** The app on the settings in `env`, in this process: `createApp` behind a port. */
 export async function startApp(env: Env): Promise<Instance> {
   const dir = scratchDir();
   const config = configFromEnv({ ...cleanEnv(dir), ...env });
   const db = openDb(config.dbPath);
+  if (dataKey() !== null) refuseOpenValues(db);
   const publicDb = openReadOnlyDb(config.dbPath);
   const server = createServer(createApp(config, db, { publicDb }));
   await new Promise<void>((resolve, reject) => {
@@ -216,10 +237,34 @@ export const ASSIST_TOKEN = "s".repeat(20) + "i".repeat(20) + "t".repeat(24);
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
 
-/** The server's database, for a test to seed or look into while the server runs. */
+/** Seals what a test wrote in plain, so that a read which forgot `unseal` answers `enc1:…`. */
+function sealSeeds(db: DatabaseSync): void {
+  for (const { table, columns, same = [] } of SEALED_COLUMNS) {
+    // One test drops a table, to see what the app says then.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) === undefined) continue;
+    const only = table === "exclusion" ? "decided_by <> 'pipeline' AND " : "";
+    for (const c of [...columns, ...same]) {
+      const seal = same.includes(c) ? "seal_same" : "seal";
+      db.exec(`UPDATE ${table} SET ${c} = ${seal}(${c}) WHERE ${only}substr(${c}, 1, ${SEALED.length}) <> '${SEALED}'`);
+    }
+  }
+}
+
+/**
+ * The server's database, for a test to seed or look into while the server runs. With a key set,
+ * what was seeded is sealed when the handle is closed.
+ */
 export function openTestDb(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
+  installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
+  if (dataKey() !== null) {
+    const close = db.close.bind(db);
+    db.close = () => {
+      sealSeeds(db);
+      close();
+    };
+  }
   return db;
 }
 

@@ -1,5 +1,6 @@
 import type { Db } from "../db/index.ts";
 import { nowIso } from "../db/index.ts";
+import { SEALED_COLUMNS } from "../db/seal.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
 import { MAX_PEOPLE, recordedRows } from "./limits.ts";
 import { recordedBy, recordedByNameSql } from "./recorded-by.ts";
@@ -53,7 +54,8 @@ type Row = {
   recorded_by_name: string | null;
 };
 
-const SELECT = `SELECT id, name, role, born_year, guest, likes, note, user_id,
+const SELECT = `SELECT id, unseal(name) AS name, role, CAST(unseal(born_year) AS INTEGER) AS born_year, guest,
+                       unseal(likes) AS likes, unseal(note) AS note, user_id,
                        ${recordedByNameSql("person")} AS recorded_by_name
                   FROM person`;
 
@@ -265,7 +267,7 @@ export function createPerson(db: Db, userId: number, input: Record<string, unkno
     .prepare(
       `INSERT INTO person (user_id, household_id, name, role, born_year, guest, likes, note,
                            sort_order, created_at, updated_at)
-       VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?, ?,
+       VALUES (?, ${HOUSEHOLD_OF}, seal(?), ?, seal(?), ?, seal(?), seal(?),
                (SELECT coalesce(max(sort_order), 0) + 1 FROM person WHERE ${MINE}), ?, ?)`,
     )
     .run(
@@ -303,6 +305,8 @@ const residentAdults = (db: Db, userId: number): number =>
       .get(userId) as { n: number }
   ).n;
 
+const SEALED = SEALED_COLUMNS.find((s) => s.table === "person")!.columns;
+
 /** Any subset of the same fields. Only what was sent is touched. */
 export function updatePerson(
   db: Db,
@@ -324,7 +328,7 @@ export function updatePerson(
   }
 
   db.prepare(
-    `UPDATE person SET ${columns.map((c) => `${c} = ?`).join(", ")}, updated_at = ?
+    `UPDATE person SET ${columns.map((c) => `${c} = ${SEALED.includes(c) ? "seal(?)" : "?"}`).join(", ")}, updated_at = ?
       WHERE ${MINE} AND id = ?`,
   ).run(...columns.map((c) => values[c] ?? null), nowIso(), userId, id);
 

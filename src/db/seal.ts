@@ -41,9 +41,11 @@ const part = (key: Buffer, use: string): Buffer => Buffer.from(hkdfSync("sha256"
 
 export function sealer(key: Buffer | null): Sealer {
   if (key === null) {
+    // Somebody may type the mark itself: kept as it is, it would be taken for a sealed value.
+    const open = (text: string): string => (text.startsWith(SEALED) ? ` ${text}` : text);
     return {
-      seal: (text) => text,
-      sealSame: (text) => text,
+      seal: open,
+      sealSame: open,
       unseal: (value) => {
         if (value.startsWith(SEALED)) throw new Error("a personal value is sealed and WASGEHT_DATA_KEY is not set");
         return value;

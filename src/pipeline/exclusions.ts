@@ -175,6 +175,10 @@ export function discard(
   const userId = opts.userId ?? null;
   const at = nowIso();
 
+  // The pipeline's notes stay open: a push carries them to a server with another key. Everybody
+  // else's are sealed. A kept note takes the form that fits whoever decides now.
+  const sealed = decidedBy === "pipeline" ? (value: string): string => value : (value: string): string => `seal(${value})`;
+
   const keys = subjectKeys(subject);
   if (keys.length === 0) {
     throw new Error("discard() needs at least one identifying key");
@@ -187,12 +191,12 @@ export function discard(
     const stmt = db.prepare(
       `INSERT INTO exclusion (user_id, household_id, key_kind, key, reason, permanent, note,
                               group_id, decided_at, decided_by)
-       VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ${sealed("?")}, ?, ?, ?)
        ON CONFLICT(${userId === null ? "key_kind, key) WHERE user_id IS NULL" : "key_kind, key, household_id) WHERE household_id IS NOT NULL"}
        DO UPDATE SET
          reason     = excluded.reason,
          permanent  = excluded.permanent,
-         note       = coalesce(excluded.note, exclusion.note),
+         note       = coalesce(excluded.note, ${sealed("unseal(exclusion.note)")}),
          group_id   = excluded.group_id,
          decided_at = excluded.decided_at,
          decided_by = excluded.decided_by`,
@@ -228,7 +232,7 @@ export function whyExcluded(db: Db, keys: ExclusionKey[]): ExclusionRecord[] {
   const params = keys.flatMap((k) => [k.kind, k.key]);
   return db
     .prepare(
-      `SELECT key_kind, key, reason, permanent, note, decided_at, decided_by
+      `SELECT key_kind, key, reason, permanent, unseal(note) AS note, decided_at, decided_by
          FROM exclusion WHERE user_id IS NULL AND (${clause})`,
     )
     .all(...params) as ExclusionRecord[];

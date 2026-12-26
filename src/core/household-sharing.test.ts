@@ -14,6 +14,7 @@ import {
   addToCollection, addVisit, collectionItems, createCollection, getOuting, listOutings, snooze,
 } from "./outings.ts";
 import { dueNotifications } from "../push/schedule.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * Two accounts in one household share the roster, bookmarks, answers, "Zuletzt angesehen" and
@@ -29,6 +30,7 @@ const C = 4;
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

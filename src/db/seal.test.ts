@@ -13,7 +13,7 @@ import { runBackup } from "../pipeline/backup.ts";
 import { dataKeyCommand } from "./data-key.ts";
 import { exportSeed, SEED_ARCHIVE } from "./export.ts";
 import { openDb } from "./index.ts";
-import { installSeal, SEALED_COLUMNS } from "./seal.ts";
+import { installSeal, SEALED_COLUMNS, sealer } from "./seal.ts";
 import { countValues } from "./seal-state.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "wg-seal-"));
@@ -292,4 +292,9 @@ test("a seed made from a sealed database is unsealed, and the next deployment se
   const fresh = openDb(seeded, OTHER);
   assert.equal(fresh.prepare("SELECT unseal(note) AS note FROM person").get()?.["note"], `mag ${MARK}`);
   fresh.close();
+});
+
+test("without a key, a text that looks sealed is kept as text and read again", () => {
+  const open = sealer(null);
+  assert.equal(open.unseal(open.seal("enc1:Liste")).trim(), "enc1:Liste");
 });

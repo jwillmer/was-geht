@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { addVisit } from "../core/outings.ts";
 import { createPerson } from "../core/people.ts";
 import { PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
@@ -33,6 +34,7 @@ let eventId = 0;
 
 function seed(): void {
   const db = new DatabaseSync(dbPath);
+  installSeal(db);
   // A throwaway file: no reason to wait on fsync for every migration.
   db.exec("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {

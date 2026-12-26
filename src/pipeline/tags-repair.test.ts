@@ -16,6 +16,7 @@ import {
 import { repairTags } from "./stages/tags-repair.ts";
 import { payoffFromName } from "./taxonomy.ts";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { installSeal } from "../db/seal.ts";
 import { isMemorialOfViolence } from "../core/memorial.ts";
 import { countOutings, listOutings } from "../core/outings.ts";
 
@@ -23,6 +24,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): Db {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

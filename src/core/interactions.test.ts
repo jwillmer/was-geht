@@ -13,6 +13,7 @@ import {
 } from "./interactions.ts";
 import { createHouseholdOfOne } from "./household.ts";
 import { MAX_INTERACTIONS } from "./limits.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * The interaction log behind "Zuletzt angesehen": what a person (or a tablet acting as them)
@@ -25,6 +26,7 @@ const at = (minutes: number): Date => new Date(T0.getTime() + minutes * 60_000);
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

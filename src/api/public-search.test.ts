@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { normalizeName } from "../lib/geo.ts";
 import { handlePublicMcp } from "../mcp/public.ts";
 import { handlePublic } from "./public.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * What a program that answers a parent gets from the open data, over the HTTP API and over MCP
@@ -22,6 +23,7 @@ const NOW = new Date("2026-12-26T10:00:00Z");
 const ORIGIN = "https://was-geht.example";
 
 const db = new DatabaseSync(":memory:");
+installSeal(db);
 let server: Server;
 let base = "";
 let client: Client;

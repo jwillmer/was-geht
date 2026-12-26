@@ -108,18 +108,19 @@ export function recentOpened(
   limit = RECENT_LIMIT * 3,
 ): Array<ItemRef & { at: string; deviceName: string | null; recordedBy: string | null }> {
   // SQLite takes the bare columns of a MAX() aggregate from the row that holds the maximum, so
-  // `device_id` and `user_id` are the ones of the latest opening.
+  // `device_id` and `user_id` are the ones of the latest opening. The limit is inside, so
+  // only names that are shown are unsealed.
   const rows = db
     .prepare(
-      `SELECT last.outing_id, last.event_id, last.at, device.name AS device_name,
+      `SELECT last.outing_id, last.event_id, last.at, unseal(device.name) AS device_name,
               last.user_id, ${recordedByNameSql("last")} AS recorded_by_name
          FROM (SELECT outing_id, event_id, device_id, user_id, MAX(at) AS at
                  FROM interaction
                 WHERE household_id = ${HOUSEHOLD_OF} AND kind = 'opened'
-                GROUP BY outing_id, event_id) AS last
+                GROUP BY outing_id, event_id
+                ORDER BY at DESC LIMIT ?) AS last
          LEFT JOIN device ON device.id = last.device_id
-        ORDER BY last.at DESC
-        LIMIT ?`,
+        ORDER BY last.at DESC`,
     )
     .all(userId, limit) as Array<{
     outing_id: number | null;

@@ -25,6 +25,7 @@ import {
   unsnoozeAll,
 } from "./outings.ts";
 import { createHouseholdOfOne, householdOf, leave } from "./household.ts";
+import { installSeal } from "../db/seal.ts";
 
 /**
  * Two accounts in one household see one set of visits, lists, snoozes, discards and answers;
@@ -35,6 +36,7 @@ const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migra
 
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
+  installSeal(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     db.exec(readFileSync(join(migrationsDir, f), "utf8"));

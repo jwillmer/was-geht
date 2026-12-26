@@ -219,7 +219,7 @@ export async function notifyAdmins(
     const admins = db
       .prepare(
         `SELECT id FROM app_user
-          WHERE is_owner = 1 ${opts.adminEmails.length > 0 ? `OR lower(email) IN (${holes})` : ""}`,
+          WHERE is_owner = 1 ${opts.adminEmails.length > 0 ? `OR lower(unseal(email)) IN (${holes})` : ""}`,
       )
       .all(...opts.adminEmails) as Array<{ id: number }>;
     const phones = admins.flatMap((a) => listSubscriptions(db, a.id));
