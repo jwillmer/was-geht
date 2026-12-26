@@ -111,6 +111,9 @@ export type Config = {
    */
   photoUploads: boolean;
 
+  /** `WASGEHT_OPERATOR_EMAIL`: whom a visitor may write to about a mistake, or null. */
+  operatorEmail: string | null;
+
   /** Where the admins' notices also go, besides push (`WASGEHT_ATTENTION_WEBHOOK`). */
   attentionWebhook: { url: string | null; error: string | null };
 
@@ -169,6 +172,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv): Config {
     readGate,
     assistGate,
     photoUploads: (env["WASGEHT_PHOTO_UPLOADS"] ?? "").trim().toLowerCase() === "on",
+    operatorEmail: (env["WASGEHT_OPERATOR_EMAIL"] ?? "").trim() || null,
     attentionWebhook: attentionWebhookFromEnv(env),
     ownerEmails: adminEmailsFromEnv(env),
     fillLegalPage: legalPageFiller(env),
