@@ -134,6 +134,13 @@ test("a guest deletes the visit the page shows, and only that one", () => {
   assert.equal(g.route("DELETE", `/api/visits/${id}`).status, 404);
 });
 
+test("a note longer than an account may keep is refused while it can still be shortened", () => {
+  const { g } = store();
+  assert.deepEqual(g.addVisit({ outingId: 9, clientRef: "r1", note: "x".repeat(5_001) }),
+    { status: 400, body: { error: "Notiz: höchstens 5000 Zeichen." } });
+  assert.equal(g.addVisit({ outingId: 9, clientRef: "r1", note: "x".repeat(5_000) }).status, 201);
+});
+
 test("snooze answers {until}, and an expired one is ignored on read (server.ts:1655, outings.ts:238)", () => {
   let clock = NOW;
   const { g } = store({ now: () => clock });

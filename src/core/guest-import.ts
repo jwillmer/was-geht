@@ -18,17 +18,16 @@ import {
 } from "./guest-types.ts";
 import { createHouseholdOfOne, mergeInto, slugOf } from "./household.ts";
 import {
+  LimitError,
   MAX_GUEST_IMPORTS,
   MAX_LIST_ITEMS,
   MAX_LIST_NAME,
   MAX_LISTS,
-  MAX_NOTE_LENGTH,
   MAX_VISITS,
-  isCalendarDay,
   listItemRows,
   recordedRows,
 } from "./limits.ts";
-import { NEXT_VISIT_ID } from "./outings.ts";
+import { NEXT_VISIT_ID, checkVisit } from "./outings.ts";
 import { PersonError, createPerson } from "./people.ts";
 
 /**
@@ -71,6 +70,17 @@ const isId = (v: unknown): v is number => typeof v === "number" && Number.isSafe
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const optText = (v: unknown): v is string | null | undefined => v === undefined || v === null || typeof v === "string";
+
+/** Whether the visit route would take it. */
+function visitOk(v: Parameters<typeof checkVisit>[0]): boolean {
+  try {
+    checkVisit(v);
+    return true;
+  } catch (err) {
+    if (err instanceof LimitError) return false;
+    throw err;
+  }
+}
 
 /** An ISO timestamp in the one shape the household tables compare as text, or null. */
 function isoOrNull(v: unknown): string | null {
@@ -236,12 +246,8 @@ export function importGuest(
         continue;
       }
       const { clientRef, visitedOn, rating, note, weather, kidsAges } = v;
-      const ratingOk = rating === undefined || rating === null || (Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5);
-      const agesOk = kidsAges === undefined || kidsAges === null ||
-        (Array.isArray(kidsAges) && kidsAges.length <= 20 && kidsAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 120));
-      const textOk = (t: unknown) => optText(t) && (typeof t !== "string" || t.length <= MAX_NOTE_LENGTH);
-      if (typeof clientRef !== "string" || clientRef === "" || clientRef.length > 200 || !isCalendarDay(visitedOn) ||
-          !ratingOk || !agesOk || !textOk(note) || !textOk(weather)) {
+      if (typeof clientRef !== "string" || clientRef === "" || typeof visitedOn !== "string" || !optText(note) || !optText(weather) ||
+          !visitOk({ clientRef, visitedOn, rating, note, weather, kidsAges } as Parameters<typeof checkVisit>[0])) {
         invalid.visits++;
         continue;
       }

@@ -525,7 +525,8 @@ loadViewer().then((viewer) => {
   // The import's line waits for a signed-in page.
   const expired = takeSessionExpired();
   const line = (viewer?.kind === "user" && !guestSession() && !isReloading() ? takeImportedLine() : null) || takeDroppedLine();
-  if (line) toast(line);
+  // Said once and never again, so it stays a little longer.
+  if (line) toast(line, null, 10_000);
   else if (expired) accountToast("Die Anmeldung ist abgelaufen. Melde dich wieder an.");
   // After a sign-in, what this browser gathered as a guest is offered to the account — on the
   // page that stays, not on one `loadViewer` is about to reload.

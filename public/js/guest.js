@@ -35,6 +35,9 @@ const SNOOZE_DAYS = 60;
 /** How many opened places and events are kept for "Zuletzt angesehen"; src/core/interactions.ts:30, :97. */
 const RECENT_KEEP = 60;
 
+/** The longest visit note an account takes; src/core/limits.ts. */
+const MAX_VISIT_NOTE = 5_000;
+
 /** The arrays that make up a guest's state, in the import payload's order. */
 const ARRAYS = ["favourites", "lists", "visits", "snoozes", "discards", "people", "facts", "bookmarks", "recent"];
 
@@ -457,6 +460,9 @@ export function createGuestStore({
     if (clientRef) {
       const existing = doc.visits.find((v) => v.clientRef === clientRef);
       if (existing) return ok(200, { id: existing.id, duplicate: true });
+    }
+    if (typeof body.note === "string" && body.note.length > MAX_VISIT_NOTE) {
+      return ok(400, { error: `Notiz: höchstens ${MAX_VISIT_NOTE} Zeichen.` });
     }
     const id = doc.seq.visit;
     doc.seq.visit -= 1;

@@ -38,7 +38,8 @@ export type GuestVisit = {
   rating?: number | null;
   note?: string | null;
   weather?: string | null;
-  kidsAges?: number[] | null;
+  /** Null for a child in the roster without a birth year. */
+  kidsAges?: Array<number | null> | null;
 };
 
 export type GuestSnooze = {

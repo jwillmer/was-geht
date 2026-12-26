@@ -56,7 +56,16 @@ test("a 200 clears the store and hands back the result", async () => {
   });
   assert.equal(outcome.kind, "done");
   assert.equal(cleared, 1);
-  assert.equal(importedLine(outcome.result), "Übernommen: 3 Orte auf Listen, 3 Besuche. 5 übersprungen (nicht mehr vorhanden oder schon da).");
+  assert.equal(importedLine(outcome.result), "Übernommen: 3 Orte auf Listen, 3 Besuche. 4 übersprungen (nicht mehr vorhanden oder schon da). "
+    + "Nicht übernommen, weil etwas daran nicht stimmt: 1 Antwort.");
+});
+
+test("what the server refused is named, and not passed off as gone or already there", () => {
+  const line = importedLine({
+    imported: { visits: 1 },
+    skipped: { unknown: { visits: 0 }, invalid: { visits: 2, people: 1, recent: 3 }, expiredSnoozes: 0, duplicateVisits: 0, duplicatePeople: 0 },
+  });
+  assert.equal(line, "Übernommen: 0 Orte auf Listen, 1 Besuch. Nicht übernommen, weil etwas daran nicht stimmt: 2 Besuche, 1 Person.");
 });
 
 test("a 4xx keeps the store and says why", async () => {

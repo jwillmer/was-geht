@@ -192,6 +192,35 @@ test("a visit whose clientRef the household already has is skipped, as is a repe
   assert.equal(n(db, "visit WHERE household_id = ?", hh), 2);
 });
 
+test("a visit is taken over by the rule the visit route uses", () => {
+  const db = freshDb();
+  const me = user(db, "Jens");
+  const hh = householdOf(db, me);
+  const visit = (clientRef: string, over: Record<string, unknown>) => ({ clientRef, outingId: 1, visitedOn: "2026-10-03", ...over });
+  const r = importGuest(db, {
+    userId: me,
+    now: NOW,
+    payload: store({
+      visits: [
+        // A child in the roster without a birth year.
+        visit("no-year", { kidsAges: [null, 4] }),
+        visit("many", { kidsAges: Array.from({ length: 21 }, () => 5) }),
+        visit("long-note", { note: "x".repeat(5_001) }),
+        visit("word", { kidsAges: ["vier"] }),
+        visit("stars", { rating: 6 }),
+        visit("number-note", { note: 12 }),
+      ],
+    }),
+  });
+  assert.equal(r.imported.visits, 2);
+  assert.equal(r.skipped.invalid.visits, 4);
+  assert.deepEqual(
+    (db.prepare("SELECT client_ref, kids_ages FROM visit WHERE household_id = ? ORDER BY id").all(hh) as Array<Record<string, unknown>>)
+      .map((v) => [v["client_ref"], JSON.parse(v["kids_ages"] as string).length]),
+    [["no-year", 2], ["many", 21]],
+  );
+});
+
 test("unknown, unpublished and malformed ids are skipped and counted per kind", () => {
   const db = freshDb();
   const me = user(db, "Jens");

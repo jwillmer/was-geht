@@ -784,8 +784,9 @@ export function findFallback(
 /**
  * What the phone sent for a visit, before it goes into the one table nothing can rebuild. Refuses
  * only what the app never sends: a visit made offline and refused here is lost (`js/api.js`).
+ * The guest import holds its visits to the same rule.
  */
-function checkVisit(v: Parameters<typeof addVisit>[2]): void {
+export function checkVisit(v: Omit<Parameters<typeof addVisit>[2], "outingId">): void {
   if (v.visitedOn != null && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
   if (v.rating != null && !(Number.isInteger(v.rating) && v.rating >= 1 && v.rating <= 5)) {
     throw new LimitError(400, "Die Bewertung geht von 1 bis 5.");

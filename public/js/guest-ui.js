@@ -55,7 +55,7 @@ export function importQuestion({ places, visits }) {
     : "Deine Einträge aus diesem Browser übernehmen?";
 }
 
-const CAP_LABELS = {
+const KIND_LABELS = {
   favourites: ["Merkliste-Eintrag", "Merkliste-Einträge"],
   lists: ["Liste", "Listen"],
   listItems: ["Listeneintrag", "Listeneinträge"],
@@ -68,16 +68,17 @@ const CAP_LABELS = {
   recent: ["zuletzt angesehener Eintrag", "zuletzt angesehene Einträge"],
 };
 
+/** "12 Besuche, 1 Listeneintrag" for counts per kind; empty when there are none. */
+const kindsText = (counts) => Object.entries(counts ?? {})
+  .filter(([, n]) => n > 0)
+  .map(([key, n]) => plural(n, ...(KIND_LABELS[key] ?? ["Eintrag", "Einträge"])))
+  .join(", ");
+
 /** What the caps leave behind, as one sentence; null when nothing is left out. */
 export function overCapLine(overCap) {
-  const parts = Object.entries(overCap ?? {})
-    .filter(([, n]) => n > 0)
-    .map(([key, n]) => {
-      const [one, many] = CAP_LABELS[key] ?? ["Eintrag", "Einträge"];
-      return plural(n, one, many);
-    });
-  if (!parts.length) return null;
-  return `Nicht alles passt: ${parts.join(", ")} (die ältesten) bleiben außen vor. Übernommen werden höchstens 2000 je Art.`;
+  const kinds = kindsText(overCap);
+  if (!kinds) return null;
+  return `Nicht alles passt: ${kinds} (die ältesten) bleiben außen vor. Übernommen werden höchstens 2000 je Art.`;
 }
 
 /** Every count in an ImportResult `skipped` (src/core/guest-types.ts): flat numbers and per-kind objects. */
@@ -85,17 +86,24 @@ const totalOf = (value) => (typeof value === "number" ? value
   : value && typeof value === "object" ? Object.values(value).reduce((sum, v) => sum + totalOf(v), 0)
     : 0);
 
-/** The toast after a 200: what arrived, and how much the server skipped. */
+/**
+ * The toast after a 200: what arrived, how much was gone or there already, and what the server
+ * refused. The last is named by kind: the store is cleared now, so this is the only word of it.
+ */
 export function importedLine(result) {
   const got = result?.imported ?? {};
-  const skipped = totalOf(result?.skipped);
+  const { invalid = {}, ...gone } = result?.skipped ?? {};
+  const skipped = totalOf(gone);
+  // The browsing history is not worth a word.
+  const refused = kindsText({ ...invalid, recent: 0 });
   // Merkliste and lists under one word: a guest with only a Merkliste never made a "list".
   const entries = (got.favourites ?? 0) + (got.listItems ?? 0);
   const parts = [
     plural(entries, "Ort auf Listen", "Orte auf Listen"),
     plural(got.visits ?? 0, "Besuch", "Besuche"),
   ];
-  return `Übernommen: ${parts.join(", ")}.${skipped ? ` ${skipped} übersprungen (nicht mehr vorhanden oder schon da).` : ""}`;
+  return `Übernommen: ${parts.join(", ")}.${skipped ? ` ${skipped} übersprungen (nicht mehr vorhanden oder schon da).` : ""}`
+    + (refused ? ` Nicht übernommen, weil etwas daran nicht stimmt: ${refused}.` : "");
 }
 
 /**
