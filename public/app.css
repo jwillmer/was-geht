@@ -589,7 +589,7 @@ a { color: var(--accent); }
 }
 .detail .hero .cap { position: absolute; left: 16px; right: 16px; bottom: 14px; }
 .detail .hero .cap .meta { font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.74); margin-bottom: 5px; }
-.detail .hero .cap h2 {
+.detail .hero .cap h1 {
   margin: 0; font-family: var(--display); font-variation-settings: "wdth" 76;
   font-weight: 700; font-size: var(--fs-display); line-height: var(--lh-title); letter-spacing: -.015em; color: #fff; hyphens: auto;
 }
@@ -1041,6 +1041,13 @@ a { color: var(--accent); }
   margin: 0; font-size: var(--fs-note); line-height: var(--lh-snug); color: var(--ink2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* The title's link covers the card, so all of it opens the Termin; the bell lies above it. */
+.evrow, .notif { position: relative; }
+.evrow .what h3 a, .notif .txt b a { color: inherit; text-decoration: none; }
+.evrow .what h3 a::after, .notif .txt b a::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+.evrow .what h3 a:focus-visible, .notif .txt b a:focus-visible { outline: none; }
+.evrow .what h3 a:focus-visible::after, .notif .txt b a:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.evrow .markbtn, .notif .x { position: relative; z-index: 1; }
 .evrow .wrap { gap: var(--sp-4); }
 .evmeta {
   font-family: var(--mono); font-size: var(--fs-kicker); letter-spacing: .06em;

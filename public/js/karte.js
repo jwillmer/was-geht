@@ -14,7 +14,7 @@ import { creditLine, miniCard, outingRow } from "./cards.js";
 import { ago, HOME, isSnoozed, payoffLabel, pictures } from "./format.js";
 import { listOutings } from "./api.js";
 import { corpus } from "./state.js";
-import { clear, debounce, fill, h, loadingBlock, s, stateBlock } from "./ui.js";
+import { clear, debounce, fill, h, keepFocus, loadingBlock, s, stateBlock } from "./ui.js";
 
 /**
  * Every map asset comes from this server: the libraries from `node_modules` (`src/api/vendor.ts`),
@@ -259,7 +259,7 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
       semantic
         ? h("div.hint", `Inhaltliche Suche · ${list.length} Treffer, beste zuerst`)
         : null,
-      showList ? listPane(list, open, paint) : mapPane(list, open, navigate));
+      showList ? listPane(list, open, () => keepFocus(body, paint)) : mapPane(list, open, navigate));
   }
 
   /**

@@ -38,7 +38,10 @@ import {
 } from "./state.js";
 import { daylightLine } from "./sun.js";
 import { installSwipeNav } from "./gestures.js";
-import { closeScreen, closeSheet, fill, h, stateBlock, toast } from "./ui.js";
+import { createNav } from "./nav.js";
+import {
+  closeScreen, closeSheet, closeTopLayer, fill, h, layerCount, pageTitle, stateBlock, toast, watchLayers,
+} from "./ui.js";
 import { renderMyPhotos, renderReview } from "./review.js";
 
 const hdr = document.getElementById("hdr");
@@ -101,17 +104,12 @@ function parseHash() {
   };
 }
 
-let depth = 0;
+/** Filled at the end of the file: `createNav` writes to the entry the boot code settles first. */
+let nav = null;
 
 const ctx = {
-  navigate(hash) {
-    if (location.hash === hash) render();
-    else location.hash = hash;
-  },
-  back() {
-    if (depth > 0) window.history.back();
-    else ctx.navigate(setup.started ? "#/stapel" : "#/heute");
-  },
+  navigate: (hash) => nav.navigate(hash),
+  back: () => nav.back(),
 };
 
 // ── header ────────────────────────────────────────────────────────────────────────
@@ -131,11 +129,14 @@ const TITLES = {
   auswahl: ["Auswahl", null],
 };
 
+/** What the page is called: in the header, on the browser tab and to a screen reader. */
+const titleOf = (route) => (route.name === "umkreis" && route.arg === "flecken"
+  ? "Weiße Flecken" : (TITLES[route.name] || TITLES.heute)[0]);
+
 function drawHeader(route) {
   const now = new Date();
-  const mode = route.name === "umkreis" ? (route.arg || "karte") : null;
-  const [baseTitle, kickerOverride] = TITLES[route.name] || TITLES.heute;
-  const title = mode === "flecken" ? "Weiße Flecken" : baseTitle;
+  const title = titleOf(route);
+  const [, kickerOverride] = TITLES[route.name] || TITLES.heute;
   const kicker = kickerOverride || `${WEEKDAY.format(now)} ${CLOCK.format(now)} · Eningen u. A.`;
 
   const pending = pendingWrites();
@@ -215,6 +216,8 @@ function drawTabs(route) {
 
 // ── router ────────────────────────────────────────────────────────────────────────
 
+let rendered = false;
+
 async function render() {
   const route = parseHash();
 
@@ -225,6 +228,10 @@ async function render() {
   // running its "return to Einstellungen" would open a sheet over the page they just reached.
   closeScreen({ silent: true });
   const root = freshView();
+  // A tap on a tab took the page away under the focus. Not on the first page: there the
+  // browser starts reading by itself.
+  if (rendered) root.focus({ preventScroll: true });
+  rendered = true;
 
   const isDetail = route.name === "ort" || route.name === "termin";
   hdr.hidden = isDetail;
@@ -233,6 +240,8 @@ async function render() {
     drawHeader(route);
     drawTabs(route);
   }
+  // A place or a Termin puts its own name there once it is loaded.
+  pageTitle(route.name === "ort" ? "Ort" : route.name === "termin" ? "Termin" : titleOf(route));
 
   try {
     switch (route.name) {
@@ -329,16 +338,20 @@ window.addEventListener("unhandledrejection", (e) => {
   accountToast();
 });
 
-window.addEventListener("hashchange", () => {
-  depth += 1;
-  render();
+// A link to one of our pages inside a sheet or a screen: it has to leave the layer behind in the
+// history as well, which the browser's own handling of the link would not.
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const link = e.target.closest?.('#sheet-root a[href^="#/"], #screen-root a[href^="#/"]');
+  if (!link) return;
+  e.preventDefault();
+  ctx.navigate(link.getAttribute("href"));
 });
 
 // ── connection ────────────────────────────────────────────────────────────────────
 
 /** Whether a sheet or a screen lies over the page. Redrawing the page would close it. */
-const overlayOpen = () => Boolean(
-  document.getElementById("sheet-root")?.firstChild || document.getElementById("screen-root")?.firstChild);
+const overlayOpen = () => layerCount() > 0;
 
 async function drain() {
   if (!navigator.onLine || !pendingWrites()) return;
@@ -446,6 +459,11 @@ installSwipeNav(ctx);
 const opened = hashFromPath();
 if (opened) history.replaceState(null, "", `/${opened}`);
 else if (!location.hash) history.replaceState(null, "", "#/heute");
+nav = createNav({
+  window, layerCount, closeTopLayer, render: () => render(),
+  home: () => (setup.started ? "#/stapel" : "#/heute"),
+});
+watchLayers(nav.layersChanged);
 // Who is looking decides what the header offers, so the first paint waits for it, up to a point
 // (`paintAnyway`). `loadViewer` never rejects, and offline it answers from its mirror.
 // The outbox is replayed only after it: a household change drops the parked writes of the old

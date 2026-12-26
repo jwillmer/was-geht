@@ -24,7 +24,7 @@ import {
 } from "./state.js";
 import { solarEvents } from "./sun.js";
 import { eventRow, markNote } from "./termine.js";
-import { clear, fill, h, loadingBlock, section, stateBlock, toast } from "./ui.js";
+import { clear, fill, h, keepFocus, loadingBlock, section, stateBlock, toast } from "./ui.js";
 
 const HOURS = ["Zwei Stunden", "Halber Tag", "Ganzer Tag"];
 const RINGS = [10, 20, 40, 60];
@@ -94,8 +94,7 @@ export async function renderStart(view, ctx) {
           ? today.map((ev) => eventRow(ev, {
             variant: "start",
             accent: true,
-            onOpen: (e) => ctx.navigate(`#/termin/${e.id}`),
-            onMark: draw,
+            onMark: () => keepFocus(view, draw),
           }))
           : [h("div.panel.dashed", { style: "border-radius:14px" },
             h("p.note", { style: "margin:0" },
@@ -210,6 +209,7 @@ export async function renderSetup(view, ctx) {
   clear(view).append(loadingBlock(2));
   await people();
 
+  const redraw = () => keepFocus(view, draw);
   const draw = () => {
     const { youngest } = group();
     const roster = household();
@@ -229,7 +229,7 @@ export async function renderSetup(view, ctx) {
             onclick: () => {
               const next = on ? setup.present.filter((x) => x !== p.id) : [...setup.present, p.id];
               setSetup({ present: next });
-              draw();
+              redraw();
             },
           },
           h("span.av", p.initial),
@@ -248,7 +248,7 @@ export async function renderSetup(view, ctx) {
           : null),
 
       section("Wie viel Zeit habt ihr?", "eine Antwort",
-        h("div.wrap", ...HOURS.map((hh) => chip(hh, setup.hours === hh, () => { setSetup({ hours: hh }); draw(); })))),
+        h("div.wrap", ...HOURS.map((hh) => chip(hh, setup.hours === hh, () => { setSetup({ hours: hh }); redraw(); })))),
 
       section("Worauf habt ihr Lust?", "mehrere möglich",
         h("div.wrap", ...WISHES.map((w) => chip(w.label, setup.wishes.includes(w.id), () => {
@@ -256,14 +256,14 @@ export async function renderSetup(view, ctx) {
             ? setup.wishes.filter((x) => x !== w.id)
             : [...setup.wishes, w.id];
           setSetup({ wishes: next });
-          draw();
+          redraw();
         })))),
 
       section("Wie weit fahren?", "echte Fahrzeit",
-        h("div.wrap", ...RINGS.map((r) => chip(`≤ ${r} Min`, setup.ring === r, () => { setSetup({ ring: r }); draw(); })))),
+        h("div.wrap", ...RINGS.map((r) => chip(`≤ ${r} Min`, setup.ring === r, () => { setSetup({ ring: r }); redraw(); })))),
 
       section("Neu oder bewährt?", "eine Antwort",
-        h("div.wrap", ...NOVELTY.map(([id, label]) => chip(label, setup.novelty === id, () => { setSetup({ novelty: id }); draw(); })))),
+        h("div.wrap", ...NOVELTY.map(([id, label]) => chip(label, setup.novelty === id, () => { setSetup({ novelty: id }); redraw(); })))),
 
       /**
        * Budget. Free is the normal case and the filter says so.
@@ -274,7 +274,7 @@ export async function renderSetup(view, ctx) {
        */
       section("Was darf es kosten?", "pro Person",
         h("div.wrap", ...BUDGETS.map(([id, label]) =>
-          chip(label, setup.budget === id, () => { setSetup({ budget: id }); draw(); }))),
+          chip(label, setup.budget === id, () => { setSetup({ budget: id }); redraw(); }))),
         setup.budget === "frei"
           ? h("p.note", { style: "margin:0" },
             "Orte ohne erfassten Eintritt gelten als kostenlos — Wald, Wiese und Weg kosten nichts. "
@@ -286,7 +286,7 @@ export async function renderSetup(view, ctx) {
       // throw away 92% of the deck on the strength of a field almost nobody has filled —
       // which is the same argument the note under "Wer ist dabei?" already makes.
       section("Sonstiges", "an Hitzetagen",
-        h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); draw(); })),
+        h("div.wrap", chip("Kühle Orte", setup.cool, () => { setSetup({ cool: !setup.cool }); redraw(); })),
         setup.cool
           ? h("p.note", { style: "margin:0" },
             "Nur Höhlen, Wasser und Orte mit erfasstem Schatten. Das ist wenig — dafür sitzt "
@@ -301,15 +301,26 @@ export async function renderSetup(view, ctx) {
         }, "Karten zeigen"),
         h("button.btn.quiet", {
           type: "button",
-          onclick: () => { resetSetup(); invalidateDeck(); draw(); },
+          onclick: () => { resetSetup(); invalidateDeck(); redraw(); },
         }, "Alles zurücksetzen"))));
   };
 
   /** The live "how many places match" line, which is also the honest empty warning. */
+  let counting = 0;
+  let counted = false;
   function countBlock() {
-    const box = h("div.count-line", h("b", "…"), h("span.muted", "wird gezählt"));
+    const box = h("div.count-line", { role: "status" }, h("b", "…"), h("span.muted", "wird gezählt"));
     invalidateDeck();
+    // One question for a row of quick taps, and only the last one's answer is shown.
+    clearTimeout(counting);
+    counting = setTimeout(() => count(box), counted ? 250 : 0);
+    counted = true;
+    return box;
+  }
+
+  function count(box) {
     fetchStack().then(({ list, count, more, note }) => {
+      if (!box.isConnected) return;
       const thin = list.filter((o) => !isEvent(o) && (o.endorsement || 0) < 4).length;
       fill(box,
         h("b", String(count)),
@@ -325,7 +336,6 @@ export async function renderSetup(view, ctx) {
     }).catch(() => {
       clear(box).append(h("span.muted", "Der Server antwortet nicht — die Zahl steht erst, wenn er wieder da ist."));
     });
-    return box;
   }
 
   draw();
@@ -613,7 +623,7 @@ function fling(card, dir, done) {
  * because the next `await` added above one of those calls reopens it silently.
  */
 const redrawer = (view, ctx) => () => {
-  if (view.isConnected) drawDeck(view, ctx);
+  if (view.isConnected) keepFocus(view, () => drawDeck(view, ctx));
   else ctx.navigate("#/stapel");
 };
 

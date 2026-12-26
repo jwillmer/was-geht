@@ -13,7 +13,7 @@ import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
   DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, openIntro, placeLine, ringLabel, stars,
-  summaryLine, warning,
+  summaryLine, todayKey, warning,
 } from "./format.js";
 import { listPickerSheet } from "./listen.js";
 import { photoButton } from "./upload.js";
@@ -21,7 +21,7 @@ import {
   detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
   skippedFacts,
 } from "./state.js";
-import { clear, h, loadingBlock, openSheet, section, stateBlock, toast } from "./ui.js";
+import { clear, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
 
 const imageIndex = new Map();
 
@@ -47,6 +47,7 @@ export async function renderDetail(root, slug, ctx) {
     return;
   }
 
+  if (root.isConnected) pageTitle(outing.name);
   api.recordInteraction("opened", [`o${outing.id}`]);
   draw(root, outing, ctx);
 }
@@ -175,7 +176,7 @@ function hero(outing, ctx) {
           h("span", "tippen für nächstes Bild"))
         : null,
       h("div.meta", meta),
-      h("h2", outing.name),
+      h("h1", outing.name),
       // Inside the caption, so a long author wraps and pushes the title up instead of being
       // cut to an ellipsis: the sheet is where the whole credit is readable.
       credit));
@@ -274,22 +275,18 @@ function questionRow(root, outing, def, ctx) {
 async function answer(root, outing, def, value, ctx) {
   try {
     const res = await api.patchFacts(outing.id, { [def.field]: value });
-
-    if (res?.queued) {
-      placeChanged(outing.id, { kind: "facts", queued: true });
-      toast(`„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`);
-      return;
-    }
     if (Array.isArray(res?.updated) && !res.updated.includes(def.field)) {
       toast(`Der Server hat „${def.label}“ nicht übernommen.`);
       return;
     }
 
-    placeChanged(outing.id, { kind: "facts" });
-    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    placeChanged(outing.id, { kind: "facts", queued: res?.queued === true });
+    const fresh = await afterWrite(outing, res, withFact(outing, def, value));
     draw(root, fresh, ctx, { keepScroll: true });
 
-    toast(`„${def.label}“ erfasst · im Haushalt.`, {
+    toast(res?.queued
+      ? `„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`
+      : `„${def.label}“ erfasst · im Haushalt.`, {
       label: "Zurück",
       run: () => undoAnswer(root, fresh, def, ctx),
     });
@@ -298,11 +295,31 @@ async function answer(root, outing, def, value, ctx) {
   }
 }
 
+const withFact = (outing, def, value) => ({
+  ...outing,
+  facts: { ...outing.facts, [def.field]: value },
+  field_layers: { ...outing.field_layers, [def.field]: "human" },
+});
+
+/**
+ * The place as it is after a write. The write itself went well, here or into the outbox, so a
+ * page that cannot be fetched again right now must not turn into "Kein Netz.": then `known`
+ * stands in, the page as it was plus what was just entered.
+ */
+async function afterWrite(outing, res, known) {
+  if (res?.queued) return known;
+  try {
+    return await loadDetail(outing.slug || outing.id, { force: true });
+  } catch {
+    return known;
+  }
+}
+
 async function undoAnswer(root, outing, def, ctx) {
   try {
-    await api.patchFacts(outing.id, { [def.field]: null });
-    placeChanged(outing.id, { kind: "facts" });
-    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    const res = await api.patchFacts(outing.id, { [def.field]: null });
+    placeChanged(outing.id, { kind: "facts", queued: res?.queued === true });
+    const fresh = await afterWrite(outing, res, withFact(outing, def, null));
     const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;
     draw(root, fresh, ctx, { keepScroll: true });
     toast(stillSet
@@ -452,7 +469,7 @@ function ratingSheet(root, outing, ctx) {
         onclick: () => {
           if (present.has(k.id)) present.delete(k.id);
           else present.add(k.id);
-          drawWho();
+          keepFocus(whoRow, drawWho);
         },
       }, `${k.name}, ${k.age}`)));
       whoNote.textContent = present.size ? "" : "Ohne Kinder — wird so eingetragen.";
@@ -463,11 +480,13 @@ function ratingSheet(root, outing, ctx) {
     const dots = h("div.rating", ...[1, 2, 3, 4, 5].map((n) => h("button", {
       type: "button",
       "aria-label": `${n} von 5`,
-      onclick: (e) => {
+      "aria-pressed": "false",
+      onclick: () => {
         rating = n;
-        for (const b of dots.children) b.classList.remove("on");
-        for (const b of dots.children) if (Number(b.textContent) <= n) b.classList.add("on");
-        e.currentTarget.blur();
+        for (const b of dots.children) {
+          b.classList.toggle("on", Number(b.textContent) <= n);
+          b.setAttribute("aria-pressed", Number(b.textContent) === n ? "true" : "false");
+        }
       },
     }, String(n))));
 
@@ -479,21 +498,20 @@ function ratingSheet(root, outing, ctx) {
       onclick: async () => {
         saveBtn.disabled = true;
         try {
-          const res = await api.addVisit({
-            outingId: outing.id,
+          const visit = {
             rating: rating || null,
-            kidsAges: kidsAges(),
             weather: weather.value.trim() || null,
             note: note.value.trim() || null,
-          });
+          };
+          const res = await api.addVisit({ outingId: outing.id, kidsAges: kidsAges(), ...visit });
           close();
           toast(res?.queued
             ? "Besuch eingetragen. Kein Empfang — wird übertragen, sobald ihr wieder Netz habt."
             : "Besuch eingetragen. Eure Bewertung ist ab jetzt der beste Beleg, den dieser Ort hat.");
           placeChanged(outing.id, { kind: "visited", queued: res?.queued === true });
-          // Parked, the page cannot be fetched again: it stays as it is rather than turning into
-          // "Kein Netz." right under the line that says the visit is saved.
-          if (!res?.queued) renderDetail(root, outing.slug || outing.id, ctx);
+          const entry = { visited_on: todayKey(), kids_ages: JSON.stringify(kidsAges()), ...visit };
+          const fresh = await afterWrite(outing, res, { ...outing, visitLog: [entry, ...(outing.visitLog || [])] });
+          draw(root, fresh, ctx);
         } catch (err) {
           saveBtn.disabled = false;
           toast(failText(err));

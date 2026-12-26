@@ -197,7 +197,7 @@ function notifCard(n, ctx, after) {
     h("span.dot"),
     h("div.txt",
       h("span.kicker", n.kicker),
-      h("b", n.title),
+      h("b", n.open ? h("a", { href: n.open, draggable: "false" }, n.title) : n.title),
       n.body ? h("span", n.body) : null),
     h("button.x", {
       type: "button", "aria-label": "Entfernen",
@@ -205,9 +205,12 @@ function notifCard(n, ctx, after) {
     }, "✕"));
 
   if (n.open) {
-    card.addEventListener("click", () => {
-      if (card.dataset.dragged === "1") return;
-      ctx.navigate(n.open);
+    card.addEventListener("click", (e) => {
+      // `detail` is 0 for a click made with the keyboard, which cannot be the end of a drag.
+      if (card.dataset.dragged === "1" && e.detail > 0) { e.preventDefault(); return; }
+      // The title is a link and opens itself. While a pointer is captured the browser gives the
+      // click to the card instead, wherever the finger was.
+      if (!e.target.closest("a")) ctx.navigate(n.open);
     });
   }
 

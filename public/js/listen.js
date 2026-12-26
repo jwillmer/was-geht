@@ -103,7 +103,7 @@ async function fillRecent(slot, navigate) {
     h("div.kicker", { style: "margin-top:6px" }, "Zuletzt angesehen"),
     h("div.rowlist", { style: "padding:0" }, ...items.map((item) => h("div",
       item.kind === "event"
-        ? eventRow(item.card, { variant: "start", onOpen: (e) => navigate(`#/termin/${e.id}`) })
+        ? eventRow(item.card, { variant: "start" })
         : outingRow(item.card, (o) => navigate(`#/ort/${encodeURIComponent(o.slug)}`)),
       item.deviceName ? h("span.kicker", `vom Gerät ${item.deviceName}`) : null,
       markLine({ recordedBy: item.recordedBy ?? null })))));
@@ -422,7 +422,7 @@ export function newListSheet(onDone, outingToAdd = null) {
       h("p.note", { style: "margin:0" }, "Listen gehören zum Haushalt — alle Mitglieder sehen sie."),
       h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: create }, "Anlegen")),
     ];
-  });
+  }, { focusField: true });
 }
 
 /** Puts an outing into (or out of) any list, from the detail sheet. */
