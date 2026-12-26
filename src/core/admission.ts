@@ -50,26 +50,38 @@ const OPEN_KINDS: ReadonlySet<string> = new Set([
   "viewpoint", "spring", "peak", "rock", "stone", "ruin", "archaeology",
 ]);
 
+/** An inn or a walkers' hut inside a castle means that somebody runs the place. */
+const INN_KINDS = ["restaurant", "hut"] as const;
+const BESIDE_KINDS = [...TILL_KINDS, ...INN_KINDS].map((k) => `'${k}'`).join(", ");
+
 /**
- * The evidence for `outing o` as one JSON object: its anchors with their tags, and what stands
- * beside it, of the kinds with a till and of restaurants.
+ * The evidence for `outing o` as one JSON object: its anchors with their tags; the kinds beside it
+ * that tell of a till or of somebody running the place; and the neighbours whose OSM element says
+ * `fee`. A place anchored on Wikidata has its own OSM element among those, under the same name. The
+ * fee of a toilet or a tap is about the toilet or the tap.
  */
 export const ADMISSION_EVIDENCE_SQL = `(SELECT json_object(
     'anchors', json_group_array(json_object('kind', p.kind, 'tags', p.tags))
                  FILTER (WHERE op.role = 'anchor'),
-    'beside',  json_group_array(p.kind) FILTER (WHERE op.role <> 'anchor'))
+    'beside',  json_group_array(p.kind) FILTER (WHERE op.role <> 'anchor' AND p.kind IN (${BESIDE_KINDS})),
+    'fees',    json_group_array(json_object('name', p.name, 'fee', p.tags ->> '$.fee'))
+                 FILTER (WHERE op.role <> 'anchor' AND p.tags ->> '$.fee' IS NOT NULL
+                           AND p.kind NOT IN ('toilets', 'water_point', 'parking')))
    FROM outing_poi op JOIN poi p ON p.id = op.poi_id
   WHERE op.outing_id = o.id
     AND (op.role = 'anchor'
-      OR (op.distance_m <= ${BESIDE_M} AND p.kind IN (${[...TILL_KINDS, "restaurant"].map((k) => `'${k}'`).join(", ")}))))`;
+      OR (op.distance_m <= ${BESIDE_M} AND (p.kind IN (${BESIDE_KINDS}) OR p.tags ->> '$.fee' IS NOT NULL))))`;
 
 type Anchor = { kind: string | null; tags: Record<string, unknown> };
+type Fee = { name: string | null; fee: string };
+type Evidence = { anchors: Anchor[]; beside: string[]; fees: Fee[] };
 
-function parseEvidence(raw: string | null): { anchors: Anchor[]; beside: string[] } {
-  if (raw === null) return { anchors: [], beside: [] };
-  const { anchors, beside } = JSON.parse(raw) as {
+function parseEvidence(raw: string | null): Evidence {
+  if (raw === null) return { anchors: [], beside: [], fees: [] };
+  const { anchors, beside, fees } = JSON.parse(raw) as {
     anchors: Array<{ kind: string | null; tags: string }>;
     beside: string[];
+    fees: Fee[];
   };
   return {
     anchors: anchors.map((a) => {
@@ -81,38 +93,47 @@ function parseEvidence(raw: string | null): { anchors: Anchor[]; beside: string[
       }
     }),
     beside,
+    fees,
   };
 }
 
-/** `5 €`, `4.50 EUR/person`, `€ 70`: an amount somebody wrote down. */
-const AMOUNT = /(\d+(?:[.,]\d{1,2})?)(?:[.,]-)?\s*(?:€|eur\b|euro\b)|(?:€|eur\b|euro\b)\s*(\d+(?:[.,]\d{1,2})?)/i;
-const SAYS_FREE = /kostenlos|kostenfrei|eintritt frei|freier eintritt|kein eintritt|gratis|umsonst/i;
-/** "Kostenlos für Kinder", "Parken kostenlos", "nicht umsonst": free for somebody or something else. */
-const FREE_BUT = /\b(?:nicht|nur|für|bis|unter|ab|kinder|mitglieder|park\p{L}*)\b/iu;
+/** A name without the town we add to tell namesakes apart: `Freibad (Tübingen)`. */
+const bareName = (name: string): string => normalizeName(name.replace(/\s*\([^)]*\)\s*$/, ""));
+
+/** `5 €`, `4.50 EUR/person`, `€ 70`: the amounts somebody wrote down. */
+const AMOUNTS = /(\d+(?:[.,]\d{1,2})?)(?:[.,]-)?\s*(?:€|eur\b|euro\b)|(?:€|eur\b|euro\b)\s*(\d+(?:[.,]\d{1,2})?)/gi;
+/**
+ * The whole note says free and nothing else. "Kostenlos für Kinder", "mit AlbCard kostenlos" and
+ * "donnerstags Eintritt frei" are free for somebody else or on some other day, and no list of such
+ * conditions is ever complete.
+ */
+const SAYS_FREE = /^(?:(?:der )?eintritt (?:ist )?)?(?:kostenlos|kostenfrei|frei|gratis|umsonst|0)$|^freier eintritt$|^kein eintritt$/;
 const SAYS_PAID = /kostenpflichtig|gebührenpflichtig|eintrittsgebühr|\bkostet\b/i;
 
 /** What somebody recorded about the price, or null when nothing was. */
-function recorded(p: AdmissionInput, anchors: Anchor[]): Admission | null {
+function recorded(p: AdmissionInput, { anchors, fees }: Evidence): Admission | null {
   if (p.cost_adult_cents !== null) return p.cost_adult_cents > 0 ? "price" : "free";
-  if (p.cost_child_cents !== null) return p.cost_child_cents > 0 ? "price" : "unknown";
+  if ((p.cost_child_cents ?? 0) > 0) return "price";
   const note = p.cost_note?.trim() ?? "";
   if (note !== "") {
-    const amount = AMOUNT.exec(note);
-    if (amount) return Number((amount[1] ?? amount[2])!.replace(",", ".")) > 0 ? "price" : "free";
-    if (SAYS_PAID.test(note)) return "price";
+    const amounts = [...note.matchAll(AMOUNTS)].map((m) => Number((m[1] ?? m[2])!.replace(",", ".")));
+    if (amounts.some((a) => a > 0) || SAYS_PAID.test(note)) return "price";
     // Anything else ("Spende") is neither a price nor free, and must not be read as either.
-    return SAYS_FREE.test(note) && !FREE_BUT.test(note) ? "free" : "unknown";
+    return SAYS_FREE.test(normalizeName(note.replace(AMOUNTS, "0"))) ? "free" : "unknown";
   }
-  const fees = anchors.map((a) => a.tags["fee"]);
-  if (fees.includes("yes")) return "price";
-  return fees.includes("no") ? "free" : null;
+  const own = fees.filter((f) => f.name !== null && bareName(f.name) === bareName(p.name)).map((f) => f.fee);
+  const said = [...anchors.map((a) => a.tags["fee"]), ...own];
+  if (said.includes("yes")) return "price";
+  if (said.includes("no")) return "free";
+  // Children get in free, and nobody wrote what a grown-up pays.
+  return p.cost_child_cents === 0 || said.some((fee) => fee !== undefined) ? "unknown" : null;
 }
 
 /** Names, normalised (`ö` is `oe`), of places that usually have a till whatever OSM calls them. */
 const TILL_NAME = new RegExp(
   "[a-z]bad\\b|baeder\\b|\\btherme|therme\\b|thermen\\b|schwimmhalle|museum|\\bzoo\\b|tierpark|tiergarten|wildpark|" +
   "freizeitpark|maerchenpark|erlebnispark|rodelbahn|minigolf|kletterwald|kletterpark|klettergarten|" +
-  "schauhoehle|schaubergwerk|tropfsteinhoehle|baumwipfelpfad|fernsehturm|planetarium|aquarium",
+  "indoor|spielhalle|hallenspielplatz|schauhoehle|schaubergwerk|tropfsteinhoehle|baumwipfelpfad|fernsehturm|planetarium|aquarium",
 );
 
 /** Names of open ground, for a place whose kind is only "it has an interesting name". */
@@ -142,8 +163,10 @@ function openGround(a: Anchor, p: AdmissionInput, name: string, beside: string[]
   const { kind, tags } = a;
   const summary = p.summary ?? "";
   const hours = tags["opening_hours"];
+  // A ruin with an inn in it is looked after, and may well have a gate.
+  const run = INN_KINDS.some((k) => beside.includes(k));
   const always = typeof hours === "string" && ALWAYS_OPEN.test(hours);
-  if (tags["access"] === "customers" || tags["access"] === "private" || tags["tourism"] === "museum") return false;
+  if (tags["indoor"] === "yes" || tags["access"] === "customers" || tags["access"] === "private" || tags["tourism"] === "museum") return false;
   switch (kind) {
     // A deer pen in the woods, by its name; a camel farm or a petting zoo is no such thing.
     case "zoo":
@@ -153,15 +176,15 @@ function openGround(a: Anchor, p: AdmissionInput, name: string, beside: string[]
     case "obs_tower":
     case "hist_tower":
       return always;
-    // A ruin with an inn in it is looked after, and may well have a gate.
     case "castle":
-      return hours === undefined && !beside.includes("restaurant") && !MANAGED.test(summary) &&
+      return hours === undefined && !run && !MANAGED.test(summary) &&
         (/^(?:burg)?ruine\b/.test(name) || (REMAINS.test(summary) && !/schloss\b/.test(name)));
     case "ruin":
+      return (hours === undefined || always) && !run && !MANAGED.test(summary);
     case "archaeology":
       return (hours === undefined || always) && !MANAGED.test(summary);
     case "lake":
-      return !BATHING.test(summary);
+      return !BATHING.test(summary) && !BATHING.test(name);
     default:
       return kind !== null && OPEN_KINDS.has(kind) || NAME_DECIDES.has(kind) && OPEN_NAME.test(name);
   }
@@ -174,8 +197,9 @@ function usuallyCharged(a: Anchor, p: AdmissionInput): boolean {
 }
 
 export function admissionOf(p: AdmissionInput): Admission {
-  const { anchors, beside } = parseEvidence(p.admission_evidence);
-  const known = recorded(p, anchors);
+  const evidence = parseEvidence(p.admission_evidence);
+  const { anchors, beside, fees } = evidence;
+  const known = recorded(p, evidence);
   if (known !== null) return known;
 
   const name = normalizeName(p.name);
@@ -183,7 +207,7 @@ export function admissionOf(p: AdmissionInput): Admission {
   const tillName = TILL_NAME.test(name);
   if (all.every((a) => openGround(a, p, name, beside))) {
     // The kind says open and the name or the neighbours say till: we cannot tell.
-    return tillName || beside.some((k) => tillKinds.has(k)) ? "unknown" : "open_ground";
+    return tillName || beside.some((k) => tillKinds.has(k)) || fees.some((f) => f.fee === "yes") ? "unknown" : "open_ground";
   }
   return tillName || all.some((a) => usuallyCharged(a, p)) ? "usually_charged" : "unknown";
 }

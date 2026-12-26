@@ -1516,22 +1516,26 @@ the default order in docs/pipeline.md until a use is decided (the candidate: a s
 
 The app read a missing price as free, so the Wilhelma, the Nebelhöhle and two dozen outdoor pools
 stood under "Nur kostenlos". Counted on a copy of the live data, 1,069 published places: a price
-or `fee` is recorded for 58, 29 free and 29 charged. `core/admission.ts` sorts the rest by kind:
+or `fee` is recorded for 84, half of them free. `core/admission.ts` sorts the rest by kind:
 
 | `admission` | Places | |
 |---|---|---|
-| `free` | 29 | recorded |
-| `price` | 29 | recorded |
-| `open_ground` | 554 | playgrounds, trails, reserves, waterfalls, barbecue places, ruins, deer pens |
-| `usually_charged` | 142 | 66 pools, 28 minigolf, 13 museums, 11 zoos, 6 show caves, others |
-| `unknown` | 315 | 66 of 81 caves, 78 castles, 76 palaces, 37 towers, monasteries, others |
+| `free` | 42 | recorded |
+| `price` | 42 | recorded |
+| `open_ground` | 548 | playgrounds, trails, reserves, waterfalls, barbecue places, ruins, deer pens |
+| `usually_charged` | 136 | 66 pools, 28 minigolf, 13 museums, 8 zoos, 3 show caves, others |
+| `unknown` | 301 | 58 of 81 caves, 77 castles, 74 palaces, 28 towers, monasteries, others |
 
-Under "Nur kostenlos" stay 583 (531 without look-at-only). Every place in `open_ground` and
+Under "Nur kostenlos" stay 590 (538 without look-at-only). Every place in `open_ground` and
 `usually_charged` was read by eye. What decided the rules:
 
 - **The Wikidata class does not tell a ruin from a castle.** `Q109607` (ruin) holds Burg
   Hohenzollern and Burg Teck. Our summary does ("abgegangen", "Ruine", "Überreste"), unless a
-  restaurant stands within 150 m: that is Hohenneuffen, Staufeneck, Niedergundelfingen.
+  restaurant or walkers' hut stands within 150 m: that is Hohenneuffen, Staufeneck, Niedergundelfingen.
+- **26 of the 84 stand on the place's second record.** A place anchored on Wikidata has its OSM
+  element as a neighbour of the same name, and the `fee` is there: Killesbergturm and Olgahöhle
+  charge, Uhlbergturm and Hohenneuffen do not. The facts stage reads the anchor only, so the price
+  columns stay empty.
 - **A cave entrance in OSM says nothing about a ticket desk.** The Olgahöhle and the Hohle Fels
   carry the same tags as a hole in a rock, so caves are never open ground.
 - **Observation towers are mostly unknown**: some take a coin at the top. Only 24/7 counts.

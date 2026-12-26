@@ -33,6 +33,9 @@ type Place = {
   note?: string;
   /** Another point of interest: its kind and how far away it is. */
   beside?: [string, number];
+  /** ... its own name and tags, when they matter. */
+  besideName?: string;
+  besideTags?: Record<string, string>;
 };
 
 let nextId = 1;
@@ -46,19 +49,19 @@ function addPlace(db: DatabaseSync, p: Place): number {
   ).run(id, `ort-${id}`, p.name, normalizeName(p.name), p.summary ?? null);
   db.prepare("INSERT INTO outing_facts (outing_id, cost_adult_cents, cost_child_cents, cost_note) VALUES (?, ?, ?, ?)")
     .run(id, p.adult ?? null, p.child ?? null, p.note ?? null);
-  const poi = (kind: string, role: string, distance: number, tags: Record<string, string>): void => {
+  const poi = (kind: string, role: string, distance: number, tags: Record<string, string>, name: string | null = null): void => {
     const poiId = Number(
       db.prepare(
-        `INSERT INTO poi (source_kind, external_id, lat, lon, geohash7, kind, tags, licence, attribution,
+        `INSERT INTO poi (source_kind, external_id, lat, lon, geohash7, name, kind, tags, licence, attribution,
                           first_seen_at, last_seen_at)
-         VALUES ('osm', ?, 48.47, 9.23, 'u0v9abc', ?, ?, 'ODbL', 'OSM', '2026-01-01', '2026-01-01')`,
-      ).run(`node/${id}-${role}`, kind, JSON.stringify(tags)).lastInsertRowid,
+         VALUES ('osm', ?, 48.47, 9.23, 'u0v9abc', ?, ?, ?, 'ODbL', 'OSM', '2026-01-01', '2026-01-01')`,
+      ).run(`node/${id}-${role}`, name, kind, JSON.stringify(tags)).lastInsertRowid,
     );
     db.prepare("INSERT INTO outing_poi (outing_id, poi_id, role, distance_m) VALUES (?, ?, ?, ?)")
       .run(id, poiId, role, distance);
   };
   if (p.kind) poi(p.kind, "anchor", 0, p.tags ?? {});
-  if (p.beside) poi(p.beside[0], "payoff", p.beside[1], {});
+  if (p.beside) poi(p.beside[0], "payoff", p.beside[1], p.besideTags ?? {}, p.besideName ?? null);
   return id;
 }
 
@@ -71,11 +74,21 @@ const cases: Array<[Admission, Place]> = [
   ["price", { name: "Waldspielplatz", kind: "playground", note: "kostenpflichtig, Betrag unbekannt" }],
   ["price", { name: "Ruine", kind: "ruin", note: "Eintritt frei für Kinder, sonst 5 €" }],
   ["price", { name: "Ruine", kind: "ruin", tags: { fee: "yes" } }],
+  ["price", { name: "Ruine", kind: "ruin", note: "Kinder 0 €, Erwachsene 5 €" }],
+  ["price", { name: "Ruine", kind: "ruin", child: 0, note: "Erwachsene 5 €" }],
+  ["free", { name: "Ruine", kind: "ruin", note: "0,00 €" }],
+  // The place's own OSM element, beside its Wikidata anchor.
+  ["price", { name: "Roßbergturm (Gönningen)", kind: "obs_tower", beside: ["obs_tower", 1], besideName: "Roßbergturm", besideTags: { fee: "yes" } }],
+  ["free", { name: "Uhlbergturm", kind: "obs_tower", beside: ["obs_tower", 3], besideName: "Uhlbergturm", besideTags: { fee: "no" } }],
+  ["open_ground", { name: "Waldspielplatz", kind: "playground", beside: ["toilets", 20], besideTags: { fee: "yes" } }],
   // Something is recorded, but not whether we get in for nothing.
   ["unknown", { name: "Waldspielplatz", kind: "playground", note: "Spende" }],
   ["unknown", { name: "Waldspielplatz", kind: "playground", note: "Parken kostenlos" }],
   ["unknown", { name: "Waldspielplatz", kind: "playground", note: "kostenlos für Kinder" }],
   ["unknown", { name: "Waldspielplatz", kind: "playground", child: 0 }],
+  ...["Mit AlbCard kostenlos", "Donnerstags Eintritt frei", "Kein Eintrittspreis bekannt", "Kinder 0 €"].map(
+    (note): [Admission, Place] => ["unknown", { name: "Ruine", kind: "ruin", note }],
+  ),
   // Nothing recorded, and a till is usual.
   ["usually_charged", { name: "Freibad Markwasen", kind: "water_park" }],
   ["usually_charged", { name: "Freibad am Mühlweg", kind: "water_park" }],
@@ -111,6 +124,12 @@ const cases: Array<[Admission, Place]> = [
   ["unknown", { name: "Ziegen", kind: "wildlife" }],
   ["unknown", { name: "Spielplatz am Römerkeller", kind: "playground", beside: ["museum", 30] }],
   ["unknown", { name: "Spielplatz", kind: "playground", tags: { access: "customers" } }],
+  ["unknown", { name: "Burg Hohenneuffen", kind: "ruin", beside: ["restaurant", 40] }],
+  ["unknown", { name: "Burg Teck", kind: "ruin", beside: ["hut", 10] }],
+  ["unknown", { name: "Badesee Nord", kind: "lake" }],
+  ["unknown", { name: "Indoorspielplatz Rasselbande", kind: "playground" }],
+  ["unknown", { name: "Rasselbande", kind: "playground", tags: { indoor: "yes" } }],
+  ["unknown", { name: "Ruine", kind: "ruin", beside: ["viewpoint", 40], besideTags: { fee: "yes" } }],
   ["unknown", { name: "Etwas ganz Neues" }],
 ];
 
