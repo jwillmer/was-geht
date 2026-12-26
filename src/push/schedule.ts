@@ -124,6 +124,15 @@ export function dueReminders(db: Db, userId: number, now: Date): Pending[] {
 
     const when = event.time_label ? `morgen um ${event.time_label}` : "morgen";
     const where = event.venue_text ?? event.municipality;
+    // Still sent when the Termin is off: this household is counting on it, and tonight is the
+    // last moment to say so. It must only never read like an invitation.
+    const body = event.cancelled
+      ? "Fällt aus, sagt der Veranstalter."
+      : event.withdrawn
+        ? "Steht nicht mehr im Kalender des Veranstalters. Bitte vorher nachfragen."
+        : event.postponed
+          ? "Verschoben, sagt der Veranstalter. Bitte vorher nach dem neuen Termin sehen."
+          : `${when} · ${where}`;
 
     pending.push({
       // The account is part of what this notification IS: two people who both marked the
@@ -134,7 +143,7 @@ export function dueReminders(db: Db, userId: number, now: Date): Pending[] {
       userId,
       eventId: event.id,
       title: clip(event.title, TITLE_MAX),
-      body: clip(`${when} · ${where}`, BODY_MAX),
+      body: clip(body, BODY_MAX),
       path: `/termine/${event.id}`,
       tag: `event-${event.id}`,
     });

@@ -478,12 +478,12 @@ export function publicEvents(db: Db, query: EventQuery = {}, ctx: PublicContext 
 /**
  * One Termin by id; null when the list would not show it either. `getEvent` is the sheet's rule
  * (family-listed, not over), and the sheet shows full and far-away rows on purpose; open data has
- * no field to say "ausgebucht", so a full Termin, one beyond the hour or one past the window
+ * no field to say "ausgebucht" or "abgesagt", so a full, cancelled, postponed or withdrawn Termin, one beyond the hour or one past the window
  * `publicEvents` reads is left out here too, and the list and the detail answer the same set.
  */
 export function publicEvent(db: Db, id: number, ctx: PublicContext = {}): PublicEvent | null {
   const card = getEvent(db, id, ctx.now);
-  if (!card || card.full) return null;
+  if (!card || card.full || card.cancelled || card.postponed || card.withdrawn) return null;
   if (card.drive_minutes !== null && card.drive_minutes > 60) return null;
   const now = ctx.now ?? new Date();
   if (dayOf(card.starts_at) > localDay(new Date(now.getTime() + MAX_RANGE_DAYS * 86_400_000))) return null;

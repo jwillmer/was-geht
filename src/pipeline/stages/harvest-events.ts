@@ -695,12 +695,12 @@ function upsertEvent(
                                              THEN drive_minutes ELSE ? END,
                         coord_precision = CASE WHEN coord_precision = 'venue'
                                                THEN 'venue' ELSE ? END,
-                        url = ?, last_seen_at = ?
+                        url = ?, source_cancelled = ?, last_seen_at = ?
                   WHERE id = ?`,
     ).run(
       ev.title, titleNorm(ev.title), ev.summary, ev.venueText, ev.organizer,
       ev.startsAt, ev.endsAt, ev.allDay ? 1 : 0, place.lat, place.lon,
-      place.drive_minutes, place.precision, ev.url, now, existing.id,
+      place.drive_minutes, place.precision, ev.url, ev.cancelled ? 1 : 0, now, existing.id,
     );
     return { isNew: false };
   }
@@ -709,13 +709,13 @@ function upsertEvent(
     `INSERT INTO event (source_kind, external_id, municipality, title, title_norm, summary,
                         venue_text, organizer, starts_at, ends_at, all_day, lat, lon,
                         coord_precision, drive_minutes, url, licence, attribution,
-                        first_seen_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+                        source_cancelled, first_seen_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     town.family, externalId, town.municipality, ev.title, titleNorm(ev.title), ev.summary,
     ev.venueText, ev.organizer, ev.startsAt, ev.endsAt, ev.allDay ? 1 : 0,
     place.lat, place.lon, place.precision, place.drive_minutes, ev.url,
-    attributionOf(town), now, now,
+    attributionOf(town), ev.cancelled ? 1 : 0, now, now,
   );
   return { isNew: true };
 }

@@ -57,6 +57,8 @@ export type MunicipalEvent = {
    * them (`CATEGORIES`), and they are NOT an audience: see `parseIcs`.
    */
   categories?: string[];
+  /** The calendar's own status field says it does not take place. Absent when it says nothing. */
+  cancelled?: boolean;
 };
 
 export type Family =
@@ -643,6 +645,7 @@ export function parseIcs(text: string): MunicipalEvent[] {
       organizer: null,
       url: get("URL"),
       ...(categories.length > 0 ? { categories } : {}),
+      ...(/^CANCELLED$/i.test(get("STATUS") ?? "") ? { cancelled: true } : {}),
     });
   }
   return out;
@@ -735,6 +738,7 @@ export function parseJsonLd(html: string, baseUrl: string): MunicipalEvent[] {
               venueText: venueOf(n["location"]),
               organizer: nameOf(n["organizer"]),
               url: typeof n["url"] === "string" ? absolute(n["url"], baseUrl) : baseUrl,
+              ...(/EventCancelled$/.test(String(n["eventStatus"] ?? "")) ? { cancelled: true } : {}),
             });
           }
         }

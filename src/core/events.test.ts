@@ -77,7 +77,8 @@ function fixture(venueRows = false): Db {
     starts_at TEXT, ends_at TEXT, all_day INTEGER DEFAULT 0,
     price TEXT, signup TEXT, audience TEXT, outing_id INTEGER,
     lat REAL, lon REAL, coord_precision TEXT, drive_minutes INTEGER,
-    family_ok INTEGER, family_verdict TEXT, host_key TEXT)`);
+    family_ok INTEGER, family_verdict TEXT, host_key TEXT,
+    source_cancelled INTEGER NOT NULL DEFAULT 0, withdrawn_at TEXT)`);
   // The venue an event may be attached to. Only 44 of ~2 500 rows have one, so the read path
   // LEFT JOINs it and this fixture holds exactly one place plus events that do not use it.
   db.exec(`CREATE TABLE outing (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)`);

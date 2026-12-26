@@ -2107,7 +2107,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         ...(q.get("host") ? { hostId: q.get("host")! } : {}),
         ...town,
         // Opt-in, so the deck — which does not ask — cannot recommend a full event.
-        includeFull: q.get("includeFull") === "1",
+        includeFull: q.get("includeFull") === "1", bookmarkedBy: userId,
         ...pictures,
       }),
     });
@@ -2130,7 +2130,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const hosts = listHosts(db, {
       maxDriveMinutes: num(q.get("maxDrive")) ?? 60,
       ...(num(q.get("days")) === undefined ? {} : { withinDays: num(q.get("days"))! }),
-      includeFull: q.get("includeFull") === "1",
+      includeFull: q.get("includeFull") === "1", bookmarkedBy: userId,
     });
     json(res, 200, {
       kinds: HOST_KINDS,

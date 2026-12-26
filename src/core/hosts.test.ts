@@ -194,7 +194,8 @@ function fixture(): Db {
     starts_at TEXT, ends_at TEXT, all_day INTEGER DEFAULT 0,
     price TEXT, signup TEXT, audience TEXT, outing_id INTEGER,
     lat REAL, lon REAL, coord_precision TEXT, drive_minutes INTEGER,
-    family_ok INTEGER, family_verdict TEXT, host_key TEXT)`);
+    family_ok INTEGER, family_verdict TEXT, host_key TEXT,
+    source_cancelled INTEGER NOT NULL DEFAULT 0, withdrawn_at TEXT)`);
   db.exec(`CREATE TABLE outing (id INTEGER PRIMARY KEY, slug TEXT, name TEXT)`);
   // Shape only. Every card read goes through the picture ladder, so the table has to exist
   // even for tests that are about the organiser filter and never insert a row into it.
