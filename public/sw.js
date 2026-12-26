@@ -114,6 +114,14 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       });
 
       const body = subscription.toJSON();
+      // The new address keeps the switches of the old one. Without any the server would turn
+      // everything on, so where they cannot be read only the reminder stays.
+      const old = event.oldSubscription?.endpoint;
+      const known = old
+        ? await fetch("/api/push/subscriptions").then((r) => r.json()).catch(() => null)
+        : null;
+      const toggles = known?.subscriptions?.find((s) => s.endpoint === old)?.toggles
+        ?? { vorgemerkt: true, tagesueberblick: false, neu: false };
       // The old endpoint is dead; tell the server so it is not retried until a push service
       // eventually answers 410.
       if (event.oldSubscription) {
@@ -127,7 +135,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, toggles }),
       });
     })(),
   );

@@ -231,23 +231,16 @@ test("an organiser's stand-in picture is not labelled as a photo BY the organise
   assert.equal(shot.borrowed, true);
 });
 
-test("a bell promises a reminder only where this phone will ring", () => {
+test("a bell promises a reminder only where this phone will ring, and only while it still can", () => {
   const morning = new Date(2026, 11, 10, 9);
   const evening = new Date(2026, 11, 10, 19);
-  const phone = { bell: true, rings: true };
-  const quiet = { bell: true, rings: false };
-  for (const [day, who, now, want] of [
-    ["2026-12-14", phone, morning, "Erinnerung am Vortag um 18 Uhr"],
-    ["2026-12-11", phone, morning, "Erinnerung heute um 18 Uhr"],
-    ["2026-12-11", phone, evening, "steht unter der Glocke"],
-    ["2026-12-14", quiet, morning, "am Vortag unter der Glocke"],
-    ["2026-12-11", quiet, morning, "steht unter der Glocke"],
-    // A guest and a paired tablet have no bell.
-    ["2026-12-14", {}, morning, null],
-    ["2026-12-10", {}, morning, "läuft heute"],
-  ]) {
-    assert.equal(reminderPhrase({ next_occurrence: day }, who, now), want, `${day} ${JSON.stringify(who)}`);
-  }
+  for (const [day, rings, now, want] of [
+    ["2026-12-14", true, morning, "Erinnerung am Vortag um 18 Uhr"],
+    ["2026-12-11", true, morning, "Erinnerung heute um 18 Uhr"],
+    ["2026-12-11", true, evening, null],
+    ["2026-12-14", false, morning, null],
+    ["2026-12-10", true, morning, "läuft heute"],
+  ]) assert.equal(reminderPhrase({ next_occurrence: day }, rings, now), want, `${day} ${rings}`);
 });
 
 test("a Termin that is off says so, the certain word before the vague one", () => {

@@ -12,13 +12,13 @@
  */
 
 import * as api from "./api.js";
-import { guestSession } from "./api.js";
 import { creditLine, picture } from "./cards.js";
 import {
   costOf, dayDiff, dayHeading, eventOff, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
-  reminderPhrase, summaryLine,
+  summaryLine,
 } from "./format.js";
-import { isDevice, isMarked, notifPrefs, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
+import { calendarLink, checkPhone, markNote, sayMarked } from "./reminders.js";
+import { isDevice, isMarked, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
 import { clear, failBlock, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
 import { hostLink, hostPicker, learnHostKinds, openHostScreen } from "./veranstalter.js";
 
@@ -85,32 +85,6 @@ export const bellIcon = (filled = false, size = 18) => s("svg", {
 s("path", { d: bellPath, fill: filled ? "currentColor" : "none" }),
 s("path", { d: "M10 19.4a2.1 2.1 0 0 0 4 0" }));
 
-/**
- * "Vormerken", and what it actually promises on this phone.
- *
- * The reminder is generated on the server at 18:00 the evening before, from the same table this
- * bell writes to (src/push/schedule.ts), and reaches only a phone that allowed notifications.
- * `reminderPhrase` (format.js) turns that into words.
- */
-const promise = (ev) => {
-  if (eventOff(ev)) return null;
-  const bell = !guestSession() && !isDevice() && Boolean(notifPrefs.vorgemerkt);
-  return reminderPhrase(ev, { bell, rings: bell && globalThis.Notification?.permission === "granted" });
-};
-
-/** The line under a marked Termin. */
-export const markNote = (ev) => ["Vorgemerkt", promise(ev)].filter(Boolean).join(" · ");
-
-/** The small line on the "Vormerken" button in the stack. */
-export const markHint = (ev) => promise(ev) ?? "steht dann unter Listen";
-
-/** The toast after a tap on a bell, on or off. */
-export const markToast = (ev, on) => {
-  if (!on) return `„${ev.title}“ ist nicht mehr vorgemerkt.`;
-  const p = promise(ev);
-  return p ? `„${ev.title}“ ist vorgemerkt · ${p}.` : `„${ev.title}“ ist vorgemerkt. Steht unter Listen.`;
-};
-
 function markButton(ev, after) {
   const draw = (btn) => {
     const on = isMarked(ev.id);
@@ -136,7 +110,7 @@ function markButton(ev, after) {
       // A fresh mark is news again even if the bell was opened an hour ago.
       if (on) unseeNotifs();
       draw(btn);
-      toast(markToast(ev, on));
+      sayMarked(ev, on, after);
       after?.();
     },
   });
@@ -234,6 +208,8 @@ export async function renderTermine(view, ctx) {
       api.listEvents({ ...CALENDAR_FILTER, hostId }),
       api.listHosts(CALENDAR_FILTER).catch(() => hosts),
       refreshMarks(),
+      // For what the rows say under a marked Termin.
+      checkPhone(),
     ]);
     events = list;
     hosts = hostList;
@@ -478,6 +454,9 @@ function drawEvent(view, ev, ctx) {
           : "Die Ankündigung sagt, der Termin ist voll. Deshalb schlagen wir ihn nicht vor."))
       : null,
 
+    // Not on a paired device: a file of its own would take the tablet off the app.
+    off || isDevice() ? null : h("div.pagelinks", calendarLink(ev)),
+
     h(sum.real ? "p.lede" : "p.lede.absent", { style: "margin:0" }, sum.text),
 
     eventTags(ev).length ? h("div.wrap", ...eventTags(ev)) : null,
@@ -533,7 +512,7 @@ function drawEvent(view, ev, ctx) {
     });
     if (on) unseeNotifs();
     drawMark();
-    toast(markToast(ev, on));
+    sayMarked(ev, on);
   });
   drawMark();
   foot.append(mark);

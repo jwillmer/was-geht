@@ -13,6 +13,10 @@
   const api = {};
   /** Cached so the toggles can be rendered without asking the push service again. */
   let current = null;
+  /** The server's last answer about push. The key does not change while a page is open. */
+  let known = null;
+  /** The worker's registration. Kept, because `ready` alone waits for ever when it failed. */
+  let registering = null;
 
   const supported = () =>
     "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -119,7 +123,7 @@
     return guess;
   }
 
-  const registration = () => navigator.serviceWorker.ready;
+  const registration = () => Promise.resolve(registering).then(() => navigator.serviceWorker.ready);
 
   /**
    * What the notification screen needs to render itself.
@@ -130,13 +134,15 @@
    */
   api.state = async function state() {
     const why = unavailable();
+    // Asked first: a phone that could do it with the app on its home screen is told so only when
+    // this server sends anything at all.
+    const config = known = await json("/api/push/config");
     if (why) {
       return {
-        supported: false, enabled: false, permission: "unsupported", subscribed: false,
+        supported: false, enabled: config.enabled, permission: "unsupported", subscribed: false,
         secureOrigin: window.isSecureContext, reason: why,
       };
     }
-    const config = await json("/api/push/config");
     const reg = await registration();
     const subscription = await reg.pushManager.getSubscription();
 
@@ -160,16 +166,14 @@
   };
 
   /**
-   * Ask for permission and register this phone.
-   *
-   * MUST be called from a click. Chrome ignores a permission request that did not come from a
-   * gesture, and iOS refuses it outright — so this belongs behind the bell or behind the
-   * switch, never on page load.
-   */  async function doSubscribe(toggles) {
+   * The work of `api.subscribe`. What `state()` heard from the server is used again, so that
+   * nothing is waited for between the tap and the permission prompt.
+   */
+  async function doSubscribe(toggles) {
     const why = unavailable();
     if (why) throw new Error(why);
 
-    const config = await json("/api/push/config");
+    const config = known?.enabled ? known : known = await json("/api/push/config");
     if (!config.enabled) throw new Error("Auf dem Server sind keine Push-Schlüssel hinterlegt.");
     // The server answers this from the request rather than from a fixed setting, so it is a
     // second opinion about the same origin `isSecureContext` just reported on, not a
@@ -299,7 +303,8 @@
 
   if (!supported()) return;
 
-  navigator.serviceWorker.register("/sw.js").catch((err) => {
+  registering = navigator.serviceWorker.register("/sw.js");
+  registering.catch((err) => {
     // A failure here is almost always the same thing: the page is not on a secure origin, so
     // the API does not exist. Worth saying out loud rather than failing silently.
     console.warn("service worker registration failed", err);

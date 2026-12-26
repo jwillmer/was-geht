@@ -216,23 +216,6 @@ export function savedText() {
   return "Gespeichert. Das bleibt auf diesem Gerät.";
 }
 
-/**
- * Push on the lock screen needs an account: the server keeps the subscription with it. In a
- * guest session the switches under the bell still decide what the in-app tray shows (that is
- * stored here), but nothing is registered: no permission prompt, no request the server would
- * refuse — the toast says what the account would add.
- */
-export function guardPush(push = globalThis.wgPush) {
-  if (!push?.setToggles || push.guestGuarded) return;
-  const real = push.setToggles;
-  push.setToggles = (kinds, options) => {
-    if (!guestSession()) return real(kinds, options);
-    if (options?.register) accountToast("Auf den Sperrbildschirm kommt das nur mit Konto. Unter der Glocke steht es trotzdem.");
-    return Promise.resolve(null);
-  };
-  push.guestGuarded = true;
-}
-
 // ── the import sheet ──────────────────────────────────────────────────────────────
 
 const IMPORTED_KEY = "wg.guest.imported.v1";

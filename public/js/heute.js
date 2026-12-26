@@ -19,12 +19,13 @@ import {
   HOME, household, navTarget, placeLine, relDay, summaryLine, WISHES, youngestAge,
 } from "./format.js";
 import { invalidateNotifs } from "./notifs.js";
+import { markHint, sayMarked } from "./reminders.js";
 import { personSheet } from "./settings.js";
 import {
   cache, deviceMayUi, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
-import { eventRow, markHint, markToast } from "./termine.js";
+import { eventRow } from "./termine.js";
 import { clear, failBlock, fill, h, keepFocus, loadingBlock, section, toast } from "./ui.js";
 
 const HOURS = ["Zwei Stunden", "Halber Tag", "Ganzer Tag"];
@@ -657,7 +658,7 @@ async function take(outing, view, ctx) {
     invalidateNotifs();
     decide(outing, "ja");
     repaint();
-    toast(markToast(outing, on));
+    sayMarked(outing, on);
     return;
   }
 

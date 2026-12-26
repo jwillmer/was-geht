@@ -21,11 +21,11 @@
  */
 
 import * as api from "./api.js";
-import { dayDiff, dayHeading, eventOff, eventPlace, eventTimes, relDay } from "./format.js";
-import { CALENDAR_DAYS, bellIcon, markNote } from "./termine.js";
+import { dayDiff, dayHeading, eventOff, eventPlace, eventTimes } from "./format.js";
+import { checkPhone, KINDS, kindOn, phoneLine, pushMessage, reminderWay, switchKind } from "./reminders.js";
+import { CALENDAR_DAYS, bellIcon } from "./termine.js";
 import {
-  dismissNotif, dismissedNotifs, markNotifsSeen, markedEvents, newEventsAmong, notifPrefs,
-  notifsSeen, NOTIF_PREFS, setNotifPref,
+  dismissNotif, dismissedNotifs, markNotifsSeen, markedEvents, newEventsAmong, notifsSeen,
 } from "./state.js";
 import { clear, fill, h, loadingBlock, openScreen, stateBlock, toast } from "./ui.js";
 
@@ -64,42 +64,38 @@ async function build() {
   const fresh = newEventsAmong(events);
   const items = [];
 
-  if (notifPrefs.vorgemerkt) {
-    for (const mark of markedEvents()) {
-      const ev = byId.get(String(mark.id));
-      if (!ev) continue;
-      const d = dayDiff(ev.next_occurrence);
-      // The day before and the day itself. Anything further out is a diary entry, not a
-      // reminder, and it already sits in the calendar.
-      if (d === null || d < 0 || d > 1) continue;
-      const off = eventOff(ev);
-      const { from, to } = eventTimes(ev);
-      const clock = [from, to && `bis ${to}`].filter(Boolean).join(" ") || "ganztags";
-      items.push({
-        key: `mark-${ev.id}`,
-        kicker: d === 0 ? "vorgemerkt · heute" : "vorgemerkt · morgen",
-        title: off ? `${ev.title}: ${off.title}` : `${ev.title}: ${d === 0 ? "heute" : "morgen"}, ${clock}`,
-        body: off ? off.text : [ev.signup, eventPlace(ev)].filter(Boolean).join(" · "),
-        open: `#/termin/${ev.id}`,
-      });
-    }
+  for (const mark of markedEvents()) {
+    const ev = byId.get(String(mark.id));
+    if (!ev) continue;
+    const d = dayDiff(ev.next_occurrence);
+    // The day before and the day itself. Anything further out is a diary entry, not a
+    // reminder, and it already sits in the calendar.
+    if (d === null || d < 0 || d > 1) continue;
+    const off = eventOff(ev);
+    const { from, to } = eventTimes(ev);
+    const clock = [from, to && `bis ${to}`].filter(Boolean).join(" ") || "ganztags";
+    items.push({
+      key: `mark-${ev.id}`,
+      kicker: d === 0 ? "vorgemerkt · heute" : "vorgemerkt · morgen",
+      title: off ? `${ev.title}: ${off.title}` : `${ev.title}: ${d === 0 ? "heute" : "morgen"}, ${clock}`,
+      body: off ? off.text : [ev.signup, eventPlace(ev)].filter(Boolean).join(" · "),
+      open: `#/termin/${ev.id}`,
+    });
   }
 
-  if (notifPrefs.tagesueberblick) {
-    const today = events.filter((e) => dayDiff(e.next_occurrence) === 0);
-    if (today.length) {
-      items.push({
-        key: "digest",
-        kicker: "heute in der Nähe",
-        title: today.length === 1 ? "Ein Termin heute" : `${today.length} Termine heute`,
-        body: today.slice(0, 4).map((e) => e.title).join(" · ")
-          + (today.length > 4 ? ` · und ${today.length - 4} weitere` : ""),
-        open: "#/termine",
-      });
-    }
+  const today = events.filter((e) => dayDiff(e.next_occurrence) === 0);
+  if (today.length) {
+    items.push({
+      key: "digest",
+      kicker: "heute in der Nähe",
+      title: today.length === 1 ? "Ein Termin heute" : `${today.length} Termine heute`,
+      body: today.slice(0, 4).map((e) => e.title).join(" · ")
+        + (today.length > 4 ? ` · und ${today.length - 4} weitere` : ""),
+      open: "#/termine",
+    });
   }
 
-  if (notifPrefs.neu && fresh.length) {
+  if (fresh.length) {
     const first = fresh[0];
     items.push({
       key: `neu-${fresh.map((e) => e.id).join("-").slice(0, 60)}`,
@@ -161,18 +157,30 @@ export function openNotifs(ctx, { onClose } = {}) {
     h("button.btn", { type: "button", onclick: () => { fill(list, loadingBlock(2)); show(); } }, "Nochmal"))));
   show();
 
+  // The switches wait for what is true of this phone: one that is not registered has none on.
+  const switches = h("div");
+  checkPhone({ force: true }).then(() => fill(switches, switchSection()));
+
   openScreen("Benachrichtigungen", () => [
     list,
-    h("section.stack-v", { style: "gap:var(--sp-7);border-top:1px solid var(--line);padding-top:16px" },
-      h("span.kicker", "Wovon wollt ihr wissen?"),
-      ...NOTIF_PREFS.map(([key, name, note]) => prefRow(key, name, note, () => {
-        show({ force: true });
-      })),
-      h("p.note", { style: "margin:0;color:var(--ink3)" },
-        "Keine Werbung, kein „ihr wart lange nicht draußen“. Nur Dinge mit Datum. Alles davon "
-        + "steht hier unter der Glocke; auf den Sperrbildschirm kommt es nur, wenn ihr diesem "
-        + "Telefon Benachrichtigungen erlaubt habt.")),
+    switches,
   ], { onClose });
+}
+
+/** What this phone may ring for; nothing at all where the server sends no messages. */
+function switchSection() {
+  const line = phoneLine();
+  const canSwitch = ["ask", "on", "blocked"].includes(reminderWay());
+  if (!line && !canSwitch) return null;
+  return h("section.stack-v", { style: "gap:var(--sp-7);border-top:1px solid var(--line);padding-top:16px" },
+    h("span.kicker", canSwitch ? "Wovon soll euch dieses Telefon Bescheid geben?" : "Erinnerungen"),
+    line ? h("p.note", { style: "margin:0" }, line) : null,
+    canSwitch ? KINDS.map(([key, name, note]) => prefRow(key, name, note)) : null,
+    canSwitch
+      ? h("p.note", { style: "margin:0;color:var(--ink3)" },
+        "Keine Werbung, kein „ihr wart lange nicht draußen“. Nur Dinge mit Datum. "
+        + "Hier unter der Glocke stehen sie auch ohne Schalter.")
+      : null);
 }
 
 /**
@@ -261,46 +269,22 @@ function bindDismissSwipe(card, remove) {
   card.addEventListener("pointercancel", end);
 }
 
-const IOS_HINT = "Auf dem iPhone klappt das erst, wenn die App auf dem Home-Bildschirm liegt: "
-  + "Teilen antippen, dann „Zum Home-Bildschirm“.";
-
-/** An iPhone or iPad in the browser: Apple gives push only to an app on the home screen. */
-const iosWithoutApp = () =>
-  /iPhone|iPad/.test(navigator.userAgent) && !window.matchMedia("(display-mode: standalone)").matches;
-
-/** Why the switch went back, for somebody who has never heard of push; push-client.js's words are not. */
-export function pushMessage(err, ios = false) {
-  const why = err?.message ?? "";
-  if (ios) return IOS_HINT;
-  if (/Dieser Browser/.test(why)) return "Dieser Browser kann keine Erinnerungen anzeigen.";
-  if (/https/.test(why)) return "Erinnerungen gehen nur über die sichere Adresse, die mit https beginnt.";
-  if (/nicht erlaubt/.test(why)) return "Dieses Telefon erlaubt der App keine Mitteilungen. Das ändert ihr in seinen Einstellungen.";
-  if (/Push-Schlüssel/.test(why)) return "Erinnerungen sind hier noch nicht eingerichtet.";
-  return "Das hat gerade nicht geklappt. Versucht es in ein paar Minuten noch einmal.";
-}
-
-function prefRow(key, name, note, after) {
+function prefRow(key, name, note) {
   const row = h("button.prefrow", { type: "button" });
   const draw = () => {
-    const on = Boolean(notifPrefs[key]);
-    row.setAttribute("aria-pressed", on ? "true" : "false");
+    row.setAttribute("aria-pressed", kindOn(key) ? "true" : "false");
     clear(row).append(
       h("span.nm", h("b", name), h("span", note)),
       h("span.track", h("i")));
   };
   row.addEventListener("click", () => {
-    const want = !notifPrefs[key];
-    // Drawn immediately off the local value, so the switch answers the thumb rather than the
-    // network. The server half is then allowed to take it back: on the first switch this is
-    // what asks for permission and registers the phone, and if that is refused the switch
-    // must not sit there claiming to be on.
-    setNotifPref(key, want).catch((err) => {
-      setNotifPref(key, !want).catch(() => {});
+    // Drawn at once, so the switch answers the thumb and not the network. Turning one on is what
+    // asks for permission and registers the phone; when that fails the switch goes back.
+    switchKind(key, !kindOn(key)).catch((err) => {
       draw();
-      toast(pushMessage(err, iosWithoutApp()));
+      toast(pushMessage(err));
     });
     draw();
-    after?.();
   });
   draw();
   return row;
@@ -322,6 +306,3 @@ export function bellButton(onOpen) {
 
   return btn;
 }
-
-/** Re-exported so the start page can label a marked event the same way the calendar does. */
-export { markNote, relDay };

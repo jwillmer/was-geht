@@ -12,7 +12,7 @@ Object.defineProperty(globalThis, "localStorage", {
   },
 });
 
-const { notifications, pushMessage } = await import("./notifs.js");
+const { notifications } = await import("./notifs.js");
 const { refreshMarks } = await import("./state.js");
 
 test("the bell says that a marked Termin is off, although the calendar no longer lists it", async (t) => {
@@ -23,15 +23,4 @@ test("the bell says that a marked Termin is off, although the calendar no longer
   await refreshMarks();
   const [item] = await notifications({ force: true });
   assert.equal(item.title, "Markt: Fällt aus");
-});
-
-test("a switch that went back says why in plain words, for every reason push-client.js throws", () => {
-  for (const [thrown, ios, said] of [
-    ["Dieser Browser kann keine Benachrichtigungen empfangen.", false, /Dieser Browser kann keine Erinnerungen/],
-    ["Dieser Browser kann keine Benachrichtigungen empfangen.", true, /Home-Bildschirm/],
-    ["Benachrichtigungen brauchen die https-Adresse.", false, /mit https beginnt/],
-    ["Benachrichtigungen wurden nicht erlaubt.", false, /in seinen Einstellungen/],
-    ["Auf dem Server sind keine Push-Schlüssel hinterlegt.", false, /noch nicht eingerichtet/],
-    ["GET /api/push/config -> 502", false, /in ein paar Minuten/],
-  ]) assert.match(pushMessage(new Error(thrown), ios), said);
 });

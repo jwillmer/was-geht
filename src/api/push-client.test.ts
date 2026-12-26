@@ -38,6 +38,8 @@ type Harness = {
   browserHasSubscription: () => boolean;
   /** Fail the next N calls to this path. */
   failNext: (path: string, times: number) => void;
+  /** What was fetched, in order. */
+  fetched: string[];
 };
 
 /**
@@ -52,6 +54,7 @@ function harness({ secureContext = true } = {}): Harness {
   const ENDPOINT = "https://push.example/abc";
 
   let subscribeCalls = 0;
+  const fetched: string[] = [];
   let held: any = null;
   const failures = new Map<string, number>();
 
@@ -88,6 +91,7 @@ function harness({ secureContext = true } = {}): Harness {
 
   const fetchImpl = async (url: string, options?: { method?: string; body?: string }) => {
     const path = String(url);
+    fetched.push(path);
     const left = failures.get(path) ?? 0;
     if (left > 0) {
       failures.set(path, left - 1);
@@ -159,6 +163,7 @@ function harness({ secureContext = true } = {}): Harness {
     subscribeCalls: () => subscribeCalls,
     browserHasSubscription: () => held !== null,
     failNext: (path, times) => failures.set(path, times),
+    fetched,
   };
 }
 
@@ -259,4 +264,49 @@ test("an http origin says so, rather than blaming the browser", async () => {
     h.wgPush.setToggles({ vorgemerkt: true }, { register: true }),
     /https/,
   );
+});
+
+test("an address without https still hears whether this server sends anything at all", async () => {
+  const state = await harness({ secureContext: false }).wgPush.state();
+  assert.equal(state.supported, false);
+  assert.equal(state.enabled, true);
+});
+
+test("once the page knows the server, nothing is loaded between the tap and the permission prompt", async () => {
+  // Safari shows the prompt only while it still counts as the answer to a tap.
+  const h = harness();
+  await h.wgPush.state();
+  const before = h.fetched.length;
+  const tap = h.wgPush.setToggles({ vorgemerkt: true }, { register: true });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(h.fetched.slice(before), []);
+  h.grant();
+  await tap;
+});
+
+test("a phone whose push address changes keeps the switches it had", async () => {
+  const run = async (list: unknown) => {
+    const sent: any[] = [];
+    let changed: any;
+    const sandbox: any = {
+      URL, atob: (b64: string) => Buffer.from(b64, "base64").toString("binary"),
+      caches: {},
+      fetch: async (url: string, options?: { body?: string }) => {
+        if (url === "/api/push/subscribe") sent.push(JSON.parse(options!.body!));
+        return { ok: true, json: async () => url === "/api/push/config" ? { enabled: true, publicKey: "QQ" } : list };
+      },
+      registration: { pushManager: { subscribe: async () => ({ toJSON: () => ({ endpoint: "https://push.example/new" }) }) } },
+      addEventListener: (name: string, fn: any) => { if (name === "pushsubscriptionchange") changed = fn; },
+      location: { origin: "https://app.example" },
+    };
+    sandbox.self = sandbox;
+    runInContext(readFileSync(join(fileURLToPath(import.meta.url), "../../../public/sw.js"), "utf8"), createContext(sandbox));
+    let done: Promise<void> | undefined;
+    changed({ oldSubscription: { endpoint: "https://push.example/old" }, waitUntil: (p: Promise<void>) => { done = p; } });
+    await done;
+    return sent[0].toggles;
+  };
+  const had = { vorgemerkt: false, tagesueberblick: true, neu: false };
+  assert.deepEqual({ ...await run({ subscriptions: [{ endpoint: "https://push.example/old", toggles: had }] }) }, had);
+  assert.deepEqual({ ...await run({ subscriptions: [] }) }, { vorgemerkt: true, tagesueberblick: false, neu: false });
 });

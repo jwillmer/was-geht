@@ -1199,20 +1199,20 @@ export function eventOff(ev) {
 }
 
 /**
- * What a bell on a Termin promises, in one phrase; null when it only puts it on the list.
- *
- * "Erinnerung" is said only where this phone will ring: `rings` is a phone that allowed
- * notifications. `bell` is a phone with the tray under the bell, which names a marked Termin from
- * the day before. A guest and a paired tablet have neither. After 18 o'clock on the evening
- * before, the reminder has already gone out and is not promised again.
+ * When the reminder for a Termin goes out (18:00 the evening before, src/push/schedule.ts), or
+ * null when that moment has passed.
  */
-export function reminderPhrase(ev, { bell = false, rings = false } = {}, now = new Date()) {
+export function reminderWhen(ev, now = new Date()) {
   const d = dayDiff(ev.next_occurrence, now);
-  if (d === 0) return "läuft heute";
-  if (!bell) return null;
-  if (rings && d === 1 && now.getHours() < 18) return "Erinnerung heute um 18 Uhr";
-  if (rings && d > 1) return "Erinnerung am Vortag um 18 Uhr";
-  return d === 1 ? "steht unter der Glocke" : "am Vortag unter der Glocke";
+  if (d > 1) return "am Vortag um 18 Uhr";
+  return d === 1 && now.getHours() < 18 ? "heute um 18 Uhr" : null;
+}
+
+/** What a bell promises on a phone that `rings` or not; null when it only puts the Termin on the list. */
+export function reminderPhrase(ev, rings, now = new Date()) {
+  if (dayDiff(ev.next_occurrence, now) === 0) return "läuft heute";
+  const when = rings ? reminderWhen(ev, now) : null;
+  return when && `Erinnerung ${when}`;
 }
 
 /** Navigation targets the car park where we have one, and says so when we do not. */

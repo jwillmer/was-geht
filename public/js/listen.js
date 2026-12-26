@@ -29,6 +29,7 @@ import {
 import { markLine, outingRow } from "./cards.js";
 import { CALENDAR_DAYS, eventRow } from "./termine.js";
 import { invalidateNotifs } from "./notifs.js";
+import { checkPhone, reminderLine } from "./reminders.js";
 import { clear, failBlock, fill, h, loadingBlock, openSheet, toast } from "./ui.js";
 
 export async function renderListen(root, { navigate }) {
@@ -151,6 +152,7 @@ async function fillSystemLists(slot, open, navigate) {
     mayUndiscard ? api.listDiscarded() : [],
     // So a Termin the other phone marked is already in this list on the first paint.
     refreshMarks(),
+    checkPhone({ force: true }),
   ]);
   const snoozed = snoozedRes.value ?? [];
   // A mark carries its own title and day, so the list stands without the calendar too.
@@ -214,10 +216,11 @@ async function fillSystemLists(slot, open, navigate) {
     systemCard(
       "Vorgemerkte Termine",
       `${markedEvents().length} gemerkt`,
-      api.guestSession()
-        ? "Termine verschwinden von allein, wenn ihr Tag vorbei ist. Erinnern kann die App nur mit Konto."
-        : "Mit der Glocke gemerkt, für den ganzen Haushalt. Termine verschwinden von allein, wenn ihr Tag "
-          + "vorbei ist. Ob dieses Telefon euch am Vortag erinnert, stellt ihr auf „Termine“ unter der Glocke ein.",
+      [
+        api.guestSession() ? null : "Mit der Glocke gemerkt, für den ganzen Haushalt. ",
+        "Termine verschwinden von allein, wenn ihr Tag vorbei ist. ",
+        markedEvents().length ? reminderLine(() => renderAgain(slot, open, navigate)) : null,
+      ],
       markedRows(events), (row) => navigate(`#/termin/${row.id}`),
       "Nichts vorgemerkt.",
       (row) => ({

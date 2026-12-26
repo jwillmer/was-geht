@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setGuestSession } from "./api.js";
 import {
-  capListItems, guardPush, importCounts, importedLine, importQuestion, isGuestRefusal, overCapLine, postImport, refusalLine, runImport, savedText,
+  capListItems, importCounts, importedLine, importQuestion, isGuestRefusal, overCapLine, postImport, refusalLine, runImport, savedText,
 } from "./guest-ui.js";
 
 /**
@@ -104,23 +104,6 @@ test("only a 401 with reason guest counts as needing an account", () => {
   assert.equal(isGuestRefusal({ status: 403, reason: "guest" }), false);
   assert.equal(isGuestRefusal(undefined), false);
   assert.equal(refusalLine(401, null).includes("abgelaufen"), true);
-});
-
-test("a guest's push switch registers nothing; a signed-in one goes through", async () => {
-  const calls = [];
-  const push = { setToggles: async (kinds, options) => { calls.push(options); return "real"; } };
-  guardPush(push);
-  guardPush(push); // installed once
-  setGuestSession(false);
-  assert.equal(await push.setToggles({}, { register: false }), "real");
-  setGuestSession(true);
-  try {
-    // A register in a guest session would toast; turning off needs no toast and no server.
-    assert.equal(await push.setToggles({}, { register: false }), null);
-  } finally {
-    setGuestSession(false);
-  }
-  assert.equal(calls.length, 1);
 });
 
 test("the places of all lists together are capped at 2000, oldest left out and counted", () => {

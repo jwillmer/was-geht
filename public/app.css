@@ -1058,6 +1058,13 @@ a { color: var(--accent); }
   font-size: var(--fs-xs); line-height: var(--lh-snug);
   color: var(--ink3); text-wrap: pretty;
 }
+/* What else can be done with a place or a Termin, side by side while there is room. */
+.pagelinks { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+.pagelinks > * {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; text-decoration: none;
+}
+
 /* A small action inside a sentence. */
 .linkbtn {
   border: 0; background: none; padding: 6px 0; font: inherit; color: var(--ink3);

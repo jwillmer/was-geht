@@ -28,9 +28,10 @@ import { destroyMap, renderKarte } from "./karte.js";
 import { renderListen } from "./listen.js";
 import { renderEventDetail, renderTermine } from "./termine.js";
 import { bellButton, invalidateNotifs, openNotifs } from "./notifs.js";
+import { checkPhone } from "./reminders.js";
 import { gearIcon, openSettings } from "./settings.js";
 import {
-  ACCOUNT_NEEDED, accountToast, guardPush, isGuestRefusal, offerImport, SIGN_IN_URL, signInButton, takeImportedLine,
+  ACCOUNT_NEEDED, accountToast, isGuestRefusal, offerImport, SIGN_IN_URL, signInButton, takeImportedLine,
 } from "./guest-ui.js";
 import {
   cache, deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
@@ -506,8 +507,6 @@ window.addEventListener("wg:navigate", (e) => {
 // (`paintAnyway`). `loadViewer` never rejects, and offline it answers from its mirror.
 // The outbox is replayed only after it: a household change drops the parked writes of the old
 // household (`followHousehold`), and a replay racing that would land them in the new one.
-// The lock-screen half of the bell needs an account; a guest's switches stay in this browser.
-guardPush();
 
 const whoLooks = () => `${guestSession()} ${isDevice()}`;
 let paintedFor = null;
@@ -533,6 +532,8 @@ loadViewer().then((viewer) => {
   if (!isReloading()) offerImport(viewer);
   mayDrain = !isReloading();
   drain();
+  // Asked ahead, so the first tap on a bell can say at once what this phone will do about it.
+  if (!isReloading()) checkPhone();
 });
 
 // Tag labels come from the server so a renamed payoff does not need a front-end edit.

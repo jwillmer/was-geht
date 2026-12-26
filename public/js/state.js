@@ -893,52 +893,7 @@ export async function unmarkAll() {
   return { removed: all.length - refused.length, failed: refused.length };
 }
 
-// ── what the app is allowed to tell you about ─────────────────────────────────────
-
-const NOTIF_PREFS_KEY = "wg.notifs.v1";
-
-/**
- * The four switches, keyed exactly as `KINDS` in src/push/subscriptions.ts.
- *
- * The names have to match, because these keys are what the browser sends when it registers a
- * subscription and what the server's scheduler reads back. A fifth name invented here would
- * be a switch that silently controls nothing.
- */
-export const NOTIF_PREFS = [
-  ["vorgemerkt", "Vorgemerkte Termine", "Ab dem Vortag hier, auf dem Sperrbildschirm um 18 Uhr."],
-  ["tagesueberblick", "Was heute läuft", "Ein Überblick, nur wenn in der Nähe etwas ist."],
-  ["neu", "Neue Termine in der Nähe", "Sobald ein Verein oder eine Gemeinde etwas einträgt."],
-];
-
-export const notifPrefs = {
-  vorgemerkt: true, tagesueberblick: true, neu: true,
-  // A phone that had the old four switches has `wetterfenster` in its stored object. Spread
-  // last, so it comes back — as a key nothing reads. Harmless, and cheaper than a migration
-  // of localStorage; the server ignores it too, because `readToggles` whitelists KINDS.
-  ...load(NOTIF_PREFS_KEY, {}),
-};
-
-/**
- * Flips a switch here and, if this browser can take push at all, on the server too.
- *
- * `window.wgPush` is the Push API half (public/push-client.js) and is deliberately optional:
- * a browser with no Push API, or a server with no VAPID keys, has none, and the switches
- * still work — they then govern only what the bell shows in-app.
- *
- * The local flip happens first and unconditionally, so the switch never stalls on a round
- * trip. The PROMISE IS RETURNED rather than swallowed: turning the first switch on is what
- * registers this phone, and that can fail for reasons the household has to see — permission
- * refused, no https, no keys on the server. A switch that reads "on" while nothing is
- * registered is the exact failure this app is least allowed to have, so `prefRow` awaits
- * this and puts the switch back if it did not take.
- *
- * Resolves to null when there is nothing to sync to, which is not a failure.
- */
-export function setNotifPref(key, on) {
-  notifPrefs[key] = on;
-  save(NOTIF_PREFS_KEY, notifPrefs);
-  return globalThis.wgPush?.setToggles?.({ ...notifPrefs }, { register: on }) ?? Promise.resolve(null);
-}
+// ── the messages under the bell ───────────────────────────────────────────────────
 
 /**
  * Which of today's messages have been swiped away.
