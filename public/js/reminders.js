@@ -8,7 +8,7 @@
  *
  * The question is put once, at the first bell on a phone that could ring, and the browser's own
  * permission prompt comes only after a "Ja, erinnern". Anybody who lets the question pass keeps
- * the switch under the bell.
+ * the switch under the bell. Only a failure that was nobody's no lets it be put again.
  */
 
 import { guestSession } from "./api.js";
@@ -108,6 +108,7 @@ export async function switchKind(kind, on) {
       if (phone.way === "on") phone = { ...phone, way: "ask" };
     }
   } catch (err) {
+    if (on && !refused(err)) forgetAsked();
     phone = globalThis.Notification?.permission === "denied"
       ? { way: "blocked", toggles: NOTHING_ON }
       : { ...phone, toggles: { ...phone.toggles, [kind]: before } };
@@ -166,6 +167,12 @@ const setAsked = () => {
   try { localStorage.setItem(ASKED_KEY, "1"); } catch { /* asked again on the next page load, then */ }
 };
 
+/** It was a technical failure, not a no: the next bell asks once more. */
+const forgetAsked = () => {
+  askedNow = false;
+  try { localStorage.removeItem(ASKED_KEY); } catch { /* nothing was stored either */ }
+};
+
 /** The line under a marked Termin. */
 export const markNote = (ev) => ["Vorgemerkt", eventOff(ev) ? null : reminderPhrase(ev, ringsFor("vorgemerkt"))]
   .filter(Boolean).join(" · ");
@@ -206,8 +213,10 @@ async function remindHere(after, ev = null) {
     await switchKind("vorgemerkt", true);
     toast(`Gut. Wir erinnern euch ${(ev && reminderWhen(ev)) ?? "am Vortag um 18 Uhr"}.`);
   } catch (err) {
-    if (!refused(err)) toast(pushMessage(err));
-    else if (ev) toast("Ohne Erlaubnis können wir nicht erinnern. Der Termin steht unter Listen.", hasCalendarFile(ev) ? toCalendar(ev) : null, 8000);
+    if (!refused(err)) {
+      toast(`Erinnern klappt auf diesem Telefon gerade nicht. ${ev ? "Der Termin ist vorgemerkt." : "Nutzt den Kalender."}`,
+        ev && hasCalendarFile(ev) ? toCalendar(ev) : null, 8000);
+    } else if (ev) toast("Ohne Erlaubnis können wir nicht erinnern. Der Termin steht unter Listen.", hasCalendarFile(ev) ? toCalendar(ev) : null, 8000);
     else toast("Ohne Erlaubnis können wir nicht erinnern. Nutzt den Kalender.");
   }
   after?.();

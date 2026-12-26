@@ -95,6 +95,20 @@ test("the first switch registers for that kind alone, and one that is refused go
   assert.equal(kindOn("vorgemerkt"), true);
 });
 
+test("after a failure the next bell asks again, after a no it does not", async () => {
+  for (const [thrown, offer] of [
+    ["Registration failed - push service error", "ask"],
+    ["GET /api/push/config -> 502", "ask"],
+    ["Benachrichtigungen wurden nicht erlaubt.", "calendar"],
+  ]) {
+    stored.clear();
+    await phoneIs({});
+    globalThis.wgPush.setToggles = async () => { throw new Error(thrown); };
+    await assert.rejects(switchKind("vorgemerkt", true));
+    assert.equal(markedLine(ev, NOW).offer, offer, thrown);
+  }
+});
+
 test("a phone that cannot be asked about keeps what was known, and promises nothing new", async () => {
   await phoneIs({});
   globalThis.wgPush = { state: async () => { throw new Error("offline"); } };
