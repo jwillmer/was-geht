@@ -195,6 +195,14 @@ test("discard and undiscard as a non-owner (app.ts)", () => {
   });
 });
 
+test("why a place was sorted out goes along to the account, as long as the import takes it", () => {
+  const { g } = store();
+  g.discard(3, "too_far", "zu steil");
+  g.discard(4, "too_far", "x".repeat(300));
+  g.discard(5, "too_far");
+  assert.deepEqual(g.exportForImport().payload.discards.map((d) => d.note), ["zu steil", "x".repeat(200), undefined]);
+});
+
 test("facts answer like setFacts and overlay the card (facts.ts, outings.ts)", () => {
   const { g } = store();
   assert.deepEqual(g.patchFacts(1, { nope: 1 }), {
@@ -328,7 +336,7 @@ function assertImportPayload(p) {
     assert.match(v.visitedOn, /^\d{4}-\d{2}-\d{2}$/);
   }
   for (const s of p.snoozes) { keys(s, ["outingId", "until"]); int(s.outingId); iso(s.until); }
-  for (const d of p.discards) { keys(d, ["outingId", "reason"]); int(d.outingId); }
+  for (const d of p.discards) { keys(d, ["outingId", "reason"], ["note"]); int(d.outingId); }
   for (const x of p.people) {
     keys(x, ["name", "role"], ["bornYear", "guest", "likes", "note"]);
     assert.ok(x.role === "kid" || x.role === "adult");

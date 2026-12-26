@@ -35,6 +35,9 @@ const SNOOZE_DAYS = 60;
 /** How many opened places and events are kept for "Zuletzt angesehen"; src/core/interactions.ts. */
 const RECENT_KEEP = 60;
 
+/** The longest note on a sorted-out place the import takes; src/core/guest-types.ts. */
+const IMPORT_NOTE_MAX = 200;
+
 /** The longest visit note an account takes; src/core/limits.ts. */
 const MAX_VISIT_NOTE = 5_000;
 
@@ -867,8 +870,12 @@ export function createGuestStore({
         kidsAges: v.kidsAges,
       })),
       snoozes: activeSnoozes(doc).map((s) => ({ outingId: s.outingId, until: s.until })),
-      // The note stays here: the import's GuestDiscard has no field for it.
-      discards: doc.discards.map((d) => ({ outingId: d.outingId, reason: d.reason })),
+      discards: doc.discards.map((d) => ({
+        outingId: d.outingId,
+        reason: d.reason,
+        // A longer note would have the import refuse the whole entry.
+        ...(typeof d.note === "string" ? { note: d.note.slice(0, IMPORT_NOTE_MAX) } : {}),
+      })),
       people: [...doc.people]
         .sort((a, b) => (a.guest - b.guest) || (a.sortOrder - b.sortOrder))
         .map((p) => ({ name: p.name, role: p.role, bornYear: p.bornYear, guest: p.guest, likes: [...p.likes], note: p.note })),
