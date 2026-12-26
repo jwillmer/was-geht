@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
-import { clientAddress, forwardedProto, requestIsSecure, requestOrigin } from "./origin.ts";
+import { clientAddress, clientIpHeaderFrom, forwardedProto, requestIsSecure, requestOrigin } from "./origin.ts";
 
 /** Only the headers are read, so a bare object is the whole of a request here. */
 const req = (headers: Record<string, string>): IncomingMessage =>
@@ -106,4 +106,26 @@ test("without a forwarded header the client is the socket's peer", () => {
   assert.equal(clientAddress(peer({}, "192.168.1.50")), "192.168.1.50");
   assert.equal(clientAddress(peer({ "x-forwarded-for": " , " }, "192.168.1.50")), "192.168.1.50");
   assert.equal(clientAddress(peer({}, undefined)), "unknown");
+});
+
+test("behind a CDN the client is the one its own header names, and only when that is configured", (t) => {
+  const visitor = peer({ "x-forwarded-for": "198.51.100.1", "cf-connecting-ip": "203.0.113.9" }, "172.18.0.2");
+  assert.equal(clientAddress(visitor, null), "198.51.100.1", "off by default: anybody can write that header");
+  assert.equal(clientAddress(visitor, "cf-connecting-ip"), "203.0.113.9");
+  assert.equal(clientAddress(peer({ "cf-connecting-ip": "2001:db8::7" }, "x"), "cf-connecting-ip"), "2001:db8::7");
+  // Missing or not an address: as without the setting.
+  for (const bad of ["", "nonsense", "1.2.3.4, 5.6.7.8"]) {
+    assert.equal(
+      clientAddress(peer({ "x-forwarded-for": "198.51.100.1", "cf-connecting-ip": bad }, "x"), "cf-connecting-ip"),
+      "198.51.100.1",
+      bad,
+    );
+  }
+
+  const error = t.mock.method(console, "error", () => {});
+  assert.equal(clientIpHeaderFrom(undefined), null);
+  assert.equal(clientIpHeaderFrom(" CF-Connecting-IP "), "cf-connecting-ip");
+  assert.equal(error.mock.callCount(), 0);
+  assert.equal(clientIpHeaderFrom("cf connecting ip"), null);
+  assert.equal(error.mock.callCount(), 1, "a typo is said, not guessed at");
 });

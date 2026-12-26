@@ -48,8 +48,19 @@ has to do four things:
 1. Terminate TLS for your hostname and forward to port **8735** of the container.
 2. Set `X-Forwarded-Proto: https`.
 3. Pass the original `Host` header through unchanged.
-4. Append the caller's address to `X-Forwarded-For`. The limits on pairing codes count by its last
-   entry.
+4. Append the caller's address to `X-Forwarded-For`. The limits on pairing codes and invite codes
+   count by its last entry.
+
+**Behind Cloudflare or another CDN** that last entry is the CDN's address, shared by many visitors,
+so one person's wrong codes would lock out others. Name the header in which the CDN passes the
+visitor's address:
+
+```
+WASGEHT_CLIENT_IP_HEADER=cf-connecting-ip   # default unset
+```
+
+Set it only when every request comes through that CDN. Whoever reaches the proxy or port 8735 past
+it can write any address into the header, so neither may be reachable from the internet directly.
 
 Some proxies do all of this by default, others (nginx) need the headers set explicitly.
 
@@ -258,7 +269,7 @@ not to the Google sign-in, and its dead cookie is cleared there.
    same list issues a fresh one. Redeeming a fresh code replaces the device's old cookie.
 
 https only: the device cookie is `Secure`, so pairing over the plain-http port (8735) cannot
-work, and `/koppeln` says so there. Failed codes are rate-limited: 20 an hour per caller address (the last `X-Forwarded-For` hop, the one your proxy appends), 1000 an hour in all, then 429.
+work, and `/koppeln` says so there. Failed codes are rate-limited: 20 an hour per caller address (see "Behind a reverse proxy"), 1000 an hour in all, then 429.
 
 **What a device may do:** browse everything a person can see (places, Termine, the map, lists,
 the selection page below), record a visit ("Wir waren da"), favourite a place and put it into
