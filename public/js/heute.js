@@ -396,13 +396,13 @@ function drawDeck(view, ctx) {
       }, h("b", "Nicht heute"), h("small", "kommt zurück")),
       h("button.details", {
         type: "button", disabled: !current,
-        onclick: () => current && navigate(isEvent(current) ? `#/termin/${current.id}` : `#/ort/${current.slug}`),
+        onclick: () => current && navigate(pageOf(current)),
       }, "Details"),
       // An event has no navigable venue — the coordinate on the row is the municipality's —
       // so the commitment it can honestly ask for is a mark, not a route.
       h("button.take", {
         type: "button", disabled: !current,
-        onclick: () => current && take(current, view, ctx),
+        onclick: () => current && take(current, view, ctx, { open: true }),
       }, isEvent(current)
         ? h("b", marked ? "Vorgemerkt" : "Vormerken")
         : h("b", "Da fahren wir hin"),
@@ -417,6 +417,8 @@ function drawDeck(view, ctx) {
 
   clear(view).append(box);
 }
+
+const pageOf = (card) => (isEvent(card) ? `#/termin/${card.id}` : `#/ort/${card.slug}`);
 
 /** The next page of the stack; redraws only when somebody is waiting at its end. */
 function fetchMore(deckEl, view, ctx) {
@@ -584,7 +586,7 @@ function bindSwipe(card, inner, outing, view, ctx) {
     const tapped = x0 !== null && !moved;
     end();
     if (!tapped) return;
-    ctx.navigate(isEvent(outing) ? `#/termin/${outing.id}` : `#/ort/${outing.slug}`);
+    ctx.navigate(pageOf(outing));
   });
   inner.addEventListener("pointercancel", end);
 }
@@ -641,9 +643,13 @@ async function dismiss(outing, view, ctx) {
   }
 }
 
-/** "Da fahren wir hin": a favourite both phones see, plus the route when you want it. */
-async function take(outing, view, ctx) {
-  const repaint = redrawer(view, ctx);
+/**
+ * "Da fahren wir hin": a favourite both phones see. The button (`open`) goes on to the place's own
+ * page, where the way there is, and "Zurück" comes back to the next card; a swipe only saves and
+ * goes on with the stack.
+ */
+async function take(outing, view, ctx, { open = false } = {}) {
+  const goOn = open ? () => ctx.navigate(pageOf(outing)) : redrawer(view, ctx);
 
   // Favourites are a collection of outing ids, and an event is not one. What an event can be
   // is marked — which is the same commitment expressed against the only thing it has, a date.
@@ -657,24 +663,25 @@ async function take(outing, view, ctx) {
     if (on) unseeNotifs();
     invalidateNotifs();
     decide(outing, "ja");
-    repaint();
+    // Taken off again: there is nothing to go to.
+    if (on) goOn();
+    else redrawer(view, ctx)();
     sayMarked(outing, on);
     return;
   }
 
   decide(outing, "ja");
-  repaint();
+  goOn();
 
+  // The page has the same button, at its foot.
+  const navi = open ? null : {
+    label: "Navi",
+    run: () => window.open(navTarget(outing).url, "_blank", "noopener"),
+  };
   try {
     await setFavourite(outing, true);
-    toast(`„${outing.name}“ ist gemerkt.`, {
-      label: "Navi",
-      run: () => window.open(navTarget(outing).url, "_blank", "noopener"),
-    });
+    toast(`„${outing.name}“ ist gemerkt.`, navi);
   } catch {
-    toast(`„${outing.name}“ konnte nicht gemerkt werden.`, {
-      label: "Navi",
-      run: () => window.open(navTarget(outing).url, "_blank", "noopener"),
-    });
+    toast(`„${outing.name}“ konnte nicht gemerkt werden.`, navi);
   }
 }
