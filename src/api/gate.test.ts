@@ -702,7 +702,7 @@ test("town and the text search answer the read key exactly as they answer the ho
   for (const headers of [bearer(READ_TOKEN), { cookie }]) {
     const zoo = await get("/api/outings?q=Zoo&semantic=0", headers);
     assert.deepEqual((zoo.items as Array<{ id: number }>).map((o) => o.id), [9101]);
-    assert.equal(zoo.search, "text");
+    assert.equal(zoo.search, "synonym");
     const town = await get("/api/outings?town=tuebingen", headers);
     const [gehege] = town.items as Array<Record<string, unknown>>;
     assert.equal((town.items as unknown[]).length, 1);
