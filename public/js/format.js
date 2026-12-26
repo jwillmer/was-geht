@@ -264,8 +264,9 @@ function admissionText(admission, facts) {
     case "price": {
       const amounts = [euro(adult), child === null ? null : `Kind ${child === 0 ? "kostenlos" : euro(child)}`]
         .filter(Boolean).join(" · ");
-      // The words are worth reading only when they carry an amount of their own.
-      const words = parseEuroCents(note) === null ? null : note;
+      // The words are worth reading only when they carry an amount of their own, and were written
+      // for people: OpenStreetMap's "4.50 EUR/person;3.50 EUR/child" was not.
+      const words = parseEuroCents(note) === null || (adult !== null && /EUR\//.test(note)) ? null : note;
       return [amounts, words].filter(Boolean).join("\n") || "kostet etwas, den Betrag kennen wir nicht";
     }
     case "usually_charged": return "wissen wir nicht. Solche Orte kosten oft etwas.";

@@ -1338,7 +1338,7 @@ a { color: var(--accent); }
 /* A line of type that stands alone under something, not inside it. */
 .hint {
   font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
-  color: var(--ink3); text-wrap: pretty;
+  color: var(--ink3); text-wrap: pretty; padding: 0 var(--pad) var(--sp-6);
 }
 
 /* ── wider than a phone ──────────────────────────────────────────────────────────

@@ -261,6 +261,7 @@ test("a place is called kostenlos only where that is recorded, and „Nur kosten
     [{ admission: "price", cost_adult_cents: 600, cost_child_cents: 350 }, "Eintritt 6 €", "6 € · Kind 3,50 €", false, true],
     [{ admission: "price", cost_adult_cents: 1200, cost_child_cents: 0 }, "Eintritt 12 €", "12 € · Kind kostenlos", false, false],
     [{ admission: "price", cost_note: "Erwachsene 4,50 €, Kinder 2 €" }, "Eintritt 4,50 €", "Erwachsene 4,50 €, Kinder 2 €", false, true],
+    [{ admission: "price", cost_adult_cents: 450, cost_note: "4.50 EUR/person;3.50 EUR/child" }, "Eintritt 4,50 €", "4,50 €", false, true],
     [{ admission: "price", cost_note: "kostenpflichtig, Betrag unbekannt" }, "Eintritt", "kostet etwas, den Betrag kennen wir nicht", false, false],
     [{ admission: "open_ground" }, "", "wissen wir nicht", true, true],
     [{ admission: "usually_charged" }, "Eintritt möglich", "wissen wir nicht. Solche Orte kosten oft etwas.", false, false],

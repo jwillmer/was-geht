@@ -222,7 +222,9 @@ async function fillSystemLists(slot, open, navigate) {
       [
         api.guestSession() ? null : "Mit der Glocke gemerkt, für den ganzen Haushalt. ",
         "Termine verschwinden von allein, wenn ihr Tag vorbei ist. ",
-        markedEvents().length ? reminderLine(() => renderAgain(slot, open, navigate)) : null,
+        markedEvents().length
+          ? h("span", { style: "display:block" }, reminderLine(() => renderAgain(slot, open, navigate)))
+          : null,
       ],
       markedRows(events), (row) => navigate(`#/termin/${row.id}`),
       "Nichts vorgemerkt.",
