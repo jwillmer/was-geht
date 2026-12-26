@@ -142,6 +142,7 @@ import {
   requestUrl,
 } from "./http.ts";
 import { eventIcs } from "./ics.ts";
+import { entryPage, withPage } from "./pages.ts";
 import { LEGAL_CLEAN_URLS, LEGAL_PAGES } from "./legal.ts";
 import { createStaticFiles, serveMedia, type StaticFiles } from "./static.ts";
 import { serveTiles } from "./tiles.ts";
@@ -1084,6 +1085,18 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     });
     res.end(eventIcs(event, new Date()));
     return;
+  }
+
+  // A place or a Termin by its address, with what a link preview, a search engine or an assistant
+  // reads before any script runs. Only where strangers may use the app; the app itself starts
+  // from the same page either way.
+  if (auth.publicMode === true && !signedOut && (req.method === "GET" || req.method === "HEAD")) {
+    const page = entryPage(app.publicDb, path, { origin: config.appOrigin });
+    if (page !== null) {
+      const shell = await app.files.page("index.html");
+      await app.files.answer(req, res, withPage(shell, page), page.found ? 200 : 404);
+      return;
+    }
   }
 
   if (!path.startsWith("/api/")) {

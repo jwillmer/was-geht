@@ -102,6 +102,8 @@ export type StaticFiles = {
   serve(url: URL, req: IncomingMessage, res: ServerResponse, opts: { shell: boolean }): Promise<boolean>;
   /** One of our pages as text, for the routes that answer it themselves. Throws when it is missing. */
   page(name: string): Promise<string>;
+  /** Answers with a page a route has written itself, as `serve` answers with a file. */
+  answer(req: IncomingMessage, res: ServerResponse, html: string, status?: number): Promise<void>;
 };
 
 export function createStaticFiles({ publicDir, origin }: {
@@ -143,7 +145,8 @@ export function createStaticFiles({ publicDir, origin }: {
         unreadable.add(file);
       }
     }));
-    return urls;
+    // Always in the same order, whichever file was read first: the page's ETag hangs on it.
+    return new Map([...urls].sort(([a], [b]) => (a < b ? -1 : 1)));
   }
 
   /** Without a trailing slash, safe inside an HTML attribute. */
@@ -199,10 +202,13 @@ export function createStaticFiles({ publicDir, origin }: {
     return true;
   }
 
-  return { serve, page };
+  const answer = (req: IncomingMessage, res: ServerResponse, html: string, status = 200): Promise<void> =>
+    send(req, res, Buffer.from(html), MIME[".html"]!, "no-cache", status);
+
+  return { serve, page, answer };
 }
 
-async function send(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string, cache: string): Promise<void> {
+async function send(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string, cache: string, status = 200): Promise<void> {
   // Content-addressed rather than mtime-based: a `docker compose up --build` rewrites every
   // mtime in the image and would invalidate the whole bundle on a build that changed one
   // stylesheet. The hash only changes when the bytes do. Weak, because the packed and the plain
@@ -212,7 +218,7 @@ async function send(req: IncomingMessage, res: ServerResponse, body: Buffer, typ
   // `no-cache` means "ask before reusing", so the phone DOES ask — and until now the answer
   // was always the whole file again. 657 KB of unchanged JavaScript and CSS came back on
   // every visit, over the house wifi, to a device that already had all of it.
-  if (etagMatches(req.headers["if-none-match"], etag)) {
+  if (status === 200 && etagMatches(req.headers["if-none-match"], etag)) {
     res.writeHead(304, { etag, "cache-control": cache });
     res.end();
     return;
@@ -232,12 +238,12 @@ async function send(req: IncomingMessage, res: ServerResponse, body: Buffer, typ
   if (COMPRESSIBLE.test(type) && body.length >= 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
     const packed = await gzipAsync(body);
     headers["content-encoding"] = "gzip";
-    res.writeHead(200, headers);
+    res.writeHead(status, headers);
     res.end(packed);
     return;
   }
 
-  res.writeHead(200, headers);
+  res.writeHead(status, headers);
   res.end(body);
 }
 
