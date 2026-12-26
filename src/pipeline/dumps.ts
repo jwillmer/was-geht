@@ -133,7 +133,7 @@ export async function writeDumps(
   };
 
   const collections: Record<DumpKind, { type: "FeatureCollection"; features: unknown[] }> = {
-    places: toGeoJson(all("places", (offset) => publicPlaces(db, { limit: MAX_PUBLIC_LIMIT, offset }, ctx))),
+    places: toGeoJson(all("places", (offset) => publicPlaces(db, { memorials: true, limit: MAX_PUBLIC_LIMIT, offset }, ctx))),
     events: toGeoJson(all("events", (offset) => publicEvents(db, { limit: MAX_PUBLIC_LIMIT, offset }, ctx))),
   };
 

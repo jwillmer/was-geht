@@ -21,7 +21,7 @@ import {
   type PlaceQuery,
 } from "../core/public.ts";
 import { ADMISSIONS } from "../core/admission.ts";
-import { LICENCE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE } from "../core/public-types.ts";
+import { LICENCE, MEMORIAL_NOTE, PUBLIC_KEYS_EVENT, PUBLIC_KEYS_PLACE, type PublicPlace } from "../core/public-types.ts";
 
 /**
  * The open HTTP API, `/api/public/v1/*`: the corpus as a stranger may read it.
@@ -113,7 +113,13 @@ function send(
  * What an answer says about the question, beside the data: parameters this API does not have, and
  * why a list came back empty. Only there when there is something to say.
  */
-type Remarks = { ignored?: string[]; hint?: string };
+type Remarks = { ignored?: string[]; hint?: string; note?: string };
+
+/** The remark an answer with a memorial of violence carries, for a reader that skips the field. */
+const memorialNote = (places: PublicPlace[]): Remarks => {
+  const names = places.filter((p) => p.memorial).map((p) => p.name);
+  return names.length > 0 ? { note: `${names.join(", ")}: ${MEMORIAL_NOTE}` } : {};
+};
 
 const envelope = (data: unknown, remarks: Remarks = {}) => ({ licence: LICENCE, ...remarks, data });
 const problem = (message: string) => ({ licence: LICENCE, error: message });
@@ -354,6 +360,10 @@ const PLACE_PROPS: Record<(typeof PUBLIC_KEYS_PLACE)[number], unknown> = {
   walk_km: nullable("number"),
   ascent_m: nullable("number"),
   look_at_only: { type: "boolean", description: "true: nothing recorded there for a child to do; a place to look at." },
+  memorial: {
+    type: "boolean",
+    description: `true: ${MEMORIAL_NOTE} Lists hold one only when q names it; the downloads hold all.`,
+  },
   seasonal: { type: "boolean", description: "false means nothing is recorded, not that it is open all year." },
   tags: { type: "array", items: str, description: "Tag keys; /tags maps them to labels." },
   endorsement: {
@@ -481,6 +491,7 @@ const enveloped = (data: unknown) => ({
             items: str,
             description: "Query parameters this route does not have. The answer is NOT filtered by them.",
           },
+          note: { type: "string", description: "What must be said about a place in this answer: that it is a memorial site." },
           hint: { type: "string", description: "Only on an empty list: why nothing matched and what to try." },
           data,
         },
@@ -760,13 +771,13 @@ function route(req: IncomingMessage, res: ServerResponse, ctx: PublicApiContext,
     };
     const geo = geojsonWanted(q);
     const page = publicPlaces(db, query, builder);
-    const hint = page.total === 0 ? { hint: placesHint(db, query) } : {};
+    const hint = page.total === 0 ? { hint: placesHint(db, query) } : memorialNote(page.items);
     return geo ? sendGeoJson(req, res, origin, page, toGeoJson(page.items), { ...remarks, ...hint }) : ok(page, hint);
   }
   if (sub.startsWith("/places/")) {
     const key = segment(sub.slice("/places/".length));
     const place = key === null ? null : publicPlace(db, key, builder);
-    return place ? ok(place) : notFound("no such place");
+    return place ? ok(place, memorialNote([place])) : notFound("no such place");
   }
 
   if (sub === "/events") {

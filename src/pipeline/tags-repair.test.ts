@@ -10,13 +10,13 @@ import {
   type AnchorRow,
   clusterAnchors,
   derivedTags,
-  isMemorialOfViolence,
   isResidenceCastle,
   LEGACY_CLUSTER_EVIDENCE,
 } from "./stages/cluster.ts";
 import { repairTags } from "./stages/tags-repair.ts";
 import { payoffFromName } from "./taxonomy.ts";
 import { HOUSEHOLD_USER_ID } from "../db/index.ts";
+import { isMemorialOfViolence } from "../core/memorial.ts";
 import { countOutings, listOutings } from "../core/outings.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
@@ -263,6 +263,9 @@ test("q=Burg finds a ruin by the burg theme the repair wrote; a look-at-only mem
   assert.deepEqual(found({ q: "Ruine" }), ["Hohenurach"]);
   assert.equal(countOutings(db, HOUSEHOLD_USER_ID, { q: "Burg" }), 1, "the count agrees");
   assert.deepEqual(found({ q: "Grafeneck" }), [], "look-at-only stays off the deck by default");
+  for (const stack of [{}, { maxDriveMinutes: 60 }, { payoff: ["klettern"] }, { payoff: ["aussicht"] }]) {
+    assert.ok(!found(stack).includes("Tötungsanstalt Grafeneck"), JSON.stringify(stack));
+  }
   assert.deepEqual(found({ q: "Grafeneck", includeLookAtOnly: true }), ["Tötungsanstalt Grafeneck"]);
 });
 

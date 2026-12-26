@@ -110,7 +110,7 @@ function placeFacts(db: Db, p: PublicPlace): Fact[] {
   const months = f.season_mask === null ? [] : MONTHS.filter((_, i) => f.season_mask! & (1 << i));
   const recorded = (label: string, value: string | null): Fact[] => (value === null ? [] : [{ label, value }]);
   return [
-    ...recorded("Was es dort gibt", p.tags.map((t) => labels.get(t) ?? t).join(", ") || null),
+    ...recorded("Was es dort gibt", p.memorial ? null : p.tags.map((t) => labels.get(t) ?? t).join(", ") || null),
     admissionFact(p),
     { label: "Öffnungszeiten", value: f.opening_hours === null ? null : `${f.opening_hours} (Schreibweise von OpenStreetMap)` },
     ...recorded("Saison", months.length > 0 && months.length < 12 ? months.join(", ") : null),
@@ -204,8 +204,9 @@ function figure(photo: PublicPhoto | null, alt: string, caption: string): string
 
 const article = (parts: string[]): string => `<article class="pad">\n${parts.filter((p) => p !== "").join("\n")}\n</article>`;
 
-const FOOT = `<p>${esc(LICENCE.attribution)}. Die Daten sind offen (<a href="${esc(LICENCE.url)}">${esc(LICENCE.id)}</a>), `
-  + `mehr unter <a href="/daten">Offene Daten</a>. <a href="/">Weitere Ausflüge mit Kindern</a></p>`;
+const LICENCE_LINE = `${esc(LICENCE.attribution)}. Die Daten sind offen (<a href="${esc(LICENCE.url)}">${esc(LICENCE.id)}</a>), `
+  + `mehr unter <a href="/daten">Offene Daten</a>.`;
+const FOOT = `<p>${LICENCE_LINE} <a href="/">Weitere Ausflüge mit Kindern</a></p>`;
 
 /** The app's own origin without a trailing slash, as `core/public.ts` builds its links. */
 const trimmed = (ctx: PublicContext): string => (ctx.origin ?? "").replace(/\/+$/, "");
@@ -221,8 +222,9 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
   const photo = ownPhoto(p.photos, origin);
   const where = [p.municipality, p.district].filter((s) => s !== null).join(", ");
   const drive = p.drive_minutes_from_eningen === null ? "" : `${p.drive_minutes_from_eningen} Minuten ${FROM}.`;
-  const lookOnly = p.look_at_only ? "Zum Anschauen: Es ist nicht bekannt, dass Kinder dort etwas machen können." : "";
-  const intro = [where && `${where}.`, drive].filter((s) => s !== "").join(" ");
+  const memorial = p.memorial ? "Eine Gedenkstätte, kein Ausflug mit kleinen Kindern." : "";
+  const lookOnly = p.look_at_only && !p.memorial ? "Zum Anschauen: Es ist nicht bekannt, dass Kinder dort etwas machen können." : "";
+  const intro = [memorial, where && `${where}.`, drive].filter((s) => s !== "").join(" ");
   const sources = p.sources.slice(0, 8).map((s) => {
     const name = [s.title, s.attribution].filter((t) => t !== null).join(", ") || s.kind;
     const url = webUrl(s.url);
@@ -234,11 +236,12 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
     head: headOf({
       title: inTown(p.name, p.municipality),
       preview: inTown(p.name, p.municipality),
-      description: shorten([p.summary ?? "", intro].filter((s) => s !== "").join(" ") || p.name, 220),
+      // What the place is stands first where it must not be cut off.
+      description: shorten((p.memorial ? [intro, p.summary ?? ""] : [p.summary ?? "", intro]).filter((s) => s !== "").join(" ") || p.name, 220),
       url: p.app_url,
       origin,
       photo: photo && { url: photo.url, alt: `Foto von ${p.name}`, credit: creditOf(photo) },
-      ld: {
+      ld: p.memorial ? null : {
         "@context": "https://schema.org",
         "@type": "TouristAttraction",
         name: p.name,
@@ -260,7 +263,7 @@ function placePage(db: Db, p: PublicPlace, ctx: PublicContext): EntryPage {
       `<h2>Was bekannt ist</h2>`,
       factList(placeFacts(db, p)),
       sources.length > 0 ? `<h2>Quellen</h2>\n<ul>${sources.join("")}</ul>` : "",
-      FOOT,
+      p.memorial ? `<p>${LICENCE_LINE}</p>` : FOOT,
     ]),
   };
 }

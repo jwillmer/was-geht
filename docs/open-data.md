@@ -51,6 +51,12 @@ photos and a link into the app (`app_url`, `/termine/<id>`). Events cover the to
 whose calendars we read, listed under `/hosts`, and no others: an empty answer does not mean that
 nothing is on.
 
+**Memorials of violence** (a former killing centre, a war memorial) are in the data and marked
+`memorial: true`. The lists of the API and the MCP server leave them out, whatever the filter,
+unless `q` names one, because those lists are read out to families looking for a day out. A lookup by
+id, slug or name finds them, with a `note` that says what the place is, and the dumps hold them all.
+The site map leaves them out.
+
 **Hosts and tags** — the event sources and the payoff taxonomy, so filters can be built.
 
 **What is never in it.** No household data of any kind (visits, ratings, notes, lists,
@@ -72,6 +78,7 @@ Fields that are easy to misread:
 | `facts.*` | `null` is unknown, never "no". Flags are `0` no and `1` yes; `shade` also has `2`, which is yes too. No place has an age (`age_min`, `age_max`) today. |
 | `facts.indoor` | `1` recorded as indoors, `0` recorded as outdoors, `null` not looked at, which is most places. |
 | `look_at_only` | `true`: nothing is recorded there for a child to do. |
+| `memorial` | `true`: a site that remembers violence, not an outing with small children. Say so when you name it. |
 | `seasonal` | `false`: no season is recorded. It does not mean open all year. |
 | `endorsement` | 0 to 10: how strongly independent sources vouch for the place. Not a visitor rating. |
 | `drive_minutes_from_eningen` | By car from Eningen unter Achalm. For an event it leads to the municipality's centre unless `coord_precision` is `venue`. |
