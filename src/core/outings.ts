@@ -1129,11 +1129,13 @@ export function addToCollection(
   via?: string,
 ): boolean {
   const owned = db
-    .prepare(`SELECT 1 FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
-    .get(collectionId, userId);
+    .prepare(`SELECT kind FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+    .get(collectionId, userId) as { kind: string } | undefined;
   if (owned === undefined) return false;
 
-  if (listItemRows(db, householdOf(db, userId)) >= MAX_LIST_ITEMS) {
+  if (db.prepare("SELECT 1 FROM collection_item WHERE collection_id = ? AND outing_id = ?").get(collectionId, outingId)) return true;
+  // Never the favourites: the star has to work whatever else is full.
+  if (owned.kind !== "favourites" && listItemRows(db, householdOf(db, userId)) >= MAX_LIST_ITEMS) {
     throw new LimitError(409, `In euren Listen sind schon ${MAX_LIST_ITEMS} Orte. Mehr geht nicht.`);
   }
   db.prepare(

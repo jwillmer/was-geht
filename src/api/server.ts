@@ -329,8 +329,9 @@ const assistKeyLimit = keyedRateLimiter(ASSIST_WRITES_PER_HOUR, 3_600_000);
 const redeemFailureLimit = pairingFailureLimit();
 /** Wrong household invite codes (preview and join together), the same limits, counted apart. */
 const inviteFailureLimit = pairingFailureLimit();
-/** Everything a signed-in account or its devices write. */
+/** Everything a signed-in account or its devices write, and apart from it what the pages report by themselves. */
 const accountWrites = writeLimiter();
+const accountReports = writeLimiter();
 /** Test notifications: 5 in ten minutes for each account. */
 const pushTestLimit = keyedRateLimiter(5, 600_000);
 
@@ -1306,7 +1307,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   if (viewer !== null && path.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(req.method ?? "")) {
-    const retryAfterSeconds = accountWrites(viewer.userId, Date.now());
+    const retryAfterSeconds = (path === "/api/interactions" ? accountReports : accountWrites)(viewer.userId, Date.now());
     if (retryAfterSeconds > 0) {
       res.setHeader("retry-after", String(retryAfterSeconds));
       json(res, 429, { error: "Zu viele Änderungen auf einmal. Bitte kurz warten.", retryAfterSeconds });

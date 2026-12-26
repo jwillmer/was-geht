@@ -13,7 +13,7 @@ import type { Db } from "../db/index.ts";
  */
 export const MAX_VISITS = 10_000;
 export const MAX_LISTS = 200;
-/** Places in all lists of a household together. */
+/** Places in a household's own lists together. The favourites hold each place once and need no cap. */
 export const MAX_LIST_ITEMS = 10_000;
 export const MAX_PEOPLE = 100;
 /** "Zuletzt angesehen": the oldest go first, nothing is refused. */
@@ -44,7 +44,7 @@ export const listItemRows = (db: Db, householdId: number): number =>
     db
       .prepare(
         `SELECT count(*) AS n FROM collection_item ci JOIN collection c ON c.id = ci.collection_id
-          WHERE c.household_id = ?`,
+          WHERE c.household_id = ? AND c.kind <> 'favourites'`,
       )
       .get(householdId) as { n: number }
   ).n;

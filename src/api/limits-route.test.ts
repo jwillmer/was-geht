@@ -125,15 +125,15 @@ test("test notifications are limited for each account apart", async () => {
 });
 
 /** A published place, for the writes that need one. */
-function place(dbPath: string): number {
+function place(dbPath: string, slug = "teich"): number {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA busy_timeout = 5000");
   const id = Number(
     db.prepare(
       `INSERT INTO outing (slug, name, name_norm, lat, lon, geohash7, status, discovery,
                            drive_minutes, field_layers, extras, created_at, updated_at)
-       VALUES ('teich', 'Teich', 'teich', 48.5, 9.2, 'u0w0000', 'published', 'manual', 10, '{}', '{}', ?, ?)`,
-    ).run(NOW, NOW).lastInsertRowid,
+       VALUES (?, 'Teich', 'teich', 48.5, 9.2, 'u0w0000', 'published', 'manual', 10, '{}', '{}', ?, ?)`,
+    ).run(slug, NOW, NOW).lastInsertRowid,
   );
   db.close();
   return id;
@@ -189,6 +189,28 @@ test("one account can fill neither the lists nor the roster without end, and oth
   assert.equal((await post(cookie, "/api/people", { name: "Noch jemand", role: "adult" })).status, 409);
   assert.equal((await post(cookie, "/api/favourites")).status, 200, "the star still works");
   assert.equal((await post(partner, "/api/collections", { name: "Herbst" })).status, 201);
+});
+
+test("full lists take no new place, but the star and what is already there still work", async () => {
+  const cookie = signUp(app.dbPath, 24);
+  const outingId = place(app.dbPath, "see");
+  const { id: list } = (await (await post(cookie, "/api/collections", { name: "Voll" })).json()) as { id: number };
+  const { id: star } = (await (await post(cookie, "/api/favourites")).json()) as { id: number };
+  const add = (id: number, outing: number) => post(cookie, `/api/collections/${id}/items`, { outingId: outing });
+  assert.equal((await add(list, outingId)).status, 201);
+
+  const db = new DatabaseSync(app.dbPath);
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF");
+  db.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+     INSERT INTO collection_item (collection_id, outing_id, added_at) SELECT ?, 100000 + i, ? FROM n`,
+  ).run(list, NOW);
+  db.close();
+
+  const other = place(app.dbPath, "wald");
+  assert.equal((await add(list, other)).status, 409);
+  assert.equal((await add(list, outingId)).status, 201, "already on it");
+  assert.equal((await add(star, other)).status, 201);
 });
 
 test("an account that writes without pause is told to wait; reading goes on", async () => {
