@@ -1142,6 +1142,9 @@ export class CollectionConflict extends Error {
   }
 }
 
+/** The star needs this name for its own list, in any spelling: see `favouritesCollection`. */
+const FAVOURITES_NAME = "„Favoriten“ ist der Name der Liste mit den Sternen.";
+
 /** `except` is the list being renamed, whose own name is not in its way. */
 function refuseTakenName(db: Db, userId: number, slug: string, except = 0): void {
   if (slug && db.prepare(`SELECT 1 FROM collection WHERE household_id = ${HOUSEHOLD_OF} AND slug = ? AND id <> ?`)
@@ -1170,6 +1173,8 @@ export function createCollection(
     ).get(userId) !== undefined) {
       throw new CollectionConflict("Im Haushalt gibt es schon eine Favoriten-Liste.");
     }
+    // Spelled otherwise it is not taken for the favourites, but would stand in their way.
+    if (kind === "list" && slug === "favoriten" && name !== "Favoriten") throw new CollectionConflict(FAVOURITES_NAME);
     refuseTakenName(db, userId, slug);
     const res = db
       .prepare(
@@ -1202,9 +1207,8 @@ export function renameCollection(db: Db, userId: number, collectionId: number, n
   return tx(db, () => {
     const list = ownList(db, userId, collectionId);
     if (list === null) return false;
-    // A list of this name is taken for the favourites wherever there is no list of that kind.
-    if (name === "Favoriten") throw new CollectionConflict("„Favoriten“ ist der Name der Liste mit den Sternen.");
     const slug = slugOf(name);
+    if (slug === "favoriten") throw new CollectionConflict(FAVOURITES_NAME);
     refuseTakenName(db, userId, slug, collectionId);
     db.prepare("UPDATE collection SET name = ?, slug = ? WHERE id = ?").run(name, slug || list.slug, collectionId);
     return true;

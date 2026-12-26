@@ -91,7 +91,7 @@ test("a visit taken back does not come back when the phone sends it again", asyn
 test("a visit the assistant recorded can be taken back and said again", async () => {
   const { app, anna } = await setUp();
   const { key } = (await anna("POST", "/api/household/assist-keys", { name: "Küche" })).body as { key: string };
-  const say = () => fetch(`${app.origin}/api/assist/visit`, {
+  const say = (what = "") => fetch(`${app.origin}/api/assist/visit${what}`, {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({ outingId: 9001 }),
@@ -100,7 +100,13 @@ test("a visit the assistant recorded can be taken back and said again", async ()
   const [id] = await visitsOf(anna);
   assert.equal((await anna("DELETE", `/api/visits/${id}`)).status, 200);
   assert.equal((await say()).status, 201);
-  assert.equal((await visitsOf(anna)).length, 1);
+  const [again] = await visitsOf(anna);
+  assert.ok(again !== undefined && again !== id);
+
+  // Taken back by voice, its number is not given to the next visit either.
+  assert.equal((await say("/undo")).status, 200);
+  const next = (await anna("POST", "/api/visits", { outingId: 9002 })).body["id"];
+  assert.ok(next !== again);
 });
 
 test("a list is renamed and deleted by its household only, and no place goes with it", async () => {
@@ -114,11 +120,12 @@ test("a list is renamed and deleted by its household only, and no place goes wit
 
   assert.deepEqual(await ben("PATCH", `/api/collections/${id}`, { name: "  Sommer " }), { status: 200, body: { id, name: "Sommer" } });
   assert.equal((await ben("PATCH", `/api/collections/${id}`, { name: "SOMMER" })).status, 200, "its own name is not in the way");
-  for (const [name, status] of [["Winter", 409], ["Favoriten", 409], ["", 400], ["   ", 400], [7, 400], ["x".repeat(101), 400]] as const) {
+  for (const [name, status] of [["Winter", 409], ["Favoriten", 409], ["favoriten", 409], ["", 400], ["   ", 400], [7, 400], ["x".repeat(101), 400]] as const) {
     const refused = await anna("PATCH", `/api/collections/${id}`, { name });
     assert.equal(refused.status, status, String(name));
     assert.ok(refused.body["error"]);
   }
+  assert.equal((await anna("POST", "/api/collections", { name: "FAVORITEN" })).status, 409, "it would block the star");
   assert.deepEqual((await listsOf(anna)).map((l) => [l.name, l.count]), [["SOMMER", 1], ["Winter", 0]]);
 
   assert.deepEqual(await ben("DELETE", `/api/collections/${id}`), { status: 200, body: { ok: true } });
