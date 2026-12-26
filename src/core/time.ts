@@ -26,19 +26,16 @@ export const TIME_ZONE = process.env["WASGEHT_TZ"] ?? "Europe/Berlin";
 /**
  * `2026-09-12` for the household's today, which is not always UTC's.
  *
- * `en-CA` because its date format is already `YYYY-MM-DD`, which is the shape every
- * comparison in this codebase is written against.
+ * `YYYY-MM-DD` is the shape every comparison in this codebase is written against.
  */
 export function localDay(at: Date, timeZone: string = TIME_ZONE): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
+  return localNow(at, timeZone).slice(0, 10);
 }
 
-/** One formatter per zone: the event window asks for a wall clock several times per row. */
+/**
+ * One formatter per zone. Building one costs far more than using it, and the event window asks for
+ * a wall clock several times per row.
+ */
 const wallClocks = new Map<string, Intl.DateTimeFormat>();
 function wallClock(timeZone: string): Intl.DateTimeFormat {
   let f = wallClocks.get(timeZone);
@@ -76,15 +73,7 @@ export function localNow(at: Date, timeZone: string = TIME_ZONE): string {
 
 /** `18:00` on the household's wall clock, never the container's. */
 export function hhmm(at: Date, timeZone: string = TIME_ZONE): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour12: false,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(at);
-  const f = (t: string): string => parts.find((x) => x.type === t)?.value ?? "00";
-  const hour = f("hour") === "24" ? "00" : f("hour");
-  return `${hour}:${f("minute")}`;
+  return localNow(at, timeZone).slice(11, 16);
 }
 
 /**
@@ -174,30 +163,7 @@ export function clockOfStamp(stamp: string, timeZone: string = TIME_ZONE): strin
  * getting this wrong would silently move every reminder by an hour for half the year.
  */
 function zoneOffsetMs(at: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(at);
-
-  const field = (type: string): number =>
-    Number(parts.find((p) => p.type === type)?.value ?? "0");
-
-  // `hour` formats midnight as 24 with hour12:false in some ICU versions.
-  const asIfUtc = Date.UTC(
-    field("year"),
-    field("month") - 1,
-    field("day"),
-    field("hour") % 24,
-    field("minute"),
-    field("second"),
-  );
-  return asIfUtc - at.getTime();
+  return Date.parse(`${localNow(at, timeZone)}Z`) - at.getTime();
 }
 
 /**
