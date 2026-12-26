@@ -88,7 +88,7 @@ test("writes both dumps as gzipped GeoJSON carrying the licence, and only public
     "Wasserfall",
   ]);
   assert.deepEqual(places.features[0].geometry, { type: "Point", coordinates: [9.23, 48.47] });
-  assert.match(places.features[0].properties.app_url, /^https:\/\/was-geht\.example\/#\/ort\/\d+$/);
+  assert.match(places.features[0].properties.app_url, /^https:\/\/was-geht\.example\/ort\/[a-z0-9-]+$/);
 
   const events = read(dir, "events-2026-12-11.geojson.gz");
   assert.equal(events.license, "ODbL-1.0");
