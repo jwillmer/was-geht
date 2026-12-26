@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { gzip, gzipSync } from "node:zlib";
+import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,6 +128,18 @@ import { sha256hex } from "./codes.ts";
 import { parseSelection, selection } from "./auswahl.ts";
 import { createDevice, DeviceError, listDevices, newPairing, revoke } from "./devices.ts";
 import { parseInteractions, recentOpened, recordInteractions, RECENT_LIMIT } from "../core/interactions.ts";
+import {
+  answerError,
+  BodyTooLarge,
+  BodyUnreadable,
+  decodePath,
+  HttpError,
+  json,
+  numberParams,
+  readJsonBody,
+  readRawBody,
+  requestUrl,
+} from "./http.ts";
 import { bashRunner, mapFilesSettingsFromEnv, startMapFiles } from "./map-files.ts";
 import { serveTiles } from "./tiles.ts";
 import { VENDOR_FILES } from "./vendor.ts";
@@ -384,88 +396,8 @@ const readBootLine = (): string => {
  * handler runs.
  */
 
-/**
- * Below this, compression costs more than it saves — the packet was going to be one packet.
- */
-const GZIP_FLOOR_BYTES = 1_400;
-
-/**
- * Every JSON answer, gzipped when the phone said it could take it.
- *
- * The static route has compressed its files since the beginning and the API never did, which is
- * backwards: `public/` is 352 KB fetched once and cached, while `/api/outings?limit=120` is the
- * payload the deck fetches on every open. Measured on the real corpus: the deck is 151.4 KB raw
- * and 20.9 KB gzipped, the calendar 138.4 KB and 26.6 KB, a corpus page 1 258 KB and 173 KB.
- * Roughly seven times, over home wifi, for three lines and a few milliseconds of CPU.
- *
- * `res.req` is how this reads `accept-encoding` without changing seventy call sites. Sync gzip
- * is deliberate: the largest answer here costs a few milliseconds on one household's server, and
- * making `json` async would put an unawaited promise at every one of those call sites.
- */
-const json = (res: ServerResponse, status: number, body: unknown): void => {
-  const payload = Buffer.from(JSON.stringify(body), "utf8");
-  const accepts = String(res.req?.headers["accept-encoding"] ?? "").includes("gzip");
-
-  if (accepts && payload.length >= GZIP_FLOOR_BYTES) {
-    const packed = gzipSync(payload);
-    res.writeHead(status, {
-      "content-type": "application/json; charset=utf-8",
-      "content-length": packed.length,
-      "content-encoding": "gzip",
-      // The answer differs by request header, so anything caching it has to know that.
-      vary: "Accept-Encoding",
-      "cache-control": "no-store",
-    });
-    res.end(packed);
-    return;
-  }
-
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": payload.length,
-    vary: "Accept-Encoding",
-    "cache-control": "no-store",
-  });
-  res.end(payload);
-};
-
 /** The most `POST /api/guest/import` reads: a guest store at its row caps, with room to spare. */
 const GUEST_IMPORT_MAX_BYTES = 2_000_000;
-
-/** Thrown by `readJsonBody` past its limit, so a caller can answer 413 rather than 400. */
-class BodyTooLarge extends Error {}
-
-/**
- * A request body as bytes, at most `maxBytes` of it; past that, `BodyTooLarge`.
- *
- * Just past the limit the rest is read and dropped rather than the stream torn down, so the
- * caller gets its answer (413) instead of a reset connection mid-upload. Nothing past it is
- * kept, and an upload far past it (another `maxBytes`) is cut off: draining is a courtesy to
- * an honest client, not an invitation to stream gigabytes.
- */
-function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
-  return new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= maxBytes) chunks.push(chunk);
-      else if (size > 2 * maxBytes) {
-        reject(new BodyTooLarge("body too large"));
-        req.destroy();
-      }
-    });
-    req.on("end", () => (size > maxBytes ? reject(new BodyTooLarge("body too large")) : resolve(Buffer.concat(chunks))));
-    req.on("error", reject);
-    req.on("close", () => reject(new Error("request closed before its body was read")));
-  });
-}
-
-async function readJsonBody(req: IncomingMessage, maxBytes = 1_000_000): Promise<Record<string, unknown>> {
-  const raw = await readRawBody(req, maxBytes);
-  if (raw.length === 0) return {};
-  return JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
-}
 
 /** The licence query values of `POST /api/outings/:id/photos`, as `submissions.ts` spells them. */
 const UPLOAD_LICENCES: Readonly<Record<string, Licence>> = {
@@ -520,29 +452,6 @@ function photoRefused(res: ServerResponse, err: unknown): void {
   photoRefusal(res, err.reason);
 }
 
-const num = (v: string | null): number | undefined =>
-  v === null || v === "" || Number.isNaN(Number(v)) ? undefined : Number(v);
-
-/**
- * Numeric query parameters, checked: absent ones are left out, and anything that is not a finite
- * number is a sentence for a 400. `num` let `?days=1e400` through as Infinity, which reached
- * SQLite and came back as a 500 carrying its message.
- */
-function numberParams<K extends string>(
-  q: URLSearchParams,
-  names: readonly K[],
-): Partial<Record<K, number>> | string {
-  const out: Partial<Record<K, number>> = {};
-  for (const name of names) {
-    const raw = q.get(name);
-    if (raw === null || raw === "") continue;
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return `${name} must be a number`;
-    out[name] = n;
-  }
-  return out;
-}
-
 /** Longest `q=` the outings search accepts: a sentence, not a document for the local model. */
 const MAX_QUERY_LENGTH = 200;
 
@@ -557,6 +466,35 @@ function townParam(q: URLSearchParams): { town?: string } | string {
   if (raw.length > MAX_TOWN_LENGTH) return `town must be at most ${MAX_TOWN_LENGTH} characters`;
   if (normalizeName(raw) === "") return "town must name a place";
   return { town: raw };
+}
+
+/** The id of a place there is, out of a body or an address. */
+function knownOuting(raw: unknown): number {
+  const id = Number(raw ?? NaN);
+  if (!Number.isSafeInteger(id)) throw new HttpError(400, "Es fehlt, um welchen Ort es geht.");
+  if (db.prepare("SELECT 1 FROM outing WHERE id = ?").get(id) === undefined) {
+    throw new HttpError(404, "Diesen Ort gibt es nicht.");
+  }
+  return id;
+}
+
+/**
+ * The day of a visit, as the phone wrote it down. Only that it is a day: an entry may wait
+ * offline for a long time, and a phone's clock may be a day ahead of ours.
+ */
+function calendarDay(raw: string): string {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00Z`) : null;
+  if (parsed === null || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
+    throw new HttpError(400, "Das Datum stimmt nicht.");
+  }
+  return raw;
+}
+
+/** A whole number from `lo` to `hi`, or the sentence that says what is allowed. */
+function wholeNumber(raw: unknown, lo: number, hi: number, otherwise: string): number {
+  const n = typeof raw === "number" || typeof raw === "string" ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < lo || n > hi) throw new HttpError(400, otherwise);
+  return n;
 }
 
 /** How long the worth-it list waits for the weather before ranking without it. */
@@ -643,7 +581,7 @@ async function serveStatic(
     shell = true,
   }: { ifNoneMatch?: string; acceptEncoding?: string; shell?: boolean } = {},
 ): Promise<boolean> {
-  const requested = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+  const requested = normalize(decodePath(url.pathname)).replace(/^(\.\.[/\\])+/, "");
   // An exact-match list of library files outside `public/`; see `src/api/vendor.ts`.
   const vendored = VENDOR_FILES.get(url.pathname);
   let filePath = vendored ?? join(PUBLIC_DIR, requested);
@@ -1147,7 +1085,7 @@ async function routeAuth(
 }
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  const url = requestUrl(req);
   const path = url.pathname;
   const q = url.searchParams;
 
@@ -1447,8 +1385,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     let code: unknown = null;
     try {
-      const body = await readJsonBody(req);
-      code = typeof body === "object" && body !== null ? body.code : null;
+      code = (await readJsonBody(req)).code;
     } catch {
       code = null; // answered below exactly like a wrong code, and counted like one
     }
@@ -1530,10 +1467,6 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       body = await readJsonBody(req);
     } catch {
-      json(res, 400, { error: "body must be JSON" });
-      return;
-    }
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
       json(res, 400, { error: "body must be a JSON object" });
       return;
     }
@@ -1869,7 +1802,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             photoRefusal(res, "too_large");
             return;
           }
-          if (!(err instanceof SyntaxError)) return;
+          if (!(err instanceof BodyUnreadable)) return;
         }
         const reason = typeof body["reason"] === "string" ? body["reason"] : null;
         await reject(db, Number(photoReject[1]), userId, reason, reviews);
@@ -1982,10 +1915,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   if (req.method === "GET" && path === "/api/outings") {
-    const n = numberParams(q, ["maxDrive", "ring", "limit", "offset"] as const);
+    const n = numberParams(q, ["maxDrive", "ring", "limit", "offset"]);
     const town = townParam(q);
-    if (typeof n === "string" || typeof town === "string") {
-      json(res, 400, { error: typeof n === "string" ? n : town });
+    if (typeof town === "string") {
+      json(res, 400, { error: town });
       return;
     }
     // The read key alone (not the assist key, not a session) is held to what it always got.
@@ -2086,10 +2019,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === "GET" && path === "/api/events") {
     // `from`/`to`: an exact range of days in place of `days`. See `eventRange`.
     const range = eventRange(q.get("from"), q.get("to"));
-    const n = numberParams(q, ["maxDrive", "days", "limit"] as const);
+    const n = numberParams(q, ["maxDrive", "days", "limit"]);
     const town = townParam(q);
-    if (typeof range === "string" || typeof n === "string" || typeof town === "string") {
-      json(res, 400, { error: typeof range === "string" ? range : typeof n === "string" ? n : town });
+    if (typeof range === "string" || typeof town === "string") {
+      json(res, 400, { error: typeof range === "string" ? range : town });
       return;
     }
     // The read token is held to 200 rows and 60 days. The app's own calendar asks for 400 rows,
@@ -2127,9 +2060,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
    * already in that order, so the client groups consecutive rows and nothing else.
    */
   if (req.method === "GET" && path === "/api/hosts") {
+    const n = numberParams(q, ["maxDrive", "days"]);
     const hosts = listHosts(db, {
-      maxDriveMinutes: num(q.get("maxDrive")) ?? 60,
-      ...(num(q.get("days")) === undefined ? {} : { withinDays: num(q.get("days"))! }),
+      maxDriveMinutes: n.maxDrive ?? 60,
+      ...(n.days === undefined ? {} : { withinDays: n.days }),
       includeFull: q.get("includeFull") === "1",
     });
     json(res, 200, {
@@ -2163,7 +2097,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const outingMatch = /^\/api\/outings\/([^/]+)$/.exec(path);
   if (req.method === "GET" && outingMatch?.[1]) {
     // Accept either an id or a slug: the UI links by slug, tooling holds ids.
-    const key = decodeURIComponent(outingMatch[1]);
+    const key = decodePath(outingMatch[1]);
     const found = getOuting(db, userId, /^\d+$/.test(key) ? Number(key) : key, pictures);
     if (!found) {
       json(res, 404, { error: "no such outing" });
@@ -2220,7 +2154,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // What has been ruled out, and whether it can be undone. Without this the interface can
   // only show what the phone in your hand happened to discard.
   if (req.method === "GET" && path === "/api/discarded") {
-    json(res, 200, { items: listDiscarded(db, userId, { limit: num(q.get("limit")) ?? 200 }) });
+    json(res, 200, { items: listDiscarded(db, userId, { limit: numberParams(q, ["limit"]).limit ?? 200 }) });
     return;
   }
 
@@ -2275,22 +2209,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJsonBody(req);
 
     if (path === "/api/visits") {
-      const outingId = Number(body["outingId"]);
-      if (!Number.isInteger(outingId)) {
-        json(res, 400, { error: "outingId required" });
-        return;
-      }
+      const outingId = knownOuting(body["outingId"]);
       const visit = addVisit(db, userId, {
         outingId,
         ...(typeof body["clientRef"] === "string" ? { clientRef: body["clientRef"] } : {}),
-        ...(typeof body["visitedOn"] === "string" ? { visitedOn: body["visitedOn"] } : {}),
+        ...(typeof body["visitedOn"] === "string" ? { visitedOn: calendarDay(body["visitedOn"]) } : {}),
         // `null` has to mean "not rated", not zero. The phone sends `rating || null` for an
         // untapped star, and `Number(null)` is 0 — which then counts in `avg_rating`, drags a
         // 5/5 place under the fallback's `>= 4` threshold, and does it in `visit`, the one
         // table this project cannot rebuild from a pipeline run.
         rating: body["rating"] === undefined || body["rating"] === null
           ? null
-          : Number(body["rating"]),
+          : wholeNumber(body["rating"], 1, 5, "Die Bewertung geht von 1 bis 5."),
         kidsAges: Array.isArray(body["kidsAges"]) ? (body["kidsAges"] as number[]) : null,
         weather: typeof body["weather"] === "string" ? body["weather"] : null,
         note: typeof body["note"] === "string" ? body["note"] : null,
@@ -2323,11 +2253,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
     const snoozeMatch = /^\/api\/outings\/(\d+)\/snooze$/.exec(path);
     if (snoozeMatch?.[1]) {
-      const days = Number(body["days"] ?? 60);
+      const days = wholeNumber(body["days"] ?? 60, 1, 3650, "Bitte zwischen einem Tag und zehn Jahren wählen.");
       const until = snooze(
         db,
         userId,
-        Number(snoozeMatch[1]),
+        knownOuting(snoozeMatch[1]),
         days,
         typeof body["reason"] === "string" ? body["reason"] : undefined,
         via,
@@ -2585,7 +2515,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         db,
         userId,
         Number(collectionItemMatch[1]),
-        Number(body["outingId"]),
+        knownOuting(body["outingId"]),
         via,
       );
       if (!added) {
@@ -2685,11 +2615,7 @@ const server = createServer((req, res) => {
   // page, asset and API answer; the CSP is for current browsers, X-Frame-Options for old ones.
   res.setHeader("content-security-policy", "frame-ancestors 'none'");
   res.setHeader("x-frame-options", "DENY");
-  route(req, res).catch((err: unknown) => {
-    console.error("request failed", err);
-    if (!res.headersSent) json(res, 500, { error: (err as Error).message });
-    else res.end();
-  });
+  route(req, res).catch((err: unknown) => answerError(req, res, err));
 });
 
 server.listen(PORT, HOST, () => {

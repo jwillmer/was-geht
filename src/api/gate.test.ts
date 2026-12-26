@@ -792,7 +792,7 @@ test("a number that is not a finite number is a 400 in words, never a 500", asyn
     const res = await fetch(`${app.origin}${path}`);
     assert.equal(res.status, 400, path);
     const { error } = (await res.json()) as { error: string };
-    assert.match(error, /must be a number/, path);
+    assert.match(error, /muss eine Zahl sein/, path);
   }
   assert.equal((await fetch(`${app.origin}/api/events?days=7&limit=5&maxDrive=30`)).status, 200);
   assert.equal((await fetch(`${app.origin}/api/outings?limit=5&offset=0&maxDrive=30`)).status, 200);
