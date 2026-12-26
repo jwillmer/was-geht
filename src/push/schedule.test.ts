@@ -78,7 +78,7 @@ function addEvent(
   );
 }
 
-function addPhone(db: Db, toggles: Record<string, boolean>, endpoint = "https://push.example.net/p/1") {
+function addPhone(db: Db, toggles: Record<string, boolean>, endpoint = "https://fcm.googleapis.com/fcm/send/1") {
   return subscribe(db, HOUSEHOLD_USER_ID, {
     endpoint,
     p256dh: UA_PUBLIC,
@@ -283,7 +283,7 @@ test("a tick delivers to subscribed phones and stays quiet on the next one", asy
   assert.equal(service.calls.length, 1);
 
   const request = service.calls[0]!;
-  assert.equal(request.url, "https://push.example.net/p/1");
+  assert.equal(request.url, "https://fcm.googleapis.com/fcm/send/1");
   assert.equal(request.headers.get("content-encoding"), "aes128gcm");
   assert.match(request.headers.get("authorization") ?? "", /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=/);
 
@@ -480,9 +480,9 @@ test("a reminder goes to the account that set the bell, and to nobody else", asy
   assert.equal(due[0]?.dedupeKey, `vorgemerkt:${other}:${id}:2026-09-12`);
 
   // Two phones, one per account. Only the test account's is asked to buzz.
-  addPhone(db, { vorgemerkt: true }, "https://push.example.net/p/haushalt");
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/haushalt");
   subscribe(db, other, {
-    endpoint: "https://push.example.net/p/testkonto",
+    endpoint: "https://fcm.googleapis.com/fcm/send/testkonto",
     p256dh: UA_PUBLIC,
     auth: UA_AUTH,
     deviceLabel: "Testhandy",
@@ -494,7 +494,7 @@ test("a reminder goes to the account that set the bell, and to nobody else", asy
   assert.equal(result.sent, 1, "one reminder, one phone");
   assert.equal(
     server.calls[0]?.url,
-    "https://push.example.net/p/testkonto",
+    "https://fcm.googleapis.com/fcm/send/testkonto",
     "and it is the account's own",
   );
 

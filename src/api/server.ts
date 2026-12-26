@@ -342,6 +342,8 @@ const assistKeyLimit = keyedRateLimiter(ASSIST_WRITES_PER_HOUR, 3_600_000);
 const redeemFailureLimit = pairingFailureLimit();
 /** Wrong household invite codes (preview and join together), the same limits, counted apart. */
 const inviteFailureLimit = pairingFailureLimit();
+/** Test notifications: 5 in ten minutes for each account. */
+const pushTestLimit = keyedRateLimiter(5, 600_000);
 
 const assistBootLine = (): string => {
   if (assistGate.on && auth.mode !== "off") {
@@ -2521,6 +2523,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (path === "/api/push/test") {
       if (!vapid) {
         json(res, 503, { error: "push is not configured: no VAPID keypair in the environment" });
+        return;
+      }
+      const testGate = pushTestLimit(String(userId), Date.now());
+      if (!testGate.ok) {
+        res.setHeader("retry-after", String(testGate.retryAfterSeconds));
+        json(res, 429, { error: "Zu viele Tests. Bitte später noch einmal.", retryAfterSeconds: testGate.retryAfterSeconds });
         return;
       }
       const result = await fanOut(

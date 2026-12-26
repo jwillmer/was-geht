@@ -127,6 +127,68 @@ function checkKeys(p256dh: string, auth: string): void {
   if (secret.length !== 16) throw new SubscriptionError("auth must be 16 octets");
 }
 
+/**
+ * The push services browsers register with, and the only hosts this server sends to.
+ *
+ * The endpoint comes from the browser, so whoever is signed in chooses it. Without this list any
+ * account could have the server call an address of its choosing, one in the operator's own home
+ * network included. Checked when subscribing AND before every send, for rows older than the list.
+ *
+ * Chrome, Samsung Internet, Brave and Opera use Google's service (`jmt17` is what some Chrome
+ * versions hand out), Firefox Mozilla's, Safari and iPhone apps Apple's, Edge Microsoft's.
+ * Sources: https://github.com/pushpad/known-push-services, Mozilla's autopush documentation
+ * and Microsoft's WNS allow-list. A dot in front means any host under that name.
+ */
+const PUSH_HOSTS = [
+  "fcm.googleapis.com",
+  "jmt17.google.com",
+  ".push.services.mozilla.com",
+  ".push.apple.com",
+  ".notify.windows.com",
+] as const;
+
+/** Real endpoints stay well under this. */
+const MAX_ENDPOINT_LENGTH = 2_000;
+
+export function isPushService(endpoint: string): boolean {
+  if (endpoint.length > MAX_ENDPOINT_LENGTH) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "") return false;
+  return PUSH_HOSTS.some((h) => (h.startsWith(".") ? url.hostname.endsWith(h) : url.hostname === h));
+}
+
+/** The endpoint's host for a log line. Never the path: it is what lets anybody send to that phone. */
+export function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "not a URL";
+  }
+}
+
+/** Phones and browsers one account may have registered. */
+export const MAX_SUBSCRIPTIONS = 10;
+const MAX_LABEL_LENGTH = 100;
+
+/**
+ * Keeps the account under `MAX_SUBSCRIPTIONS` by letting go of the ones seen longest ago.
+ *
+ * Not a refusal: reinstalled apps and old phones leave rows behind that nobody can see or
+ * remove, and the phone in somebody's hand is the one that matters.
+ */
+function makeRoom(db: Db, userId: number): void {
+  db.prepare(
+    `DELETE FROM push_subscription
+      WHERE user_id = ? AND id NOT IN (SELECT id FROM push_subscription WHERE user_id = ?
+                                        ORDER BY last_seen_at DESC, id DESC LIMIT ?)`,
+  ).run(userId, userId, MAX_SUBSCRIPTIONS - 1);
+}
+
 export type SubscribeInput = {
   endpoint: string;
   p256dh: string;
@@ -144,15 +206,16 @@ export type SubscribeInput = {
  * since a re-subscribe after expiry keeps the endpoint and rotates the keys.
  */
 export function subscribe(db: Db, userId: number, input: SubscribeInput): Subscription {
-  if (!input.endpoint || !/^https:\/\//.test(input.endpoint)) {
-    throw new SubscriptionError("endpoint must be an https URL");
+  if (!isPushService(input.endpoint)) {
+    throw new SubscriptionError("Dieser Browser nutzt einen Benachrichtigungsdienst, den wir nicht kennen.");
   }
   checkKeys(input.p256dh, input.auth);
 
   const now = nowIso();
   const existing = db
-    .prepare("SELECT id FROM push_subscription WHERE endpoint = ?")
-    .get(input.endpoint) as { id: number } | undefined;
+    .prepare("SELECT user_id FROM push_subscription WHERE endpoint = ?")
+    .get(input.endpoint) as { user_id: number } | undefined;
+  if (existing?.user_id !== userId) makeRoom(db, userId);
 
   if (existing) {
     // `user_id` is overwritten rather than matched on. The row is keyed by the endpoint, the
@@ -162,13 +225,13 @@ export function subscribe(db: Db, userId: number, input: SubscribeInput): Subscr
           SET user_id = ?, p256dh = ?, auth = ?, device_label = coalesce(?, device_label),
               last_seen_at = ?, fail_count = 0
         WHERE endpoint = ?`,
-    ).run(userId, input.p256dh, input.auth, input.deviceLabel ?? null, now, input.endpoint);
+    ).run(userId, input.p256dh, input.auth, input.deviceLabel?.slice(0, MAX_LABEL_LENGTH) ?? null, now, input.endpoint);
   } else {
     db.prepare(
       `INSERT INTO push_subscription (user_id, endpoint, p256dh, auth, device_label, created_at,
                                       last_seen_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(userId, input.endpoint, input.p256dh, input.auth, input.deviceLabel ?? null, now, now);
+    ).run(userId, input.endpoint, input.p256dh, input.auth, input.deviceLabel?.slice(0, MAX_LABEL_LENGTH) ?? null, now, now);
   }
 
   if (input.toggles) setToggles(db, userId, input.endpoint, input.toggles);

@@ -7,7 +7,9 @@ import {
   type VapidKeys,
 } from "./crypto.ts";
 import {
+  endpointHost,
   forget,
+  isPushService,
   MAX_FAILURES,
   recordFailure,
   recordSuccess,
@@ -84,6 +86,17 @@ export async function sendTo(
   vapid: VapidKeys,
   fetchImpl: typeof fetch = fetch,
 ): Promise<SendOutcome> {
+  // A row stored before the list of push services existed. Left in place and not counted, so the
+  // operator can see from the log what it was.
+  if (!isPushService(subscription.endpoint)) {
+    return {
+      ok: false,
+      gone: false,
+      status: 0,
+      error: `skipped, ${endpointHost(subscription.endpoint)} is not a known push service`,
+    };
+  }
+
   const plaintext = Buffer.from(JSON.stringify(payload), "utf8");
   if (plaintext.length > MAX_PLAINTEXT_BYTES) {
     // Truncating a notification would mean sending a sentence that stops mid-word, so this
@@ -119,6 +132,8 @@ export async function sendTo(
         urgency: "normal",
       },
       body,
+      // A push service answers itself. Following a redirect would let it name any other address.
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {

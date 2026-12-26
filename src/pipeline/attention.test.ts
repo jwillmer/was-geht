@@ -187,9 +187,9 @@ test("the notice goes to the admins' phones only, one push each", async () => {
             (3, '99', 'kid@example.com', 'K', 0, '2026-09-02T00:00:00Z', '2026-09-02T00:00:00Z')`,
   ).run();
   for (const id of [2, 3]) createHouseholdOfOne(db, id, null, "2026-09-02T00:00:00Z");
-  phone(db, 2, "https://push.example.invalid/admin");
-  phone(db, 3, "https://push.example.invalid/family");
-  phone(db, HOUSEHOLD_USER_ID, "https://push.example.invalid/owner");
+  phone(db, 2, "https://fcm.googleapis.com/fcm/send/admin");
+  phone(db, 3, "https://fcm.googleapis.com/fcm/send/family");
+  phone(db, HOUSEHOLD_USER_ID, "https://fcm.googleapis.com/fcm/send/owner");
 
   const hit: string[] = [];
   const fetchImpl = (async (url: string | URL) => {
@@ -202,12 +202,12 @@ test("the notice goes to the admins' phones only, one push each", async () => {
     warn: () => assert.fail("no warning expected"),
     fetchImpl,
   });
-  assert.deepEqual(hit.sort(), ["https://push.example.invalid/admin", "https://push.example.invalid/owner"]);
+  assert.deepEqual(hit.sort(), ["https://fcm.googleapis.com/fcm/send/admin", "https://fcm.googleapis.com/fcm/send/owner"]);
 });
 
 test("a push service that refuses is a warning, never a throw", async () => {
   const db = freshDb();
-  phone(db, HOUSEHOLD_USER_ID, "https://push.example.invalid/owner");
+  phone(db, HOUSEHOLD_USER_ID, "https://fcm.googleapis.com/fcm/send/owner");
   const warnings: string[] = [];
   const fetchImpl = (async () => {
     throw new Error("network down");
@@ -237,7 +237,7 @@ test("the webhook gets the notice as JSON, and with it no phone is no warning", 
 
 test("a webhook that fails is a warning without the URL, and push still goes", async () => {
   const db = freshDb();
-  phone(db, HOUSEHOLD_USER_ID, "https://push.example.invalid/owner");
+  phone(db, HOUSEHOLD_USER_ID, "https://fcm.googleapis.com/fcm/send/owner");
   const hit: string[] = [];
   const fetchImpl = (async (url: string | URL) => {
     hit.push(String(url));
@@ -249,7 +249,7 @@ test("a webhook that fails is a warning without the URL, and push still goes", a
     webhook: "http://ha.example.invalid/api/webhook/secret-id",
   });
   assert.deepEqual(warnings, ["attention (webhook answered HTTP 500): Wohin: X"]);
-  assert.ok(hit.includes("https://push.example.invalid/owner"), "the phone still got it");
+  assert.ok(hit.includes("https://fcm.googleapis.com/fcm/send/owner"), "the phone still got it");
 });
 
 test("the webhook setting takes http(s) URLs and reports anything else by length only", () => {
