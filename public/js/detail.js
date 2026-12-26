@@ -25,6 +25,10 @@ import {
 import { clear, failBlock, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
 
 const imageIndex = new Map();
+/** Places whose open questions were unfolded here. */
+const allQuestions = new Set();
+/** How many are asked of somebody who has not said they were there. */
+const QUESTIONS_SHOWN = 2;
 
 export async function renderDetail(root, slug, ctx) {
   clear(root).append(loadingBlock(3));
@@ -58,6 +62,9 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
   const scrollTop = root.scrollTop;
   const { known, open } = factRows(outing, skippedFacts(outing.id));
   const skipped = skippedFacts(outing.id);
+  // Ten question boxes push everything below them off the page, and only somebody who was
+  // there knows the answers: all of them once a visit is entered, two until then.
+  const asked = outing.visitLog?.length || allQuestions.has(outing.id) ? open : open.slice(0, QUESTIONS_SHOWN);
   const sum = summaryLine(outing);
   const warn = warning(outing);
   const ev = evidence(outing);
@@ -112,8 +119,15 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
       // The intro asks for answers; a device has no answer buttons, so it is not asked.
       deviceMayUi("answerFact") ? h("p.note", { style: "margin:0 0 4px" }, OPEN_INTRO) : null,
       open.length
-        ? h("div.stack-v", { style: "gap:var(--sp-5)" }, ...open.map((def) => questionRow(root, outing, def, ctx)))
+        ? h("div.stack-v", { style: "gap:var(--sp-5)" }, ...asked.map((def) => questionRow(root, outing, def, ctx)))
         : h("p.note", { style: "margin:0" }, "Nichts mehr offen. Ihr wisst über diesen Ort mehr als das Internet."),
+      open.length > asked.length
+        ? h("button.btn.quiet", {
+          type: "button",
+          style: "align-self:flex-start",
+          onclick: () => { allQuestions.add(outing.id); draw(root, outing, ctx, { keepScroll: true }); },
+        }, `Weitere Fragen (${open.length - asked.length})`)
+        : null,
       skipped.length
         ? h("button.btn.quiet", {
           type: "button",

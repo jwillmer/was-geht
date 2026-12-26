@@ -5,20 +5,33 @@
  */
 
 import * as api from "./api.js";
-import { budgetCap, withinBudget } from "./format.js";
+import { budgetCap, dayDiff, withinBudget } from "./format.js";
 import { onPlaceChanged, setup, stackFilter } from "./state.js";
 
 /**
- * How far ahead the deck looks for events, and how many it will hold in front.
- *
- * Both are deliberately small. Inside forty minutes there are 32 judged-suitable events but
- * only 13 in the next month, and a deck that opens with twenty cards of things happening in
- * November has stopped answering "was geht heute". Six is a glance.
+ * How many events the deck will hold in front. A deck that opens with twenty cards of things
+ * with a date has stopped answering "was geht heute". Six is a glance.
  */
-const EVENT_HORIZON_DAYS = 14;
 const EVENT_SLOTS = 6;
 
+/** A week holds today, tomorrow and the weekend, whatever day it is; `isSoon` picks from it. */
+const EVENT_ASK = { withinDays: 7, limit: 60 };
+
 export const isEvent = (card) => card?.kind === "event";
+
+/**
+ * Whether a Termin answers "Wohin heute?": it is today, tomorrow, or on this week's weekend.
+ * Everything later is in the calendar, which is where somebody planning ahead looks.
+ */
+export function isSoon(ev, now = new Date()) {
+  const d = dayDiff(ev.next_occurrence, now);
+  if (d === null || d < 0) return false;
+  const sunday = (7 - now.getDay()) % 7;
+  return d <= 1 || d === sunday || d === sunday - 1;
+}
+
+/** A Termin that is off, moved or gone from its calendar is news for a bell, never a tip. */
+const isOn = (ev) => !ev.cancelled && !ev.postponed && !ev.withdrawn;
 const refOf = (card) => (isEvent(card) ? `e${card.id}` : `o${card.id}`);
 
 export const deck = {
@@ -54,14 +67,15 @@ export async function fetchStack() {
   let eventsFailed = false;
   // In parallel, and the events may fail alone: a stack with nothing in front of it is a worse
   // answer than one with, but it is still an answer.
-  const [{ items, total }, events] = await Promise.all([
+  const [{ items, total }, ahead] = await Promise.all([
     api.listOutings(filter),
-    api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, withinDays: EVENT_HORIZON_DAYS, limit: EVENT_SLOTS })
+    api.listEvents({ maxDriveMinutes: filter.maxDriveMinutes, ...EVENT_ASK })
       .catch(() => { eventsFailed = true; return []; }),
   ]);
 
   const cap = budgetCap(setup.budget);
   const list = arrange(items);
+  const events = ahead.filter((ev) => isSoon(ev) && isOn(ev));
 
   // SPLICED IN FRONT, not merged into the sort above. An event is ranked on how soon it is
   // and an outing on how good it is; interleaving them would need one comparison that answers
@@ -77,7 +91,7 @@ export async function fetchStack() {
   // oversight. An event card carries no payoff tags and no shade fact — 25 of the 32 upcoming
   // Termine have no outing behind them to borrow either from. A rule that cannot tell a
   // Wasser-Termin from a Wald-Termin must decline to judge both rather than delete both.
-  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap));
+  const front = setup.novelty === "bekannt" ? [] : events.filter((ev) => withinBudget(ev, cap)).slice(0, EVENT_SLOTS);
 
   // What the counter is allowed to claim. Without a cap the server's total is the whole
   // matching set. With one, only the page we hold has been priced, so the number is a floor
@@ -90,7 +104,7 @@ export async function fetchStack() {
     eventsFailed,
     note: [
       capped && total > items.length ? `Auf den Preis geprüft sind erst ${items.length} von ${total} Orten.` : null,
-      capped && events.length > front.length ? "Termine ohne Preisangabe fehlen hier." : null,
+      capped && events.some((ev) => !withinBudget(ev, cap)) ? "Termine ohne Preisangabe fehlen hier." : null,
     ].filter(Boolean).join(" ") || null,
   };
 }
@@ -209,6 +223,7 @@ async function nextCards() {
 onPlaceChanged((id, { kind }) => {
   if (id === null) {
     for (const [ref, how] of deck.decided) if (how === "weg") deck.decided.delete(ref);
+    deck.removed = 0;
     deck.stale = true;
     return;
   }
