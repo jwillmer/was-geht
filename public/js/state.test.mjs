@@ -20,9 +20,9 @@ function browser(t, stored = {}, answer = () => assert.fail("unexpected request"
   const reloads = [];
   globalThis.location = { reload: () => reloads.push(1) };
   const calls = [];
-  t.mock.method(globalThis, "fetch", async (url) => {
+  t.mock.method(globalThis, "fetch", async (url, { method = "GET" } = {}) => {
     calls.push(String(url));
-    return new Response(JSON.stringify(answer(String(url))), { status: 200 });
+    return new Response(JSON.stringify(answer(String(url), method)), { status: 200 });
   });
   t.after(() => {
     if (had) Object.defineProperty(globalThis, "localStorage", had);
@@ -211,4 +211,17 @@ test("without guests, an entry typed after the session ran out is kept too; afte
   assert.equal(JSON.parse(store.get("wg.outbox.v1")).length, 1);
   state.forgetAccount();
   await assert.rejects(api.addVisit({ outingId: 3 }), { status: 401 });
+});
+
+test("a page opened while a place is being saved shows it as saved", async (t) => {
+  let there = false;
+  const { load } = browser(t, {}, (url, method) => {
+    if (method === "POST") { there = true; return { ok: true }; }
+    if (/\/items$/.test(url)) return { items: there ? [{ id: 7 }] : [] };
+    return { collections: [{ id: 4, kind: "favourites", name: "Favoriten" }] };
+  });
+  const state = await load();
+  const saving = state.setFavourite({ id: 7 }, true);
+  assert.equal(await state.isFavourite({ id: 7 }), true);
+  await saving;
 });

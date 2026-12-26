@@ -742,6 +742,8 @@ export async function collectionMembers(collection) {
  * starred it. A guest's own answer is already on the card. With no connection, the last known.
  */
 export async function isFavourite(outing) {
+  // Being saved right now: "Da fahren wir hin" opens the page before the list has the place.
+  await starring.get(outing.id)?.catch(() => {});
   if (typeof outing.favourite === "boolean") return outing.favourite;
   const list = await favourites();
   if (!list) return false;
@@ -752,8 +754,19 @@ export async function isFavourite(outing) {
   }
 }
 
+/** The stars on their way to the list, by place. */
+const starring = new Map();
+
 /** Stars a place or takes the star back; the list is made on first use. */
-export async function setFavourite(outing, on) {
+export function setFavourite(outing, on) {
+  const write = writeFavourite(outing, on).finally(() => {
+    if (starring.get(outing.id) === write) starring.delete(outing.id);
+  });
+  starring.set(outing.id, write);
+  return write;
+}
+
+async function writeFavourite(outing, on) {
   const list = await favourites({ create: true });
   if (on) await api.addToCollection(list.id, outing.id);
   else await api.removeFromCollection(list.id, outing.id);
