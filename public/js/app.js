@@ -18,16 +18,16 @@
 import { flushOutbox, guestSession, pendingWrites } from "./api.js";
 import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { renderAuswahl } from "./auswahl.js";
-import { HOME, learnTagLabels } from "./format.js";
-import { refreshDeck } from "./deck.js";
+import { HOME, learnTagLabels, todayKey } from "./format.js";
+import { invalidateDeck, refreshDeck } from "./deck.js";
 import { renderDetail } from "./detail.js";
 import { isUnsaved } from "./guest.js";
 import { renderFlecken } from "./flecken.js";
 import { renderSetup, renderStack, renderStart } from "./heute.js";
-import { renderKarte } from "./karte.js";
+import { destroyMap, renderKarte } from "./karte.js";
 import { renderListen } from "./listen.js";
 import { renderEventDetail, renderTermine } from "./termine.js";
-import { bellButton, openNotifs } from "./notifs.js";
+import { bellButton, invalidateNotifs, openNotifs } from "./notifs.js";
 import { gearIcon, openSettings } from "./settings.js";
 import {
   ACCOUNT_NEEDED, accountToast, guardPush, isGuestRefusal, offerImport, SIGN_IN_URL, signInButton, takeImportedLine,
@@ -217,6 +217,9 @@ function drawTabs(route) {
 // ── router ────────────────────────────────────────────────────────────────────────
 
 let rendered = false;
+/** When the page on screen was drawn: see `redrawOld`. */
+let drawnOn = todayKey();
+let drawnAt = 0;
 
 async function render() {
   const route = parseHash();
@@ -227,11 +230,14 @@ async function render() {
   // Silent: a route change is not the family stepping back out of the household screen, and
   // running its "return to Einstellungen" would open a sheet over the page they just reached.
   closeScreen({ silent: true });
+  destroyMap();
   const root = freshView();
   // A tap on a tab took the page away under the focus. Not on the first page: there the
   // browser starts reading by itself.
   if (rendered) root.focus({ preventScroll: true });
   rendered = true;
+  drawnOn = todayKey();
+  drawnAt = Date.now();
 
   const isDetail = route.name === "ort" || route.name === "termin";
   hdr.hidden = isDetail;
@@ -412,6 +418,28 @@ async function recheckHousehold() {
 document.addEventListener("visibilitychange", recheckHousehold);
 window.addEventListener("focus", recheckHousehold);
 
+/**
+ * An installed app is not started in the morning, it is still open from last night, and the
+ * tablet on the wall never closes at all. So a page from another day is drawn again, and the
+ * start page after half an hour, because the light left and today's Termine move on. Never under
+ * an open sheet or while somebody is typing.
+ */
+function redrawOld() {
+  if (document.visibilityState !== "visible" || !rendered || overlayOpen()) return;
+  if (document.activeElement?.matches("input, textarea")) return;
+  const newDay = todayKey() !== drawnOn;
+  if (!newDay && !(parseHash().name === "heute" && Date.now() - drawnAt > 30 * 60_000)) return;
+  if (newDay) {
+    // Yesterday's stack has yesterday's Termine on top, and the bell keeps only today.
+    invalidateDeck();
+    invalidateNotifs();
+  }
+  render();
+}
+document.addEventListener("visibilitychange", redrawOld);
+window.addEventListener("focus", redrawOld);
+setInterval(redrawOld, 60_000);
+
 // ── start ─────────────────────────────────────────────────────────────────────────
 
 /**
@@ -432,9 +460,9 @@ const PATH_ROUTES = [
   [/^\/(heute|termine|listen|umkreis|einstellungen)\/?$/, (m) => `#/${m[1]}`],
 ];
 
-function hashFromPath() {
+function hashFromPath(path) {
   for (const [re, to] of PATH_ROUTES) {
-    const m = re.exec(location.pathname);
+    const m = re.exec(path);
     if (m) return to(m);
   }
   return null;
@@ -456,7 +484,7 @@ function hashFromPath() {
 // view element on every navigation, so a listener on it would not survive the first swipe.
 installSwipeNav(ctx);
 
-const opened = hashFromPath();
+const opened = hashFromPath(location.pathname);
 if (opened) history.replaceState(null, "", `/${opened}`);
 else if (!location.hash) history.replaceState(null, "", "#/heute");
 nav = createNav({
@@ -464,6 +492,10 @@ nav = createNav({
   home: () => (setup.started ? "#/stapel" : "#/heute"),
 });
 watchLayers(nav.layersChanged);
+// The same paths, from a notification tapped while the app is already open (push-client.js).
+window.addEventListener("wg:navigate", (e) => {
+  ctx.navigate(hashFromPath(String(e.detail?.path ?? "").split(/[?#]/)[0]) ?? "#/heute");
+});
 // Who is looking decides what the header offers, so the first paint waits for it, up to a point
 // (`paintAnyway`). `loadViewer` never rejects, and offline it answers from its mirror.
 // The outbox is replayed only after it: a household change drops the parked writes of the old

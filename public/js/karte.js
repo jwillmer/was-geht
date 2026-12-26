@@ -346,7 +346,8 @@ function listPane(list, open, repaint) {
  */
 let liveMap = null;
 
-function destroyMap() {
+/** Also for leaving Umkreis (app.js): a map nobody sees would go on loading tiles and fonts. */
+export function destroyMap() {
   if (!liveMap) return;
   liveMap.remove();
   liveMap = null;

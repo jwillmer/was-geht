@@ -356,6 +356,8 @@ function visitsSection(outing) {
       ? h("div.stack-v", { style: "gap:var(--sp-7)" }, ...log.map((v) => {
         let ages = null;
         try { ages = v.kids_ages ? JSON.parse(v.kids_ages) : null; } catch { ages = null; }
+        // Older entries hold a null for a child whose birth year was not known.
+        if (Array.isArray(ages)) ages = ages.filter((age) => typeof age === "number");
         const meta = [
           Array.isArray(ages) && ages.length ? `Kinder ${ages.join(" · ")}` : null,
           v.weather,
@@ -456,7 +458,8 @@ function ratingSheet(root, outing, ctx) {
      */
     const allKids = household().filter((p) => !p.adult);
     const present = new Set(allKids.filter((k) => setup.present.includes(k.id)).map((k) => k.id));
-    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age);
+    // A child without a birth year was along all the same, but has no age to put on record.
+    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age).filter((age) => typeof age === "number");
 
     const whoRow = h("div.wrap");
     // Empty is a real answer — adults scouting a place is a visit worth recording — so it is
@@ -471,7 +474,7 @@ function ratingSheet(root, outing, ctx) {
           else present.add(k.id);
           keepFocus(whoRow, drawWho);
         },
-      }, `${k.name}, ${k.age}`)));
+      }, typeof k.age === "number" ? `${k.name}, ${k.age}` : k.name)));
       whoNote.textContent = present.size ? "" : "Ohne Kinder — wird so eingetragen.";
       whoNote.hidden = present.size > 0;
     };

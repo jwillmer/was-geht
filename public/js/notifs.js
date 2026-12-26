@@ -9,10 +9,7 @@
  *
  * NOTHING IS INVENTED. Every message below is derived from something the database actually
  * states: a mark the family set, the events on today's date, the difference between two id
- * sets. The "Wetterfenster" switch is the one exception and it is an honest one — the
- * household asked for it, there is no weather source anywhere in this app, so the switch is
- * drawn, it stores its setting, and it produces nothing. An empty slot is the correct
- * rendering of a fact nobody has; a plausible-sounding forecast would not be.
+ * sets.
  *
  * WHAT THIS SCREEN IS, NOW THAT PUSH EXISTS. The reminders themselves are generated on the
  * server — 18:00 the evening before, from the same `event_bookmark` rows the bell writes to
@@ -168,13 +165,7 @@ export function openNotifs(ctx, { onClose } = {}) {
       h("p.note", { style: "margin:0;color:var(--ink3)" },
         "Keine Werbung, kein „ihr wart lange nicht draußen“. Nur Dinge mit Datum. Alles davon "
         + "steht hier unter der Glocke; auf den Sperrbildschirm kommt es nur, wenn ihr diesem "
-        + "Telefon Benachrichtigungen erlaubt habt."),
-      // Drawn because the household asked for the switch, and labelled because the switch
-      // cannot do anything yet. Saying so here is cheaper than a family waiting for a message
-      // that has no source to come from.
-      h("p.note", { style: "margin:0;color:var(--ink3)" },
-        "„Wetterfenster“ ist noch ohne Wirkung: an diese App ist kein Wetterdienst angebunden. "
-        + "Der Schalter merkt sich eure Wahl, es wird aber nichts danach verschickt.")),
+        + "Telefon Benachrichtigungen erlaubt habt.")),
   ], { onClose });
 }
 
