@@ -620,14 +620,14 @@ town nothing matches answers an empty list. An empty `town` is no filter; one lo
 characters, or with no letter or digit in it, answers 400 with a sentence saying which.
 
 `q` on `/api/outings` is a semantic search when the local model is reachable. When it is not
-(a server without Ollama) it is a text search: name and municipality first, then the
-place's tags — their labels, their keys, and everyday words for them (`Zoo`, `Tierpark` and
-`Streichelzoo` find `tiere`; `baden` and `schwimmen` find `wasser`; `Grillplatz` finds `feuer`
-and the barbecue feature; `Spielplatz`, `Burg`, `Ruine`, `Höhle`, `Aussichtsturm`, `Rutsche`
-likewise) — then the summary, each group by drive time. A query of several words also finds a place
-where every word matches on its own (`Höhle klettern`, `Spielplatz Reutlingen`), with filler
-words like `wo`, `die` or `Kinder` dropped; those places come after the whole-phrase matches. The answer's `search` says which ran:
-`semantic`, `text` when a tag or summary matched, or `name` when only names did.
+(a server without Ollama) it is a text search in which every meaningful word has to match; filler
+like `wo`, `die` or `Kinder` is dropped. A word matches in the name or municipality, in a tag or
+the summary, or as an everyday word for something the data calls differently: `Schwimmbad` finds
+the Freibad and the Hallenbad, and `Regen` finds what is recorded as indoors. A place ranks by its
+weakest word, then by drive time. The list of everyday words is `src/core/search-words.ts`. The
+answer's `search` says how the weakest place matched: `name`, `text` or `synonym`, or `semantic`
+when the model ran. With `synonym`, `read_as` lists what the words were read as, for example
+`[{"word": "regen", "as": "als drinnen erfasst"}]`.
 
 ```bash
 curl -H "Authorization: Bearer $WASGEHT_READ_TOKEN" \

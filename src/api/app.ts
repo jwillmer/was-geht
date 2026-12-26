@@ -18,6 +18,7 @@ import {
   metadata,
   removeFromCollection,
   snooze,
+  matchingIds,
   textSearchMode,
   unsnooze,
   unsnoozeAll,
@@ -46,6 +47,7 @@ import { normalizeName } from "../lib/geo.ts";
 import { countLabel, HOST_KINDS } from "../core/hosts.ts";
 import { getWeather } from "../core/weather.ts";
 import { listWorthIt, type WorthItWeather } from "../core/worth-it.ts";
+import { readingsOf } from "../core/search.ts";
 import { semanticSearch } from "../core/semantic.ts";
 import { addBookmark, bookmarkedIds, listBookmarks, removeBookmark } from "../core/bookmarks.ts";
 import { b64u } from "../push/crypto.ts";
@@ -1605,14 +1607,19 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     // The assistant's yes/no answers about the household, for the assist key only: the read
     // key's answer stays exactly what it was. See `withHousehold`.
     const favourites = assist ? favouriteIds(db, userId) : null;
+    // The rows `total` counts, page or not; the worth-it list never holds a snoozed one.
+    const found = worthIt ? { ...filter, includeSnoozed: false } : filter;
+    const search = query ? (ranked ? "semantic" : textSearchMode(db, userId, found)) : null;
     json(res, 200, {
       total: worthIt ? worthIt.total : countOutings(db, userId, filter),
       items: favourites ? items.map((o) => withHousehold(o, favourites)) : items,
       // So the UI can say "Volltextsuche" when the local model is off rather than pretending:
-      // `text` when tags or summaries matched too, `name` when only names did.
-      search: query
-        ? (ranked ? "semantic" : textSearchMode(db, userId, worthIt ? { ...filter, includeSnoozed: false } : filter))
-        : null,
+      // `text` when tags or summaries matched too, `name` when only names did, `synonym` when an
+      // everyday word stood for something else, and `read_as` then says for what.
+      search,
+      ...(query && search === "synonym"
+        ? { read_as: readingsOf(db, userId, query, matchingIds(db, userId, found)) }
+        : {}),
     });
     return;
   }
