@@ -154,7 +154,7 @@ test("only a same-site path survives the sign-in round trip", async () => {
 
   /** Where the browser lands after the whole round trip. */
   const landed = async (weiter: string): Promise<string | null> => {
-    const start = await fetch(`${app.origin}/auth/google/start?weiter=${encodeURIComponent(weiter)}`, {
+    const start = await fetch(`${app.origin}/auth/google/start?hier=1&weiter=${encodeURIComponent(weiter)}`, {
       redirect: "manual",
     });
     assert.equal(start.status, 302, weiter);
@@ -288,6 +288,28 @@ test("the healthcheck answers while gated, and says nothing about the corpus", a
 
   // And it is a real probe: /api/meta stays refused, so this is not a hole in the gate.
   assert.equal((await fetch(`${app.origin}/api/meta`)).status, 401);
+});
+
+test("a file never carries a renewed cookie: caches may keep files, and would hand it to the next visitor", async () => {
+  const app = await startApp({ ...GOOGLE, WASGEHT_PUBLIC: "on" });
+  for (const path of ["/js/app.js", "/app.css", "/icons/icon-192.png"]) {
+    const cookie = sessionCookieFor(app.dbPath);
+    const res = await fetch(`${app.origin}${path}`, { headers: { cookie } });
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("set-cookie"), null, path);
+  }
+  const page = await fetch(`${app.origin}/`, { headers: { cookie: sessionCookieFor(app.dbPath) } });
+  assert.match(page.headers.get("set-cookie") ?? "", new RegExp(`^${SESSION_COOKIE}=`), "the page still renews it");
+});
+
+test("a sign-in begun under another address moves to the address Google returns to, once", async () => {
+  const app = await startApp(GOOGLE);
+  const home = new URL(GOOGLE.APP_ORIGIN).origin;
+  const moved = await fetch(`${app.origin}/auth/google/start?weiter=%2Flisten`, { redirect: "manual" });
+  assert.equal(moved.headers.get("location"), `${home}/auth/google/start?hier=1&weiter=%2Flisten`);
+  assert.equal(moved.headers.get("set-cookie"), null);
+  const there = await fetch(`${app.origin}/auth/google/start?hier=1`, { redirect: "manual" });
+  assert.match(there.headers.get("location") ?? "", /^https:\/\/accounts\.google\.com\//, "no loop behind a proxy that rewrites Host");
 });
 
 test("a session in use slides forward in the BROWSER too, not only in the row", async () => {

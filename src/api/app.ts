@@ -626,6 +626,17 @@ async function routeAuth(
   }
 
   if (path === "/auth/google/start") {
+    // Google sends the browser back to APP_ORIGIN, and the cookie that remembers this sign-in is
+    // only there if it was set there. So a sign-in begun under another address (the home network's,
+    // an alias) moves over first. Once only: a proxy that rewrites Host must not make it a loop.
+    const home = new URL(auth.redirectUri);
+    if (req.headers.host !== home.host && !url.searchParams.has("hier")) {
+      const start = new URL("/auth/google/start?hier=1", home);
+      const wanted = sameSitePath(url.searchParams.get("weiter"));
+      if (wanted !== null) start.searchParams.set("weiter", wanted);
+      redirect(res, start.href);
+      return;
+    }
     // Only a same-site path is remembered, so the callback can never bounce the browser to
     // somewhere a link chose.
     const { url: googleUrl, cookie } = beginFlow(auth, sameSitePath(url.searchParams.get("weiter")));
@@ -768,7 +779,9 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   // `viewerFor` slides the session row forward on use; the browser has to hear about it too, or
   // the cookie expires on the ninetieth day after sign-in however much the phone was used. Set
   // here rather than at each writeHead: headers set this way survive the header objects below.
-  if (viewer?.renewed === true) {
+  // Never on a file: those may be kept by caches on the way, and whatever is kept there is handed
+  // to the next visitor, cookie and all. The page itself and every API answer still carry it.
+  if (viewer?.renewed === true && (isRoute || !/^\/(media|tiles)\/|\.[a-z0-9]+$/i.test(path))) {
     const fresh = renewedCookie(auth, req, viewer.kind);
     if (fresh !== null) res.setHeader("set-cookie", fresh);
   }

@@ -34,7 +34,7 @@ const ROUTES: ReadonlyArray<readonly [name: string, method: string, path: string
   ["the open data", "GET", "/api/public/v1/places"],
   ["the corpus push", "POST", "/api/sync/hello"],
   ["who am I", "GET", "/auth/me"],
-  ["sign-in start", "GET", "/auth/google/start"],
+  ["sign-in start", "GET", "/auth/google/start?hier=1"],
   ["sign out by link", "GET", "/auth/logout"],
   ["corpus, tokens too", "GET", "/api/events"],
   ["corpus, no tokens", "GET", "/api/meta"],
