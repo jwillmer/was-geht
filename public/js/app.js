@@ -115,7 +115,7 @@ const ctx = {
 
 // ── header ────────────────────────────────────────────────────────────────────────
 
-const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "long" });
+const WEEKDAY = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
 const CLOCK = new Intl.DateTimeFormat("de-DE", { hour: "numeric", minute: "2-digit" });
 
 const TITLES = {
@@ -124,7 +124,7 @@ const TITLES = {
   "meine-fotos": ["Meine Fotos", null],
   einstellen: ["Wie soll heute sein?", null],
   stapel: ["Wohin heute?", null],
-  termine: ["Termine", "Vier Wochen, bis 60 Min Fahrt"],
+  termine: ["Termine", "Vier Wochen · bis 60 Min"],
   listen: ["Listen", HOME.name],
   umkreis: ["Umkreis", HOME.name],
   auswahl: ["Auswahl", null],
@@ -138,7 +138,7 @@ function drawHeader(route) {
   const now = new Date();
   const title = titleOf(route);
   const [, kickerOverride] = TITLES[route.name] || TITLES.heute;
-  const kicker = kickerOverride || `${WEEKDAY.format(now)} ${CLOCK.format(now)} · Eningen u. A.`;
+  const kicker = kickerOverride || `${WEEKDAY.format(now)} ${CLOCK.format(now)} · Eningen`;
 
   const pending = pendingWrites();
   const lines = [

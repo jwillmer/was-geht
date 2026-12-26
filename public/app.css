@@ -79,30 +79,34 @@
      mono under .1em tracking sits optically level with 11px sans, and the mock uses that
      exact pairing on every kicker. Named by ROLE rather than by size, so a component says
      what it is and the value stays checkable in one place. No `font-size` literal exists
-     anywhere else in this file. */
-  --fs-kicker: 10.5px;    /* mono, uppercase, tracked — tab labels */
-  --fs-mono: 11px;        /* tags and badges: a word or two, tracked */
-  --fs-info: 12.5px;      /* the smallest text that says something: meta lines, labels under a
+     anywhere else in this file.
+
+     Pixels over 16, in rem: that is the mock's pixel at the browser's own text size, and it
+     grows for somebody who set a larger one. Nothing is smaller than 12px: the kickers carry
+     the questions of a page, and 10.5 and 11 were too small to read them by. */
+  --fs-kicker: max(12px, calc(12rem / 16)); /* mono, uppercase, tracked — tab labels */
+  --fs-mono: max(12px, calc(12rem / 16)); /* section questions, tags and badges: a few words, tracked */
+  --fs-info: calc(12.5rem / 16); /* the smallest text that says something: meta lines, labels under a
                              value, hints. Always in normal case; below this is decoration */
-  --fs-num: 12.5px;       /* mono carrying a value: distances, star rows */
-  --fs-num-lg: 12.5px;
-  --fs-xs: 13px;          /* the smallest sans that is still prose */
-  --fs-note: 13.5px;      /* secondary prose: notes, sub-lines, toasts */
-  --fs-sm: 14px;          /* body inside a dense component */
-  --fs-md: 14.5px;        /* body carrying weight: fact values, chips */
-  --fs-base: 15px;        /* the app's reading size */
-  --fs-lede: 15.5px;      /* the one paragraph a detail sheet is really about */
-  --fs-action: 16px;      /* a primary button's own label */
-  --fs-row: 17px;         /* a row title */
-  --fs-card: 18px;        /* a card title */
-  --fs-card-lg: 19px;
-  --fs-sheet: 21px;       /* a bottom sheet's heading */
-  --fs-screen: 22px;      /* a full-screen panel's heading */
-  --fs-stat: 24px;        /* a number that is the point of its tile */
-  --fs-stat-lg: 26px;
-  --fs-display: 30px;     /* the name on a card, the count on a screen */
-  --fs-display-lg: 34px;  /* the verdict stamped across a swiped card */
-  --fs-display-xl: 38px;  /* the one number on Weiße Flecken */
+  --fs-num: calc(12.5rem / 16); /* mono carrying a value: distances, star rows */
+  --fs-num-lg: calc(12.5rem / 16);
+  --fs-xs: calc(13rem / 16); /* the smallest sans that is still prose */
+  --fs-note: calc(13.5rem / 16); /* secondary prose: notes, sub-lines, toasts */
+  --fs-sm: calc(14rem / 16); /* body inside a dense component */
+  --fs-md: calc(14.5rem / 16); /* body carrying weight: fact values, chips */
+  --fs-base: calc(15rem / 16); /* the app's reading size */
+  --fs-lede: calc(15.5rem / 16); /* the one paragraph a detail sheet is really about */
+  --fs-action: calc(16rem / 16); /* a primary button's own label */
+  --fs-row: calc(17rem / 16); /* a row title */
+  --fs-card: calc(18rem / 16); /* a card title */
+  --fs-card-lg: calc(19rem / 16);
+  --fs-sheet: calc(21rem / 16); /* a bottom sheet's heading */
+  --fs-screen: calc(22rem / 16); /* a full-screen panel's heading */
+  --fs-stat: calc(24rem / 16); /* a number that is the point of its tile */
+  --fs-stat-lg: calc(26rem / 16);
+  --fs-display: calc(30rem / 16); /* the name on a card, the count on a screen */
+  --fs-display-lg: calc(34rem / 16); /* the verdict stamped across a swiped card */
+  --fs-display-xl: calc(38rem / 16); /* the one number on Weiße Flecken */
 
   /* Five line-heights for the mock's sixteen. Every mock value falls inside one of these
      bands and the widest snap is 0.04, which is under a pixel at 22px. Keeping sixteen
@@ -149,9 +153,10 @@
      portrait-or-square and never a landscape pancake on a 1440x900 window, without ever
      making it narrower than the space it was given.
 
-     `100dvh - 384px` is what is left after the chrome the card shares the screen with, and
-     the 384 is READ OFF THE RENDERED PAGE, not guessed (the list is the 372 before the larger
-     information text, which added 12): header 114, deck head 15, actions
+     `100dvh - 384px` is what is left after the chrome the card shares the screen with. It is
+     written as 264px and 7.5rem, because about 120 of it are lines of text and grow with the
+     browser's text size. The 384 is READ OFF THE RENDERED PAGE, not guessed (the list is the
+     372 before the larger information text, which added 12): header 114, deck head 15, actions
      79, swipe hint 30, tab bar 65, 43 of margins between them, and the 24 of deck padding
      and stack-overhang clearance added around the card itself. The fit term wins,
      unconditionally: a preference must never push "Nehmen wir" below the tab bar -- and it
@@ -162,7 +167,7 @@
      On a landscape desktop the square cap binds and the card sits centred with space beside
      it. That is not a bug to fix: a portrait object cannot fill a landscape window and stay
      portrait, and a 1400x470 pancake is not the card this app is built around. */
-  --deck-h: max(220px, calc(100dvh - 384px));
+  --deck-h: max(220px, calc(100dvh - 264px - 7.5rem));
   --col: var(--deck-h);
 
   /* The two surfaces that genuinely earn a wide window — the whole reason the shell widens
@@ -179,7 +184,7 @@
   --wide: clamp(620px, 62vw, 920px);
 
   --pad: 18px;
-  --tabh: calc(58px + env(safe-area-inset-bottom, 0px));
+  --tabh: calc(42px + 1rem + env(safe-area-inset-bottom, 0px));
   color-scheme: light;
 }
 
@@ -221,7 +226,7 @@ a { color: var(--accent); }
 .hdr-top { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-10); }
 .hdr-title { display: flex; flex-direction: column; min-width: 0; }
 /* One line always, or the header's height would depend on what sits beside the title. */
-.hdr .kicker { color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr .kicker { color: var(--ink3); letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr h1 {
   margin: 0;
   font-family: var(--display);
@@ -705,8 +710,8 @@ a { color: var(--accent); }
 }
 /* A section head: the hint sits beside the label when it fits and drops below it whole when
    it does not, rather than squeezing into a two-line column. */
-.sheet section > .spread:first-child { flex-wrap: wrap; row-gap: var(--sp-2); }
-.sheet section > .spread:first-child > .mono.dim { flex-shrink: 0; max-width: 100%; }
+section > .spread:first-child { flex-wrap: wrap; row-gap: var(--sp-2); }
+section > .spread:first-child > .mono.dim { flex-shrink: 0; max-width: 100%; }
 .sheet h2 { margin: 0; font-family: var(--display); font-variation-settings: "wdth" 80; font-weight: 700; font-size: var(--fs-sheet); }
 .sheet .x { border: 0; background: transparent; color: var(--ink3); font-size: var(--fs-screen); min-height: 44px; min-width: 44px; }
 .sheet textarea {
@@ -1039,6 +1044,7 @@ a { color: var(--accent); }
 
 .evrow .what { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); }
 .evrow .what h3 {
+  overflow-wrap: anywhere; hyphens: auto;
   margin: 0; font-size: var(--fs-row); font-weight: 700;
   line-height: var(--lh-tight); letter-spacing: -.01em; text-wrap: pretty;
 }
@@ -1139,8 +1145,7 @@ a { color: var(--accent); }
 .coin {
   display: inline-flex; align-items: center; gap: var(--sp-2);
   font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
-  white-space: nowrap;
-  padding: 4px 7px; border-radius: 4px;
+  padding: 4px 6px; border-radius: 4px;
   border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
 }
 .coin svg { flex: 0 0 auto; opacity: .8; }
@@ -1424,14 +1429,14 @@ a { color: var(--accent); }
   .sheet.wide > .sheet-body > .appline { column-span: all; margin-bottom: 0; }
 
   :root {
-    --fs-kicker: 11.5px; --fs-mono: 12px; --fs-info: 13.5px; --fs-num: 13.5px; --fs-num-lg: 13.5px;
-    --fs-xs: 14px; --fs-note: 15px; --fs-sm: 15.5px; --fs-md: 16px; --fs-base: 17px;
-    --fs-lede: 17.5px; --fs-action: 18px; --fs-row: 19px; --fs-card: 20px; --fs-card-lg: 21px;
+    --fs-kicker: max(12px, calc(12rem / 16)); --fs-mono: 12.5px; --fs-info: calc(13.5rem / 16); --fs-num: 13.5px; --fs-num-lg: calc(13.5rem / 16);
+    --fs-xs: calc(14rem / 16); --fs-note: 15px; --fs-sm: calc(15.5rem / 16); --fs-md: 16px; --fs-base: calc(17rem / 16);
+    --fs-lede: calc(17.5rem / 16); --fs-action: 18px; --fs-row: calc(19rem / 16); --fs-card: 20px; --fs-card-lg: calc(21rem / 16);
     --rail: 112px;
     /* No bottom tab bar any more, so a toast has nothing to clear. */
     --tabh: 0px;
     /* The deck's height budget counted a header AND a tab bar; the tab bar moved to the side. */
-    --deck-h: max(220px, calc(100dvh - 330px));
+    --deck-h: max(220px, calc(100dvh - 210px - 7.5rem));
   }
 
   /* The shell: header across the top, the rail down the left, the page beside it. */
