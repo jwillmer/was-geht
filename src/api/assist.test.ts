@@ -102,7 +102,7 @@ test("undo takes back only the assistant's own visit for that place and day", ()
 test("favourite, snooze and unsnooze use the app's own list and snooze, marked as the assistant's", () => {
   const db = fresh();
   assert.equal(write(db, "/api/assist/favourite", { outingId: 2, favourite: true }).status, 200);
-  const list = db.prepare("SELECT id, name, kind FROM collection WHERE user_id = ?").all(U);
+  const list = db.prepare("SELECT id, unseal(name) AS name, kind FROM collection WHERE user_id = ?").all(U);
   assert.deepEqual(list.map((c) => ({ ...c })), [{ id: 1, name: "Favoriten", kind: "favourites" }]);
   assert.equal(count(db, "SELECT count(*) AS n FROM collection_item WHERE outing_id = 2 AND via = 'assist'"), 1);
   write(db, "/api/assist/favourite", { outingId: 2, favourite: true });

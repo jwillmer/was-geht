@@ -127,7 +127,7 @@ test("in a shared household the family's entries stay, and the person is gone ev
   assert.deepEqual(SHARED.map((table) => n(db, `${table} WHERE household_id = ?`, household)), before);
   assert.deepEqual(traces(db, jan), []);
   assert.deepEqual(members(db, household).map((m) => [m.userId, m.role]), [[eva, "owner"]]);
-  assert.equal((db.prepare("SELECT name FROM household WHERE id = ?").get(household) as { name: string }).name, "Eva");
+  assert.equal((db.prepare("SELECT unseal(name) AS name FROM household WHERE id = ?").get(household) as { name: string }).name, "Eva");
   assert.equal(n(db, "household_invite WHERE used_at IS NULL"), 0, "his open invitation is withdrawn");
   assert.equal(n(db, "interaction WHERE user_id = ?", eva), 1, "her own log is hers");
   assert.equal(n(db, "session"), 1);

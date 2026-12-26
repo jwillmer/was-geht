@@ -200,13 +200,13 @@ test("a sign-in creates its OWN account and never claims the sentinel", () => {
   );
 
   const sentinel = db
-    .prepare("SELECT google_sub, is_owner FROM app_user WHERE id = ?")
+    .prepare("SELECT unseal(google_sub) AS google_sub, is_owner FROM app_user WHERE id = ?")
     .get(HOUSEHOLD_USER_ID) as { google_sub: string; is_owner: number };
   assert.equal(sentinel.google_sub, HOUSEHOLD_GOOGLE_SUB, "untouched, still unclaimed");
   assert.equal(sentinel.is_owner, 1, "and it keeps the only owner flag there is");
 
   const row = db
-    .prepare("SELECT google_sub, email, is_owner FROM app_user WHERE id = ?")
+    .prepare("SELECT unseal(google_sub) AS google_sub, unseal(email) AS email, is_owner FROM app_user WHERE id = ?")
     .get(userId) as { google_sub: string; email: string; is_owner: number };
   assert.equal(row.google_sub, "11223344");
   assert.equal(row.email, "jan@example.com");
@@ -269,7 +269,7 @@ test("signing in again finds the same account rather than making another", () =>
     "the sentinel plus the one account, still",
   );
   assert.equal(
-    (db.prepare("SELECT email FROM app_user WHERE id = ?").get(first.userId) as { email: string })
+    (db.prepare("SELECT unseal(email) AS email FROM app_user WHERE id = ?").get(first.userId) as { email: string })
       .email,
     "jan.neu@example.com",
     "a renamed mailbox is followed, because the subject is the key",
@@ -371,7 +371,7 @@ test("a new account starts with an empty roster, and signing in again neither fi
   const cfg = authFromEnv({});
   const roster = (uid: number) =>
     (db.prepare(
-      `SELECT name FROM person
+      `SELECT unseal(name) AS name FROM person
         WHERE household_id = (SELECT household_id FROM household_member WHERE user_id = ?)
         ORDER BY id`,
     ).all(uid) as { name: string }[]).map((p) => p.name);

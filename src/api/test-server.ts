@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDb } from "../db/index.ts";
-import { installSeal } from "../db/seal.ts";
+import { dataKey, installSeal, SEALED, SEALED_COLUMNS } from "../db/seal.ts";
 import { createApp } from "./app.ts";
 import { SESSION_COOKIE } from "./auth.ts";
 import { configFromEnv } from "./config.ts";
@@ -129,11 +129,31 @@ export type Instance = {
 };
 export type ProcessInstance = Instance & { child: ChildProcess; output: () => string };
 
+/**
+ * Makes the app's own connection refuse to write a personal value open. Temporary triggers belong
+ * to one connection, so a test may still seed plain rows through `openTestDb`. This is what makes
+ * a run of the suite with `WASGEHT_DATA_KEY` set find a statement that forgot `seal`.
+ */
+function refuseOpenValues(db: DatabaseSync): void {
+  for (const { table, columns, same = [] } of SEALED_COLUMNS) {
+    // The pipeline's own notes stay open: a push carries them.
+    const only = table === "exclusion" ? "NEW.decided_by <> 'pipeline' AND " : "";
+    for (const c of [...columns, ...same]) {
+      const open = `${only}NEW.${c} IS NOT NULL AND substr(NEW.${c}, 1, ${SEALED.length}) <> '${SEALED}'`;
+      const refuse = `BEGIN SELECT RAISE(ABORT, '${table}.${c} is written without seal'); END`;
+      db.exec(`CREATE TEMP TRIGGER sealed_insert_${table}_${c} BEFORE INSERT ON main.${table} WHEN ${open} ${refuse};
+               CREATE TEMP TRIGGER sealed_update_${table}_${c} BEFORE UPDATE OF ${c} ON main.${table}
+                 WHEN NEW.${c} IS NOT OLD.${c} AND ${open} ${refuse}`);
+    }
+  }
+}
+
 /** The app on the settings in `env`, in this process: `createApp` behind a port. */
 export async function startApp(env: Env): Promise<Instance> {
   const dir = scratchDir();
   const config = configFromEnv({ ...cleanEnv(dir), ...env });
   const db = openDb(config.dbPath);
+  if (dataKey() !== null) refuseOpenValues(db);
   const publicDb = openReadOnlyDb(config.dbPath);
   const server = createServer(createApp(config, db, { publicDb }));
   await new Promise<void>((resolve, reject) => {

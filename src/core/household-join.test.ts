@@ -76,7 +76,7 @@ function visit(db: DatabaseSync, u: number, outing: number): void {
 }
 function list(db: DatabaseSync, u: number, name: string, slug: string, kind = "list"): number {
   return Number(
-    db.prepare(`INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ${HH}, ?, ?, ?, ?)`)
+    db.prepare(`INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ${HH}, ?, seal_same(?), ?, ?)`)
       .run(u, u, name, slug, kind, NOW).lastInsertRowid,
   );
 }
@@ -313,7 +313,7 @@ test("join merges both sides by the plan's rules and deletes the joiner's old ho
   assert.deepEqual(favItems, [1, 2, 3]);
   assert.equal(n(db, "collection WHERE id = ?", benFav), 0);
 
-  const lists = (db.prepare("SELECT id, name, slug FROM collection WHERE household_id = ? AND kind = 'list' ORDER BY id").all(target) as Array<{ id: number; name: string; slug: string }>).map((r) => ({ ...r }));
+  const lists = (db.prepare("SELECT id, unseal(name) AS name, unseal(slug) AS slug FROM collection WHERE household_id = ? AND kind = 'list' ORDER BY id").all(target) as Array<{ id: number; name: string; slug: string }>).map((r) => ({ ...r }));
   assert.deepEqual(lists, [
     { id: annaRegen, name: "Regentage", slug: "regentage" },
     { id: benRegen, name: "Regentage (Ben)", slug: "regentage-ben" },
@@ -331,7 +331,7 @@ test("join merges both sides by the plan's rules and deletes the joiner's old ho
   assert.deepEqual(facts, [{ outing_id: 1, value: "anna-new" }, { outing_id: 2, value: "ben-new" }]);
   assert.equal(n(db, "event_bookmark WHERE household_id = ?", target), 2);
   assert.equal(n(db, "exclusion WHERE household_id = ?", target), 2);
-  const roster = (db.prepare("SELECT name, role FROM person WHERE household_id = ? ORDER BY sort_order, id").all(target) as Array<Record<string, unknown>>).map((r) => `${r.name}/${r.role}`);
+  const roster = (db.prepare("SELECT unseal(name) AS name, role FROM person WHERE household_id = ? ORDER BY sort_order, id").all(target) as Array<Record<string, unknown>>).map((r) => `${r.name}/${r.role}`);
   assert.deepEqual(roster, ["Carla/kid", "Carla/adult", "Tom/kid"]);
 
   // Nothing is left behind anywhere for the old household.
@@ -347,7 +347,7 @@ test("a joiner without favourites keeps the target's; a target without them take
   const benFav = list(db, ben, "Favoriten", "favoriten", "favourites");
   item(db, benFav, 3);
   join(db, ben, createInvite(db, anna, NOW).code, NOW);
-  const favs = db.prepare("SELECT id, slug FROM collection WHERE household_id = ? AND kind = 'favourites'").all(householdOf(db, anna)) as Array<{ id: number; slug: string }>;
+  const favs = db.prepare("SELECT id, unseal(slug) AS slug FROM collection WHERE household_id = ? AND kind = 'favourites'").all(householdOf(db, anna)) as Array<{ id: number; slug: string }>;
   assert.equal(favs.length, 1);
   assert.equal(n(db, "collection_item WHERE collection_id = ?", favs[0]!.id), 1);
 });

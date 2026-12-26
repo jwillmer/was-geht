@@ -220,7 +220,7 @@ test("a device stars a place when there is no favourites list yet, but cannot ma
   assert.ok(added.status === 200 || added.status === 201, `add answered ${added.status}`);
 
   const check = openDb(app.dbPath);
-  const lists = check.prepare("SELECT id, name, kind FROM collection WHERE user_id = 1").all();
+  const lists = check.prepare("SELECT id, unseal(name) AS name, kind FROM collection WHERE user_id = 1").all();
   const item = check.prepare("SELECT via FROM collection_item WHERE collection_id = ? AND outing_id = 9301").get(id) as
     | { via: string | null }
     | undefined;
