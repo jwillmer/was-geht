@@ -1,5 +1,7 @@
 import type { Db } from "../db/index.ts";
+import { tx } from "../db/index.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
+import { MAX_INTERACTIONS } from "./limits.ts";
 import { recordedBy, recordedByNameSql } from "./recorded-by.ts";
 
 /**
@@ -53,6 +55,9 @@ export function parseInteractions(body: unknown): { kind: InteractionKind; items
 /**
  * Records what was shown or opened. Unknown items are skipped; a repeat inside
  * `INTERACTION_DEDUPE_MS` is dropped; rows past `INTERACTION_KEEP_DAYS` are pruned first.
+ *
+ * One transaction: each write outside one waits for the disk by itself, and nobody else is answered
+ * meanwhile. The selection page reports up to twenty items at once.
  */
 export function recordInteractions(
   db: Db,
@@ -62,27 +67,33 @@ export function recordInteractions(
   const at = now.toISOString();
   const cutoff = new Date(now.getTime() - INTERACTION_KEEP_DAYS * 86_400_000).toISOString();
   const since = new Date(now.getTime() - INTERACTION_DEDUPE_MS).toISOString();
-  db.prepare("DELETE FROM interaction WHERE at < ?").run(cutoff);
+  tx(db, () => {
+    db.prepare("DELETE FROM interaction WHERE at < ?").run(cutoff);
 
-  const exists = {
-    outing: db.prepare("SELECT 1 FROM outing WHERE id = ?"),
-    event: db.prepare("SELECT 1 FROM event WHERE id = ?"),
-  };
-  const repeat = db.prepare(
-    `SELECT 1 FROM interaction
-      WHERE user_id = ? AND device_id IS ? AND kind = ? AND outing_id IS ? AND event_id IS ? AND at > ?`,
-  );
-  const insert = db.prepare(
-    `INSERT INTO interaction (user_id, household_id, device_id, kind, outing_id, event_id, at)
-     VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?)`,
-  );
-  for (const item of input.items) {
-    if (exists[item.kind].get(item.id) === undefined) continue;
-    const outingId = item.kind === "outing" ? item.id : null;
-    const eventId = item.kind === "event" ? item.id : null;
-    if (repeat.get(input.userId, input.deviceId, input.kind, outingId, eventId, since) !== undefined) continue;
-    insert.run(input.userId, input.userId, input.deviceId, input.kind, outingId, eventId, at);
-  }
+    const exists = {
+      outing: db.prepare("SELECT 1 FROM outing WHERE id = ?"),
+      event: db.prepare("SELECT 1 FROM event WHERE id = ?"),
+    };
+    const repeat = db.prepare(
+      `SELECT 1 FROM interaction
+        WHERE user_id = ? AND device_id IS ? AND kind = ? AND outing_id IS ? AND event_id IS ? AND at > ?`,
+    );
+    const insert = db.prepare(
+      `INSERT INTO interaction (user_id, household_id, device_id, kind, outing_id, event_id, at)
+       VALUES (?, ${HOUSEHOLD_OF}, ?, ?, ?, ?, ?)`,
+    );
+    for (const item of input.items) {
+      if (exists[item.kind].get(item.id) === undefined) continue;
+      const outingId = item.kind === "outing" ? item.id : null;
+      const eventId = item.kind === "event" ? item.id : null;
+      if (repeat.get(input.userId, input.deviceId, input.kind, outingId, eventId, since) !== undefined) continue;
+      insert.run(input.userId, input.userId, input.deviceId, input.kind, outingId, eventId, at);
+    }
+    db.prepare(
+      `DELETE FROM interaction
+        WHERE user_id = ? AND at < (SELECT at FROM interaction WHERE user_id = ? ORDER BY at DESC LIMIT 1 OFFSET ?)`,
+    ).run(input.userId, input.userId, MAX_INTERACTIONS - 1);
+  });
 }
 
 /**

@@ -12,6 +12,7 @@
  */
 
 import type { IncomingMessage } from "node:http";
+import { isIP } from "node:net";
 
 /** The scheme the proxy says it spoke to the phone, or "" when nothing said. */
 export function forwardedProto(req: IncomingMessage): string {
@@ -118,8 +119,26 @@ export function crossSiteWrite(req: IncomingMessage): boolean {
 }
 
 /**
- * Who is asking, as far as a per-caller limit needs to know: the LAST address in
- * `x-forwarded-for`, or the socket's peer when there is none.
+ * `WASGEHT_CLIENT_IP_HEADER`: the request header that carries the visitor's address, or null.
+ *
+ * Behind a CDN the last hop in `x-forwarded-for` is the CDN's own address, shared by everybody
+ * who comes in through it, and one person's wrong codes would lock all of them out. The CDN names
+ * the visitor in a header of its own (Cloudflare: `cf-connecting-ip`). Off unless set: without
+ * such a CDN in front, that header is whatever the caller wrote.
+ */
+export function clientIpHeaderFrom(raw: string | undefined): string | null {
+  const name = (raw ?? "").trim().toLowerCase();
+  if (name === "") return null;
+  if (/^[a-z0-9-]+$/.test(name)) return name;
+  console.error(`[limits] WASGEHT_CLIENT_IP_HEADER ${JSON.stringify(name)} is not a header name; ignoring it.`);
+  return null;
+}
+
+const CLIENT_IP_HEADER = clientIpHeaderFrom(process.env["WASGEHT_CLIENT_IP_HEADER"]);
+
+/**
+ * Who is asking, as far as a per-caller limit needs to know: the address in the configured header
+ * (`clientIpHeaderFrom`), else the LAST address in `x-forwarded-for`, else the socket's peer.
  *
  * The last hop, not the first, because the first is whatever the caller chose to write: a proxy
  * appends the address it was connected from and passes the rest along. In the documented
@@ -130,7 +149,9 @@ export function crossSiteWrite(req: IncomingMessage): boolean {
  * port directly: that caller can write any header. Use it to share a limit out fairly, never to
  * authorise anything; a limit keyed on it needs a ceiling across all callers as well.
  */
-export function clientAddress(req: IncomingMessage): string {
+export function clientAddress(req: IncomingMessage, header: string | null = CLIENT_IP_HEADER): string {
+  const named = header === null ? "" : String(req.headers[header] ?? "").trim();
+  if (isIP(named) !== 0) return named;
   const forwarded = String(req.headers["x-forwarded-for"] ?? "")
     .split(",")
     .map((hop) => hop.trim())

@@ -23,12 +23,11 @@ import * as api from "./api.js";
 import { failText } from "./api.js";
 import { dayHeading, DISCARD_REASONS, eventTimes } from "./format.js";
 import {
-  cache, collectionMembers, collections, deviceMayUi, discardedLocally, forgetDiscard, invalidateCorpus,
-  markedEvents, refreshMarks, rememberMembership, toggleMark, unmarkAll,
+  cache, collectionMembers, collections, deviceMayUi, markedEvents, placeChanged, refreshMarks, rememberMembership,
+  toggleMark, unmarkAll,
 } from "./state.js";
 import { markLine, outingRow } from "./cards.js";
 import { CALENDAR_DAYS, eventRow } from "./termine.js";
-import { invalidateDeck } from "./heute.js";
 import { invalidateNotifs } from "./notifs.js";
 import { clear, fill, h, loadingBlock, openSheet, stateBlock, toast } from "./ui.js";
 
@@ -44,7 +43,7 @@ export async function renderListen(root, { navigate }) {
   }
 
   const pad = h("div.pad");
-  const open = (outing) => navigate(`#/ort/${outing.slug}`);
+  const open = (outing) => navigate(`#/ort/${encodeURIComponent(outing.slug ?? outing.id)}`);
   const redraw = () => renderListen(root, { navigate });
 
   // A paired device fills the lists its person made; it does not make new ones.
@@ -104,7 +103,7 @@ async function fillRecent(slot, navigate) {
     h("div.kicker", { style: "margin-top:6px" }, "Zuletzt angesehen"),
     h("div.rowlist", { style: "padding:0" }, ...items.map((item) => h("div",
       item.kind === "event"
-        ? eventRow(item.card, { variant: "start", onOpen: (e) => navigate(`#/termin/${e.id}`) })
+        ? eventRow(item.card, { variant: "start" })
         : outingRow(item.card, (o) => navigate(`#/ort/${encodeURIComponent(o.slug)}`)),
       item.deviceName ? h("span.kicker", `vom Gerät ${item.deviceName}`) : null,
       markLine({ recordedBy: item.recordedBy ?? null })))));
@@ -135,8 +134,7 @@ function collectionCard(collection, open, redraw) {
     }
     if (!complete) {
       pills.append(h("p.note", { style: "margin:6px 0 0;width:100%" },
-        `${collection.count ?? 0} Orte liegen auf dem Server; die App kann die Mitglieder einer Liste noch nicht abrufen `
-        + "und zeigt hier nur, was von diesem Telefon aus hineingelegt wurde."));
+        "Die Liste konnte gerade nicht geladen werden. Hier steht, was dieses Telefon zuletzt davon kannte."));
     }
   }).catch(() => {
     clear(pills).append(h("span.mono.dim", "nicht ladbar"));
@@ -147,39 +145,38 @@ function collectionCard(collection, open, redraw) {
 
 /** The lists the system keeps: favourites live above, these are the marks and the refusals. */
 async function fillSystemLists(slot, open, navigate) {
-  let snoozed = [];
-  let events = [];
-  let failed = false;
-  try {
-    const [snoozedRes, upcoming] = await Promise.all([
-      api.listOutings({ includeSnoozed: true, includeLookAtOnly: true, limit: 1000 }),
-      // Sold-out ones included: a Termin the household marked and that then filled up must
-      // still appear under "Vorgemerkte Termine", or the mark looks like it was lost.
-      api.listEvents({ withinDays: CALENDAR_DAYS, limit: 400, maxDriveMinutes: 60, includeFull: true }),
-      // So a Termin the other phone marked is already in this list on the first paint.
-      refreshMarks(),
-    ]);
-    snoozed = snoozedRes.items.filter((o) => o.snoozed_until);
-    events = upcoming;
-  } catch {
-    failed = true;
-  }
-
-  const discarded = discardedLocally();
+  // Each on its own: one that cannot be read must not make the others look empty.
+  const mayUndiscard = deviceMayUi("undiscard");
+  const [snoozedRes, eventsRes, discardedRes] = await Promise.allSettled([
+    api.listSnoozed(),
+    // Sold-out ones included: a Termin the household marked and that then filled up must
+    // still appear under "Vorgemerkte Termine", or the mark looks like it was lost.
+    api.listEvents({ withinDays: CALENDAR_DAYS, limit: 400, maxDriveMinutes: 60, includeFull: true }),
+    mayUndiscard ? api.listDiscarded() : [],
+    // So a Termin the other phone marked is already in this list on the first paint.
+    refreshMarks(),
+  ]);
+  const snoozed = snoozedRes.value ?? [];
+  // A mark carries its own title and day, so the list stands without the calendar too.
+  const events = eventsRes.value ?? [];
+  const discarded = discardedRes.value ?? [];
+  const NOT_LOADED = "Konnte gerade nicht geladen werden.";
+  const places = (n) => `${n} ${n === 1 ? "Ort" : "Orte"}`;
 
   // `fill`, not `append`: the last card is null on a paired device.
   fill(slot,
     systemCard(
       "Nicht heute",
-      `${snoozed.length} Orte`,
+      snoozedRes.reason ? "" : places(snoozed.length),
       "Weggelegt, nicht verworfen. Kommen nach vier Wochen von allein in den Stapel zurück.",
       snoozed, open,
-      failed ? "Ohne Verbindung nicht abrufbar." : "Gerade liegt nichts weg.",
+      snoozedRes.reason ? NOT_LOADED : "Gerade liegt nichts weg.",
       (outing) => ({
         label: "Zurückholen",
         run: async () => {
           try {
-            await api.unsnooze(outing.id);
+            const res = await api.unsnooze(outing.id);
+            placeChanged(outing.id, { kind: "back", queued: res?.queued === true });
             toast(`„${outing.name}“ ist wieder im Stapel.`);
             renderAgain(slot, open, navigate);
           } catch (err) {
@@ -195,10 +192,7 @@ async function fillSystemLists(slot, open, navigate) {
         run: async () => {
           try {
             const { cleared } = await api.unsnoozeAll();
-            // The corpus holds `snoozed_until` for every place, so the map's grey pins and
-            // the deck's filtering both read a stale answer until it is refetched.
-            invalidateCorpus();
-            invalidateDeck();
+            placeChanged(null, { kind: "back" });
             toast(cleared
               ? `${cleared} ${cleared === 1 ? "Ort ist" : "Orte sind"} wieder im Stapel.`
               : "Es lag nichts mehr weg.");
@@ -227,7 +221,7 @@ async function fillSystemLists(slot, open, navigate) {
       "Mit der Glocke gemerkt — für den ganzen Haushalt. Die Erinnerung kommt am Vortag um 18 Uhr. "
       + "Termine verschwinden von allein, wenn ihr Tag vorbei ist.",
       markedRows(events), (row) => navigate(`#/termin/${row.id}`),
-      failed ? "Ohne Verbindung nicht abrufbar." : "Nichts vorgemerkt.",
+      "Nichts vorgemerkt.",
       (row) => ({
         label: "Aufheben",
         run: () => {
@@ -247,9 +241,6 @@ async function fillSystemLists(slot, open, navigate) {
           try {
             // Awaited, so the redraw's own `refreshMarks()` cannot ask the server before the
             // deletions have landed and be told the marks are still there.
-            // Named `refused`, not `failed`: `failed` in this scope is whether the fetch at
-            // the top of `fillSystemLists` came back, and shadowing it here reads as if the
-            // two were the same thing.
             const { removed, failed: refused } = await unmarkAll();
             invalidateNotifs();
             toast(refused
@@ -264,21 +255,21 @@ async function fillSystemLists(slot, open, navigate) {
         },
       }),
 
-    // This phone's own record of what it discarded. A device discards nothing and may not
-    // undo a discard, so the card would be an empty promise there.
-    !deviceMayUi("undiscard") ? null : systemCard(
+    // A device discards nothing and may not undo a discard, so the card would be an empty
+    // promise there.
+    !mayUndiscard ? null : systemCard(
       "Für immer ausgeblendet",
-      `${discarded.length} auf diesem Telefon`,
-      "Mit Grund verworfen — endgültig. Der Server führt keine Liste davon — hier steht, was von diesem Telefon aus verworfen wurde.",
-      discarded.map((d) => ({ id: d.id, slug: d.slug, name: d.name, reason: d.reason, at: d.at })), open,
-      "Nichts endgültig verworfen.",
-      (entry) => ({
+      discardedRes.reason ? "" : places(discarded.length),
+      "Mit Grund ausgeblendet. Aus manchen Gründen kommt ein Ort auf Wunsch wieder, aus den endgültigen nicht.",
+      discarded.map((d) => ({ ...d, name: d.name ?? `Ort ${d.id}` })), open,
+      discardedRes.reason ? NOT_LOADED : "Nichts ausgeblendet.",
+      // A hard reason never reopens, so there is no button that could only refuse.
+      (entry) => (entry.permanent ? null : {
         label: "Zurückholen",
         run: async () => {
           try {
             await api.undiscard(entry.id);
-            forgetDiscard(entry.id);
-            invalidateCorpus();
+            placeChanged(entry.id, { kind: "back" });
             toast(`„${entry.name}“ ist wieder dabei.`);
             renderAgain(slot, open, navigate);
           } catch (err) {
@@ -288,14 +279,12 @@ async function fillSystemLists(slot, open, navigate) {
             if (err.status === 409) {
               toast(`„${entry.name}“ wurde mit einem endgültigen Grund verworfen und kommt nicht zurück.`);
             } else {
-              toast(err.unsupported
-                ? "Der Server kann Verworfenes noch nicht zurückholen."
-                : failText(err));
+              toast(failText(err));
             }
           }
         },
       }),
-      (entry) => `verworfen: ${REASON_LABEL.get(entry.reason) || entry.reason}`));
+      (entry) => `${REASON_LABEL.get(entry.reason) || entry.reason}${entry.permanent ? " · endgültig" : ""}`));
 }
 
 const REASON_LABEL = new Map(DISCARD_REASONS);
@@ -363,21 +352,30 @@ function bulkAction({ label, armedLabel, run }) {
   return btn;
 }
 
+const CARD_ROWS = 12;
+
 function systemCard(name, count, note, items, open, emptyText, actionFor, subFor, bulk) {
-  const shown = items.slice(0, 12);
-  const body = !items.length
-    ? h("span.mono.dim", emptyText)
-    : actionFor
-      ? h("div.stack-v", { style: "gap:var(--sp-4)" }, ...shown.map((o) => {
-        const action = actionFor(o);
-        return h("div.row", { style: "justify-content:space-between" },
-          h("div", { style: "min-width:0;flex:1" },
-            h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name),
-            subFor?.(o) ? h("div.kicker", { style: "margin-top:3px" }, subFor(o)) : null,
-            markLine(o)),
-          h("button.chip.sm", { type: "button", onclick: action.run }, action.label));
-      }))
-      : h("div.wrap", ...shown.map((o) => h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name)));
+  const row = (o) => {
+    const action = actionFor(o);
+    return h("div.row", { style: "justify-content:space-between" },
+      h("div", { style: "min-width:0;flex:1" },
+        h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name),
+        subFor?.(o) ? h("div.kicker", { style: "margin-top:3px" }, subFor(o)) : null,
+        markLine(o)),
+      action ? h("button.chip.sm", { type: "button", onclick: action.run }, action.label) : null);
+  };
+
+  const body = h("div.stack-v", { style: "gap:var(--sp-4)" });
+  const draw = (all) => {
+    const shown = all ? items : items.slice(0, CARD_ROWS);
+    // Every row can be reached: one that is only counted could never be fetched back.
+    fill(body, ...shown.map(row), shown.length < items.length
+      ? h("button.btn.quiet", { type: "button", style: "align-self:flex-start", onclick: () => draw(true) },
+        `… und ${items.length - shown.length} weitere zeigen`)
+      : null);
+  };
+  if (items.length) draw(false);
+  else body.append(h("span.mono.dim", emptyText));
 
   return h("div.panel.dashed", { style: "border-radius:14px;display:flex;flex-direction:column;gap:var(--sp-5)" },
     h("div.spread",
@@ -388,8 +386,7 @@ function systemCard(name, count, note, items, open, emptyText, actionFor, subFor
         // control that cannot do anything, which is worse than no control.
         bulk && items.length ? bulkAction(bulk) : null)),
     h("p.note", { style: "margin:0" }, note),
-    body,
-    items.length > 12 ? h("span.mono.dim", `… und ${items.length - 12} weitere`) : null);
+    body);
 }
 
 // ── new list ──────────────────────────────────────────────────────────────────────
@@ -425,7 +422,7 @@ export function newListSheet(onDone, outingToAdd = null) {
       h("p.note", { style: "margin:0" }, "Listen gehören zum Haushalt — alle Mitglieder sehen sie."),
       h("div.row", input, h("button.btn.primary", { type: "button", style: "min-width:110px", onclick: create }, "Anlegen")),
     ];
-  });
+  }, { focusField: true });
 }
 
 /** Puts an outing into (or out of) any list, from the detail sheet. */
@@ -443,7 +440,9 @@ export function listPickerSheet(outing, onDone) {
       }
       const membership = new Map();
       await Promise.all(usable.map(async (c) => {
-        const { items } = await collectionMembers(c);
+        const { items, complete } = await collectionMembers(c);
+        // Guessing here would draw a place as missing from a list it is on.
+        if (!complete) throw new Error("members unknown");
         membership.set(c.id, new Set(items.map((o) => o.id)));
       }));
 

@@ -3,8 +3,23 @@ import { nowIso, tx } from "../db/index.ts";
 import { geohashNameKey, haversineM, normalizeName } from "../lib/geo.ts";
 import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
+import { localDay } from "./time.ts";
 import { inList, townValues } from "./town.ts";
-import { HOUSEHOLD_OF } from "./household.ts";
+import { HOUSEHOLD_OF, householdOf } from "./household.ts";
+import {
+  checkText,
+  isCalendarDay,
+  LimitError,
+  listItemRows,
+  MAX_LIST_ITEMS,
+  MAX_LIST_NAME,
+  MAX_LISTS,
+  MAX_NOTE_LENGTH,
+  MAX_PEOPLE,
+  MAX_SHORT_TEXT,
+  MAX_VISITS,
+  recordedRows,
+} from "./limits.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
 
 type DeviceNamer = ReturnType<typeof deviceNamer>;
@@ -835,6 +850,26 @@ export function findFallback(
 }
 
 /**
+ * What the phone sent for a visit, before it goes into the one table nothing can rebuild. Refuses
+ * only what the app never sends: a visit made offline and refused here is lost (`js/api.js`).
+ */
+function checkVisit(v: Parameters<typeof addVisit>[2]): void {
+  if (v.visitedOn != null && !isCalendarDay(v.visitedOn)) throw new LimitError(400, "Das Datum ist ungültig.");
+  if (v.rating != null && !(Number.isInteger(v.rating) && v.rating >= 1 && v.rating <= 5)) {
+    throw new LimitError(400, "Die Bewertung geht von 1 bis 5.");
+  }
+  // A child in the roster without a birth year comes as null, and the visit still counts.
+  const ages = v.kidsAges as unknown;
+  const isAge = (a: unknown): boolean => a === null || (Number.isInteger(a) && Math.abs(a as number) <= 130);
+  if (ages != null && !(Array.isArray(ages) && ages.length <= MAX_PEOPLE && ages.every(isAge))) {
+    throw new LimitError(400, "Das Alter der Kinder ist ungültig.");
+  }
+  checkText("Notiz", v.note, MAX_NOTE_LENGTH);
+  checkText("Wetter", v.weather, MAX_NOTE_LENGTH);
+  checkText("Kennung", v.clientRef, MAX_SHORT_TEXT);
+}
+
+/**
  * Log a visit.
  *
  * `clientRef` makes the write idempotent: the phone mints one id per tap, and a retry after
@@ -866,6 +901,11 @@ export function addVisit(
     if (existing) return { id: existing.id, duplicate: true };
   }
 
+  checkVisit(input);
+  if (recordedRows(db, "visit", userId) >= MAX_VISITS) {
+    throw new LimitError(409, `Es sind schon ${MAX_VISITS} Besuche eingetragen. Mehr geht nicht.`);
+  }
+
   const res = db
     .prepare(
       `INSERT INTO visit (user_id, household_id, outing_id, visited_on, rating, kids_ages,
@@ -876,7 +916,7 @@ export function addVisit(
       userId,
       userId,
       input.outingId,
-      input.visitedOn ?? new Date().toISOString().slice(0, 10),
+      input.visitedOn ?? localDay(new Date()),
       input.rating ?? null,
       // Defaulting to the household's current ages means the phone never has to ask; ADR 0002
       // does not apply, because this is a fact about us, not about the place. Read from the
@@ -905,6 +945,7 @@ export function snooze(
   /** Who wrote it: NULL is the app, `assist` the voice assistant (migration 0026). */
   via?: string,
 ): string {
+  checkText("Grund", reason, MAX_SHORT_TEXT);
   const until = new Date(Date.now() + days * 86_400_000).toISOString();
   db.prepare(
     `INSERT INTO snooze (user_id, household_id, outing_id, until, reason, created_at, via)
@@ -1089,10 +1130,15 @@ export function addToCollection(
   via?: string,
 ): boolean {
   const owned = db
-    .prepare(`SELECT 1 FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
-    .get(collectionId, userId);
+    .prepare(`SELECT kind FROM collection WHERE id = ? AND household_id = ${HOUSEHOLD_OF}`)
+    .get(collectionId, userId) as { kind: string } | undefined;
   if (owned === undefined) return false;
 
+  if (db.prepare("SELECT 1 FROM collection_item WHERE collection_id = ? AND outing_id = ?").get(collectionId, outingId)) return true;
+  // Never the favourites: the star has to work whatever else is full.
+  if (owned.kind !== "favourites" && listItemRows(db, householdOf(db, userId)) >= MAX_LIST_ITEMS) {
+    throw new LimitError(409, `In euren Listen sind schon ${MAX_LIST_ITEMS} Orte. Mehr geht nicht.`);
+  }
   db.prepare(
     `INSERT INTO collection_item (collection_id, outing_id, added_at, via, added_by) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT DO NOTHING`,
@@ -1130,7 +1176,12 @@ export function createCollection(
   name: string,
   kind: "list" | "favourites" = "list",
 ): number {
+  checkText("Name der Liste", name, MAX_LIST_NAME);
   return tx(db, () => {
+    // Never the favourites: the star has to work whatever else is full.
+    if (kind === "list" && recordedRows(db, "collection", userId) >= MAX_LISTS) {
+      throw new LimitError(409, `Du hast schon ${MAX_LISTS} Listen angelegt. Mehr geht nicht.`);
+    }
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     // Checked here rather than left to the 0028 unique indexes, so the caller gets a sentence
     // instead of a constraint failure.
@@ -1157,7 +1208,11 @@ export function metadata(db: Db, userId: number): {
   tags: Array<{ key: string; label: string; kind: string; count: number }>;
   rings: Array<{ ring: number; count: number }>;
   totals: { outings: number; withPayoff: number; visited: number; gems: number };
-  /** When the corpus was last brought up to date, or null if it never has been. */
+  /** When the place sources were last read, or null if they never have been. */
+  placesDate: string | null;
+  /** When the event calendars were last read, or null if they never have been. */
+  eventsDate: string | null;
+  /** The same as `placesDate`: the app prints it beside the number of places. */
   dataDate: string | null;
 } {
   const tags = db
@@ -1190,22 +1245,27 @@ export function metadata(db: Db, userId: number): {
     .get(userId) as { outings: number; withPayoff: number; visited: number; gems: number };
 
   /**
-   * How stale the data is, for the family to see.
+   * How stale the data is, for the family to see: one date for the places, one for the Termine.
    *
-   * The obvious candidate is `MAX(outing.updated_at)`, and it is wrong: `facts` and `photos`
-   * write to `outing_facts` and `outing_image` without touching `outing` at all, so on this
-   * database it reports 18:32 when the corpus was actually enriched until 20:58. It would
-   * quietly claim the data is older than it is.
+   * It used to be the newest successful run of ANY stage. The nightly job judges and geocodes the
+   * Termine it already has whether or not the harvest worked, so that date said "today" after a
+   * failed night, and it stood beside the number of places, which the nightly job never reads.
    *
-   * The run log does not have that blind spot, and it answers the better question anyway —
-   * "when did we last look", not "when did a row last happen to change". A harvest that
-   * finds nothing new still means the corpus is current as of today. Every stage that logs a
-   * run is one that writes; `coverage` is a report and deliberately logs nothing, so nothing
-   * here can be inflated by a read-only pass.
+   * The places' date is when a source last listed one of them, not a row of the run log: places
+   * are harvested on the laptop and pushed, and `pipeline_run` stays behind while `poi` travels.
+   * Not `MAX(outing.updated_at)` either, which moves only when a row happens to change; a harvest
+   * that finds nothing new still means the places are current.
+   *
+   * The Termine are harvested where they are shown, so theirs is the run log's, and only a run
+   * that reached at least one town counts.
    */
-  const dataDate = (db
-    .prepare("SELECT MAX(finished_at) AS at FROM pipeline_run WHERE status = 'ok'")
+  const placesDate = (db.prepare("SELECT MAX(last_seen_at) AS at FROM poi").get() as { at: string | null }).at;
+  const eventsDate = (db
+    .prepare(
+      `SELECT MAX(finished_at) AS at FROM pipeline_run
+        WHERE stage = 'harvest-events' AND status = 'ok' AND json_extract(stats, '$.townsFetched') > 0`,
+    )
     .get() as { at: string | null }).at;
 
-  return { tags, rings, totals, dataDate };
+  return { tags, rings, totals, placesDate, eventsDate, dataDate: placesDate };
 }

@@ -2,7 +2,7 @@ import type { Db } from "../db/index.ts";
 import { tx } from "../db/index.ts";
 import { listEvents } from "../core/events.ts";
 import { listBookmarks, usersWithBookmarks } from "../core/bookmarks.ts";
-import { dayOfStamp, localDay, localTime } from "../core/time.ts";
+import { dayOfStamp, instantOf, localDay, localTime } from "../core/time.ts";
 import type { VapidKeys } from "./crypto.ts";
 import { fanOut, type PushPayload } from "./send.ts";
 import { isKind, type Kind, subscribersFor } from "./subscriptions.ts";
@@ -120,10 +120,19 @@ export function dueReminders(db: Db, userId: number, now: Date): Pending[] {
     const due = localTime(dayBefore(startDay), REMINDER_HOUR);
     if (!inWindow(now, due)) continue;
     // Never remind about something that has already begun.
-    if (Date.parse(event.starts_at) <= now.getTime()) continue;
+    if ((instantOf(event.starts_at)?.getTime() ?? 0) <= now.getTime()) continue;
 
     const when = event.time_label ? `morgen um ${event.time_label}` : "morgen";
     const where = event.venue_text ?? event.municipality;
+    // Still sent when the Termin is off: this household is counting on it, and tonight is the
+    // last moment to say so. It must only never read like an invitation.
+    const body = event.cancelled
+      ? "Fällt aus, sagt der Veranstalter."
+      : event.withdrawn
+        ? "Steht nicht mehr im Kalender des Veranstalters. Bitte vorher nachfragen."
+        : event.postponed
+          ? "Verschoben, sagt der Veranstalter. Bitte vorher nach dem neuen Termin sehen."
+          : `${when} · ${where}`;
 
     pending.push({
       // The account is part of what this notification IS: two people who both marked the
@@ -134,7 +143,7 @@ export function dueReminders(db: Db, userId: number, now: Date): Pending[] {
       userId,
       eventId: event.id,
       title: clip(event.title, TITLE_MAX),
-      body: clip(`${when} · ${where}`, BODY_MAX),
+      body: clip(body, BODY_MAX),
       path: `/termine/${event.id}`,
       tag: `event-${event.id}`,
     });
@@ -440,6 +449,38 @@ export function todaysNotifications(
 const TICK_MS = 60_000;
 
 /**
+ * Ticks that never overlap.
+ *
+ * A tick can outlast the minute: every phone waits for a push service that may be slow. A second
+ * one starting meanwhile would find the first one's notifications claimed but not yet marked
+ * sent, take them for undelivered, and send them again. So a tick that finds one still running
+ * does nothing; what it would have found is still due a minute later.
+ */
+export function pushScheduler(db: Db, vapid: VapidKeys, fetchImpl: typeof fetch = fetch) {
+  let running: Promise<void> | null = null;
+
+  const run = (now: Date = new Date()): "started" | "skipped" => {
+    if (running) return "skipped";
+    running = tick(db, vapid, now, fetchImpl)
+      .then(() => {})
+      .catch((err: unknown) => {
+        console.error("push scheduler tick failed", err);
+      })
+      .finally(() => {
+        running = null;
+      });
+    return "started";
+  };
+
+  /** Resolves when no tick is in flight. */
+  const idle = async (): Promise<void> => {
+    while (running) await running;
+  };
+
+  return { tick: run, idle };
+}
+
+/**
  * Starts the timer that makes any of this happen.
  *
  * A plain interval in the always-on container. There is no browser-side alternative: the
@@ -448,13 +489,9 @@ const TICK_MS = 60_000;
  * process alive on its own.
  */
 export function startScheduler(db: Db, vapid: VapidKeys, intervalMs: number = TICK_MS): NodeJS.Timeout {
-  const run = (): void => {
-    tick(db, vapid).catch((err: unknown) => {
-      console.error("push scheduler tick failed", err);
-    });
-  };
-  run();
-  const timer = setInterval(run, intervalMs);
+  const scheduler = pushScheduler(db, vapid);
+  scheduler.tick();
+  const timer = setInterval(() => scheduler.tick(), intervalMs);
   timer.unref();
   return timer;
 }

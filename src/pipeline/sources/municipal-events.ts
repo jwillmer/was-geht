@@ -1,4 +1,5 @@
 import { normalizeName } from "../../lib/geo.ts";
+import { endOnClock, nextDay, NIGHT_ENDS, previousDay } from "../../core/time.ts";
 
 /**
  * Municipal event calendars: seven families, sixty-six towns, one shape out.
@@ -56,6 +57,8 @@ export type MunicipalEvent = {
    * them (`CATEGORIES`), and they are NOT an audience: see `parseIcs`.
    */
   categories?: string[];
+  /** The calendar's own status field says it does not take place. Absent when it says nothing. */
+  cancelled?: boolean;
 };
 
 export type Family =
@@ -205,14 +208,13 @@ const stripOrtPrefix = (s: string | null): string | null =>
  * The end instant a Contao label states, or null.
  *
  * Only two of the four shapes carry one. `07:00–13:00` gives an end time on the start's own
- * date; `05.09.2026–07.09.2026` gives an end date. Everything else returns null rather than a
+ * date, or on the night after it when the clock runs past midnight (`18:00–01:00`); `05.09.2026–07.09.2026` gives an end date. Everything else returns null rather than a
  * default.
  */
 export function contaoLabelEnd(startsAt: string, label: string): string | null {
   const timeRange = /(\d{2}):(\d{2})\s*[–-]\s*(\d{2}):(\d{2})/.exec(label);
   if (timeRange && startsAt.includes("T")) {
-    const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(startsAt)?.[1] ?? "";
-    return `${startsAt.slice(0, 10)}T${timeRange[3]}:${timeRange[4]}:00${offset}`;
+    return endOnClock(startsAt, `${timeRange[3]}:${timeRange[4]}:00`);
   }
   const dateRange = /(\d{1,2})\.(\d{1,2})\.(\d{4})\s*[–-]\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(label);
   if (dateRange) {
@@ -427,9 +429,14 @@ export function parseHwTypo3(html: string, baseUrl: string): MunicipalEvent[] {
       : startDate;
 
     const endClock = /bis\s+(\d{1,2}):(\d{2})/i.exec(timeText ?? "");
-    const endsAt = endClock
-      ? `${endDate ?? startDate}T${endClock[1]?.padStart(2, "0")}:${endClock[2]}:00`
-      : endDate;
+    const endTime = endClock ? `${endClock[1]?.padStart(2, "0")}:${endClock[2]}:00` : null;
+    const endsAt = endTime === null ? endDate
+      : endDate === null ? endOnClock(startsAt, endTime)
+      // Several evenings into the night: the last one ends after the last day named. With only
+      // two days it may be one night written out, so what the source says stands.
+      : endTime < NIGHT_ENDS && endTime < startsAt.slice(11) && endDate > nextDay(startDate)
+        ? `${nextDay(endDate)}T${endTime}`
+        : `${endDate}T${endTime}`;
 
     out.push({
       externalId: id,
@@ -494,12 +501,20 @@ export function hwNextPage(html: string, pageUrl: string): string | null {
  */
 export const HW_MAX_PAGES = 8;
 
+/**
+ * How much of the calendar was read: `all` of it, `partial` (the list goes on, but we stopped on
+ * purpose at the horizon or the page cap), or `broken` (a page is missing in between or at the
+ * end, or the pager led nowhere sensible). Only the first two say anything about what is absent.
+ */
+export type Coverage = "all" | "partial" | "broken";
+
 export type PagedHarvest = {
   events: MunicipalEvent[];
   /** Pages that answered, page 1 included. */
   pagesFetched: number;
   /** Later pages that failed. Their town keeps what the earlier pages gave. */
   pagesFailed: number;
+  coverage: Coverage;
 };
 
 /**
@@ -530,7 +545,7 @@ export async function collectPages(
   opts: { horizonDay: string; maxPages?: number },
 ): Promise<PagedHarvest> {
   const first = parseFamily(family, firstBody, firstUrl);
-  const result: PagedHarvest = { events: first, pagesFetched: 1, pagesFailed: 0 };
+  const result: PagedHarvest = { events: first, pagesFetched: 1, pagesFailed: 0, coverage: "all" };
   if (family !== "hw_typo3") return result;
 
   const maxPages = opts.maxPages ?? HW_MAX_PAGES;
@@ -540,10 +555,16 @@ export async function collectPages(
   let body = firstBody;
   let page = first;
 
-  while (result.pagesFetched < maxPages) {
-    if (page.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) break;
+  while (true) {
     const next = hwNextPage(body, url);
-    if (!next || visited.has(next)) break;
+    if (!next) break;
+    if (result.pagesFetched >= maxPages || page.some((e) => e.startsAt.slice(0, 10) > opts.horizonDay)) {
+      result.coverage = "partial";
+      break;
+    }
+    // Every way out from here leaves pages unread that the list says exist.
+    result.coverage = "broken";
+    if (visited.has(next)) break;
     visited.add(next);
 
     let nextBody: string | null;
@@ -564,6 +585,7 @@ export async function collectPages(
     });
     if (fresh.length === 0) break;
     result.events.push(...fresh);
+    result.coverage = "all";
     url = next;
     body = nextBody;
     page = fresh;
@@ -636,13 +658,14 @@ export function parseIcs(text: string): MunicipalEvent[] {
       externalId: get("UID") ?? `${title}@${rawStart}`,
       title,
       startsAt,
-      endsAt: rawEnd ? icsInstant(rawEnd) : null,
+      endsAt: rawEnd ? icsEnd(startsAt, rawEnd) : null,
       allDay: rawStart.length === 8,
       summary: unesc(get("DESCRIPTION")),
       venueText: unesc(get("LOCATION")),
       organizer: null,
       url: get("URL"),
       ...(categories.length > 0 ? { categories } : {}),
+      ...(/^CANCELLED$/i.test(get("STATUS") ?? "") ? { cancelled: true } : {}),
     });
   }
   return out;
@@ -670,6 +693,18 @@ export function icsCategories(body: string): string[] {
     }
   }
   return out;
+}
+
+/**
+ * A DTEND. RFC 5545 makes it EXCLUSIVE, which only shows where it is a date: a market from the
+ * 4th to the 6th carries `DTEND;VALUE=DATE:20261207`. A feed that writes the last day itself for
+ * a one-day Termin keeps that day.
+ */
+function icsEnd(startsAt: string, rawEnd: string): string {
+  const end = icsInstant(rawEnd);
+  if (end.length > 10) return end;
+  const last = previousDay(end);
+  return last < startsAt.slice(0, 10) ? startsAt.slice(0, 10) : last;
 }
 
 /** `20260910T160000Z` -> `2026-09-10T16:00:00Z`; `20260910` -> `2026-09-10`. */
@@ -723,6 +758,7 @@ export function parseJsonLd(html: string, baseUrl: string): MunicipalEvent[] {
               venueText: venueOf(n["location"]),
               organizer: nameOf(n["organizer"]),
               url: typeof n["url"] === "string" ? absolute(n["url"], baseUrl) : baseUrl,
+              ...(/EventCancelled$/.test(String(n["eventStatus"] ?? "")) ? { cancelled: true } : {}),
             });
           }
         }

@@ -81,6 +81,7 @@ import {
   beginFlow,
   completeFlow,
   endSession,
+  flowCookie,
   openSession,
   SignInError,
   deniedCookie,
@@ -116,6 +117,8 @@ import {
   withHousehold,
 } from "./assist.ts";
 import { assistScope, memberCount } from "../core/household.ts";
+import { checkText, MAX_NOTE_LENGTH } from "../core/limits.ts";
+import { writeLimiter } from "./write-limit.ts";
 import { sha256hex } from "./codes.ts";
 import { parseSelection, selection } from "./auswahl.ts";
 import { createDevice, DeviceError, listDevices, newPairing, revoke } from "./devices.ts";
@@ -181,6 +184,11 @@ type App = {
   redeemFailureLimit: ReturnType<typeof pairingFailureLimit>;
   /** Wrong household invite codes (preview and join together), the same limits, counted apart. */
   inviteFailureLimit: ReturnType<typeof pairingFailureLimit>;
+  /** Everything a signed-in account or its devices write, and apart from it what the pages report by themselves. */
+  accountWrites: ReturnType<typeof writeLimiter>;
+  accountReports: ReturnType<typeof writeLimiter>;
+  /** Test notifications: 5 in ten minutes for each account. */
+  pushTestLimit: ReturnType<typeof keyedRateLimiter>;
   /** Uploads in flight: see `UPLOADS_IN_FLIGHT_MAX`. */
   uploads: { perUser: Map<number, number>; total: number };
 };
@@ -207,6 +215,9 @@ export function createApp(config: Config, db: Db, { publicDb }: { publicDb: Db }
     assistKeyLimit: keyedRateLimiter(ASSIST_WRITES_PER_HOUR, 3_600_000),
     redeemFailureLimit: pairingFailureLimit(),
     inviteFailureLimit: pairingFailureLimit(),
+    accountWrites: writeLimiter(),
+    accountReports: writeLimiter(),
+    pushTestLimit: keyedRateLimiter(5, 600_000),
     uploads: { perUser: new Map(), total: 0 },
   };
   return (req, res) => {
@@ -347,18 +358,6 @@ function knownOuting(db: Db, raw: unknown): number {
     throw new HttpError(404, "Diesen Ort gibt es nicht.");
   }
   return id;
-}
-
-/**
- * The day of a visit, as the phone wrote it down. Only that it is a day: an entry may wait
- * offline for a long time, and a phone's clock may be a day ahead of ours.
- */
-function calendarDay(raw: string): string {
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00Z`) : null;
-  if (parsed === null || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== raw) {
-    throw new HttpError(400, "Das Datum stimmt nicht.");
-  }
-  return raw;
 }
 
 /** A whole number from `lo` to `hi`, or the sentence that says what is allowed. */
@@ -624,8 +623,8 @@ async function routeAuth(
   if (path === "/auth/google/start") {
     // Only a same-site path is remembered, so the callback can never bounce the browser to
     // somewhere a link chose.
-    const { url: googleUrl } = beginFlow(db, auth, sameSitePath(url.searchParams.get("weiter")));
-    redirect(res, googleUrl);
+    const { url: googleUrl, cookie } = beginFlow(auth, sameSitePath(url.searchParams.get("weiter")));
+    redirect(res, googleUrl, cookie);
     return;
   }
 
@@ -641,9 +640,9 @@ async function routeAuth(
       return;
     }
     try {
-      const { claims, redirectTo } = await completeFlow(db, auth, code, state);
+      const { claims, redirectTo } = await completeFlow(auth, code, state, req.headers["cookie"]);
       const { cookie } = openSession(db, auth, claims, String(req.headers["user-agent"] ?? "") || null);
-      redirect(res, redirectTo ?? "/", sessionCookie(auth, cookie));
+      redirect(res, redirectTo ?? "/", [sessionCookie(auth, cookie), flowCookie(auth, null)]);
     } catch (err) {
       const why = String((err as Error).message);
       // Carried, not guessed from the message text. See `SignInError`.
@@ -856,9 +855,9 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   /**
    * No state change on a cookie session from another site. See `crossSiteWrite`.
    *
-   * Asked of every request that carries one of our cookies, and of every write to `/auth/`, where the request may carry no cookie YET: a forged pairing would sign the
-   * family's browser in as somebody else's device. The bearer-token callers (sync above the
-   * gate, the assistant, the read key) carry no cookie and no browser headers, and pass.
+   * Asked of every request that carries one of our cookies, and of every write to `/auth/`, where the
+   * request may carry no cookie YET: a forged pairing would sign the family's
+   * browser in as somebody else's device. The bearer-token callers (sync above the gate, the assistant, the read key) carry no cookie and no browser headers, and pass.
    */
   const cookies = req.headers["cookie"];
   const cookieSession =
@@ -866,6 +865,15 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   if ((cookieSession || path.startsWith("/auth/")) && crossSiteWrite(req)) {
     json(res, 403, { error: "Anfrage von einer fremden Seite abgelehnt." });
     return;
+  }
+
+  if (viewer !== null && path.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(req.method ?? "")) {
+    const retryAfterSeconds = (path === "/api/interactions" ? app.accountReports : app.accountWrites)(viewer.userId, Date.now());
+    if (retryAfterSeconds > 0) {
+      res.setHeader("retry-after", String(retryAfterSeconds));
+      json(res, 429, { error: "Zu viele Änderungen auf einmal. Bitte kurz warten.", retryAfterSeconds });
+      return;
+    }
   }
 
   // Settled: either sign-in is off and this is the household, or the gate above let a real
@@ -1646,7 +1654,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
         ...(q.get("host") ? { hostId: q.get("host")! } : {}),
         ...town,
         // Opt-in, so the deck — which does not ask — cannot recommend a full event.
-        includeFull: q.get("includeFull") === "1",
+        includeFull: q.get("includeFull") === "1", bookmarkedBy: userId,
         ...pictures,
       }),
     });
@@ -1670,7 +1678,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     const hosts = listHosts(db, {
       maxDriveMinutes: n.maxDrive ?? 60,
       ...(n.days === undefined ? {} : { withinDays: n.days }),
-      includeFull: q.get("includeFull") === "1",
+      includeFull: q.get("includeFull") === "1", bookmarkedBy: userId,
     });
     json(res, 200, {
       kinds: HOST_KINDS,
@@ -1819,14 +1827,12 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
       const visit = addVisit(db, userId, {
         outingId,
         ...(typeof body["clientRef"] === "string" ? { clientRef: body["clientRef"] } : {}),
-        ...(typeof body["visitedOn"] === "string" ? { visitedOn: calendarDay(body["visitedOn"]) } : {}),
+        ...(typeof body["visitedOn"] === "string" ? { visitedOn: body["visitedOn"] } : {}),
         // `null` has to mean "not rated", not zero. The phone sends `rating || null` for an
         // untapped star, and `Number(null)` is 0 — which then counts in `avg_rating`, drags a
         // 5/5 place under the fallback's `>= 4` threshold, and does it in `visit`, the one
         // table this project cannot rebuild from a pipeline run.
-        rating: body["rating"] === undefined || body["rating"] === null
-          ? null
-          : wholeNumber(body["rating"], 1, 5, "Die Bewertung geht von 1 bis 5."),
+        rating: body["rating"] === undefined || body["rating"] === null ? null : Number(body["rating"]),
         kidsAges: Array.isArray(body["kidsAges"]) ? (body["kidsAges"] as number[]) : null,
         weather: typeof body["weather"] === "string" ? body["weather"] : null,
         note: typeof body["note"] === "string" ? body["note"] : null,
@@ -1925,6 +1931,7 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
        * account carries.
        */
       const curates = curator;
+      if (typeof body["note"] === "string") checkText("Notiz", body["note"], MAX_NOTE_LENGTH);
       // With sign-in off (the owner's own laptop and pipeline install) every discard is the
       // corpus's, whatever the reason, exactly as before: there are no strangers to protect.
       const corpusWide =
@@ -2057,6 +2064,12 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     if (path === "/api/push/test") {
       if (!config.vapid) {
         json(res, 503, { error: "push is not configured: no VAPID keypair in the environment" });
+        return;
+      }
+      const testGate = app.pushTestLimit(String(userId), Date.now());
+      if (!testGate.ok) {
+        res.setHeader("retry-after", String(testGate.retryAfterSeconds));
+        json(res, 429, { error: "Zu viele Tests. Bitte später noch einmal.", retryAfterSeconds: testGate.retryAfterSeconds });
         return;
       }
       const result = await fanOut(

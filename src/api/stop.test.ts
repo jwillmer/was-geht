@@ -61,6 +61,7 @@ test("a message on its way to a phone is seen through, so it is not sent again a
     const app = await startServer({
       WASGEHT_AUTH: "off", WASGEHT_PHOTO_UPLOADS: "on",
       VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: "mailto:test@example.org",
+      WG_PUSH_SERVICE: `http://127.0.0.1:${(pushService.address() as AddressInfo).port}/`,
     });
     const ended = new Promise<number | null>((done) => app.child.on("exit", done));
     const now = "2026-09-02T00:00:00Z";
@@ -72,7 +73,7 @@ test("a message on its way to a phone is seen through, so it is not sent again a
     db.prepare(
       `INSERT INTO push_subscription (user_id, endpoint, p256dh, auth, created_at, last_seen_at) VALUES (1, ?, ?, ?, ?, ?)`,
     ).run(
-      `http://127.0.0.1:${(pushService.address() as AddressInfo).port}/phone`,
+      "https://fcm.googleapis.com/fcm/send/phone",
       phone.generateKeys().toString("base64url"), randomBytes(16).toString("base64url"), now, now,
     );
     db.close();

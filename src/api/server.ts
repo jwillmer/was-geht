@@ -4,7 +4,7 @@ import { openDb } from "../db/index.ts";
 import { startScheduler } from "../push/schedule.ts";
 import { refreshSettingsFromEnv, startEventsRefresh } from "../pipeline/events-schedule.ts";
 import { backupSettingsFromEnv } from "../pipeline/backup.ts";
-import { adminEmailsFromEnv, notifyAdmins } from "../pipeline/attention.ts";
+import { notifyAdmins } from "../pipeline/attention.ts";
 import { syncStartupLine } from "../sync/token.ts";
 import { createApp } from "./app.ts";
 import { assistBootLine, configFromEnv, readBootLine } from "./config.ts";
@@ -124,9 +124,8 @@ server.listen(config.port, config.host, () => {
   const backup = backupSettingsFromEnv();
   if (backup.error) console.error(`backup: ${backup.error}`);
   // The night's notice goes to the admins' phones; without VAPID keys it is a log warning.
-  const adminEmails = adminEmailsFromEnv();
   const nightly = startEventsRefresh(db, refresh.settings, backup.settings, (text) =>
-    notifyAdmins(db, text, { vapid, adminEmails, webhook: config.attentionWebhook.url }),
+    notifyAdmins(db, text, { vapid, adminEmails: config.ownerEmails, webhook: config.attentionWebhook.url }),
   );
   if (nightly) clocks.push(() => clearInterval(nightly));
   console.log(

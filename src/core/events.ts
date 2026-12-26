@@ -2,7 +2,9 @@ import type { Db } from "../db/index.ts";
 // The household's clock, not the container's. Three callers now ask the same question — this
 // file, `push/schedule.ts` and `core/weather.ts` — so the rule lives in one module rather
 // than being written out again wherever it is needed. See `core/time.ts`.
-import { clockOfStamp, dayOfStamp, localDay, localNow } from "./time.ts";
+import {
+  clockOfStamp, dayOfStamp, effectiveEnd, endDayOf, localDay, localNow, nextDay, NIGHT_ENDS,
+} from "./time.ts";
 import { inList, townValues } from "./town.ts";
 import {
   allHosts,
@@ -12,6 +14,7 @@ import {
   hostIdOf,
   hostWhere,
 } from "./hosts.ts";
+import { HOUSEHOLD_OF } from "./household.ts";
 
 /**
  * The one place events are read.
@@ -36,6 +39,7 @@ import {
  *     everyone by its kind, a Weihnachtsmarkt — see `OPEN_KINDS` in `pipeline/event-family.ts`),
  *     and every card says which as `family`, so the two are never shown as one claim.
  *   - No row whose own source says it is full, unless the caller asks for it. See `FULL_SQL`.
+ *   - No row that is cancelled, postponed or gone from its calendar. See `NOT_ON_SQL`.
  */
 
 export type EventFilter = {
@@ -68,6 +72,15 @@ export type EventFilter = {
    * full event by omission.
    */
   includeFull?: boolean;
+  /**
+   * The viewer whose household's bells keep a cancelled or withdrawn Termin in the calendar.
+   *
+   * Only read together with `includeFull`, the calendar's flag. Nobody needs a list of things
+   * that do not happen, except for the ones they were planning to go to: a bookmarked Termin
+   * that vanished without a word would look like a fault, and the family would drive there. The
+   * card says `cancelled` or `withdrawn`. A suggestion never shows one, bookmarked or not.
+   */
+  bookmarkedBy?: number;
   /** Pick each Termin's pictures from `rights = 'free'` rows only — see `freeOnly`. */
   freeImagesOnly?: boolean;
   /**
@@ -237,23 +250,53 @@ export type EventCard = {
   host_kind: string | null;
   /** True when the source's own words say the event is full. See `FULL_SQL`. */
   full: boolean;
+  /** The source says it does not take place. See `eventStatus`. */
+  cancelled: boolean;
+  /** The source says it was moved. Which date the row carries, the old or the new, is unknown. */
+  postponed: boolean;
+  /** Its calendar no longer lists it: withdrawn, or moved to a row of its own. */
+  withdrawn: boolean;
 };
 
 type Row = Omit<
   EventCard,
   | "kind" | "next_occurrence" | "when_label" | "time_label" | "all_day" | "full"
+  | "cancelled" | "postponed" | "withdrawn"
   | "host_id" | "host_name" | "host_kind" | "end_day" | "end_time_label" | "family"
   // Not a column: the gallery is a second query, joined on by id after the rows come back.
   | "images"
 > & {
   all_day: number;
   is_full: number;
+  status: "cancelled" | "postponed" | null;
+  source_cancelled: number;
+  withdrawn_at: string | null;
   family_ok: number;
   /** Which parser family produced the row. Read only to resolve the organiser. */
   source_kind: string | null;
 };
 
 const DAY_MS = 86_400_000;
+
+const withFunctions = new WeakSet<Db>();
+
+/**
+ * Teach this connection the event rules that SQL cannot say: `event_end` (when it is over),
+ * `event_day` and `event_end_day` (the Berlin days it starts on and ends with) and `event_status` (cancelled or postponed). The functions ARE the TypeScript ones, so there is
+ * no second copy to drift. Called by every reader, because connections are opened in many places.
+ */
+export function eventFunctions(db: Db): void {
+  if (withFunctions.has(db)) return;
+  const text = (v: unknown): string | null => (v === null ? null : String(v));
+  db.function("event_end", { deterministic: true }, (starts, ends) =>
+    effectiveEnd(text(starts) ?? "", text(ends)));
+  db.function("event_end_day", { deterministic: true }, (starts, ends) =>
+    ends === null ? null : endDayOf(text(starts) ?? "", text(ends) ?? ""));
+  db.function("event_status", { deterministic: true }, (title, signup) =>
+    eventStatus(text(title) ?? "", text(signup)));
+  db.function("event_day", { deterministic: true }, (starts) => dayOf(text(starts) ?? ""));
+  withFunctions.add(db);
+}
 
 /**
  * `family_ok` for an event open to everyone — `FAMILY_OPEN` in `pipeline/event-family.ts`, which
@@ -287,6 +330,59 @@ const FULL_SQL = `(lower(coalesce(e.signup, '')) LIKE '%ausgebucht%'
                 OR lower(coalesce(e.signup, '')) LIKE '%ausverkauft%'
                 OR lower(e.title) LIKE '%ausgebucht%'
                 OR lower(e.title) LIKE '%ausverkauft%')`;
+
+/** Ways a German calendar says that a Termin does not take place. */
+const CANCELLED = new RegExp(
+  [
+    "(?<!\\p{L})(?:abgesagt|entfällt|cancell?ed)(?!\\p{L})",
+    // A headline, not a noun in a sentence: "Absage: Laternenumzug".
+    "^absage$",
+    // The object has to be missing: "fällt aus allen Wolken" is a story, "fällt aus" is not.
+    "(?<!\\p{L})fällt(?:\\s+(?:leider|heute|ersatzlos|krankheitsbedingt|witterungsbedingt))?" +
+      "(?:\\s+(?:wegen|aufgrund)\\s[^.!?]{1,40}?)?\\s+aus(?=\\s*(?:$|[^\\p{L}\\s]|(?:wegen|aufgrund|am)\\s))",
+    "(?<!\\p{L})findet\\s+(?:\\p{L}+\\s+){0,3}nicht\\s+statt(?!\\p{L})",
+  ].join("|"),
+  "u",
+);
+const POSTPONED = /(?<!\p{L})(?:verschoben|neuer termin)(?!\p{L})/u;
+/** "wird nicht abgesagt" says the opposite. */
+const DENIED = /(?<!\p{L})nicht\s+(?:abgesagt|entfällt|verschoben)/u;
+/** What is waived is the fee, not the Termin: "die Gebühr für Kinder entfällt", "entfällt der Eintritt". */
+const FEE = "\\p{L}*(?:eintritt|gebühr|kosten|beitrag|anmeld|preis)\\p{L}*";
+const WAIVED = new RegExp(`${FEE}(?:\\s+für\\s+\\p{L}+)?\\s+entfällt|entfällt\\s+(?:der|die|das)\\s+${FEE}`, "gu");
+/** A rule for bad weather or too few sign-ups, not news. Titles name people and places after "bei". */
+const IF_TITLE = /(?<!\p{L})(?:falls|sofern|sollte|evtl|eventuell|ggf)(?!\p{L})|(?<!\p{L})bei\s+(?:\p{L}+\s+){0,2}\p{L}*(?:regen|wetter|witterung|sturm|schnee|gewitter|frost|nässe|hitze|glätte)/u;
+const IF_SIGNUP = /(?<!\p{L})(?:bei|falls|wenn|sofern|sollten?|kann|können|könnten?|müssten?|evtl|eventuell|ggf|vorbehalten)(?!\p{L})/u;
+
+/**
+ * Whether the source's own words say that a Termin is off or was moved.
+ *
+ * MEASURED: on 2026-12-26 the live app suggested "[Fällt aus!] Workshop: Vater und Kind in
+ * Ludwigsburg". Read from the title and the signup text only, for the reason `FULL_SQL` gives:
+ * prose uses these words for other dates and for fees. The signup text is a sentence and usually
+ * states a RULE ("bei Regen entfällt die Veranstaltung"), so a sentence with a condition in it
+ * says nothing about this Termin. A title is read in its parts, so that "Abgesagt: Draußen bei
+ * Wind und Wetter" is a cancellation and "Kinderfest (entfällt bei Regen)" is not. A row this
+ * cannot decide stays on: hiding a Termin that takes place is a mistake too.
+ */
+export function eventStatus(title: string, signup: string | null): "cancelled" | "postponed" | null {
+  const plain = (s: string): string => s.normalize("NFC").toLocaleLowerCase("de").replace(/\s+/g, " ").trim();
+  const said = [
+    ...plain(title).split(/\s*[:!()[\]|*–]\s*|\s+-+\s*|\s*-+\s+/).map((text) => ({ text, unless: IF_TITLE })),
+    ...plain(signup ?? "").split(/\s*[.!?;·]\s*/).map((text) => ({ text, unless: IF_SIGNUP })),
+  ]
+    .filter(({ text, unless }) => !unless.test(text) && !DENIED.test(text))
+    .map(({ text }) => text.replace(WAIVED, ""));
+  if (said.some((text) => CANCELLED.test(text))) return "cancelled";
+  return said.some((text) => POSTPONED.test(text)) ? "postponed" : null;
+}
+
+/** It does not take place as listed, by the source's words, its status field or its silence. */
+const GONE_SQL = `(e.source_cancelled = 1 OR e.withdrawn_at IS NOT NULL
+                OR event_status(e.title, e.signup) IS 'cancelled')`;
+/** Not something to suggest. A postponed Termin is still news in the calendar, never a tip. */
+const NOT_ON_SQL = `(e.source_cancelled = 1 OR e.withdrawn_at IS NOT NULL
+                OR event_status(e.title, e.signup) IS NOT NULL)`;
 
 /**
  * The picture a Termin gets, and WHOSE picture it is.
@@ -378,7 +474,8 @@ const selectList = (freeImagesOnly?: boolean): string => {
               (SELECT CASE WHEN i.event_id IS NOT NULL THEN 'event'
                            WHEN i.outing_id IS NOT NULL THEN 'outing'
                            ELSE 'host' END ${ladder}) AS image_subject,
-              ${FULL_SQL} AS is_full`;
+              ${FULL_SQL} AS is_full,
+              event_status(e.title, e.signup) AS status, e.source_cancelled, e.withdrawn_at`;
 };
 
 /**
@@ -404,7 +501,7 @@ const FROM = "FROM event e LEFT JOIN outing o ON o.id = e.outing_id";
 function card(r: Row, today: string, from?: string): Omit<EventCard, "images"> {
   const allDay = r.all_day === 1;
   const occurrence = nextOccurrence(r.starts_at, from !== undefined && from > today ? from : today);
-  const { is_full, source_kind, family_ok, ...rest } = r;
+  const { is_full, source_kind, family_ok, status, source_cancelled, withdrawn_at, ...rest } = r;
   const hostId = hostIdOf(source_kind, r.municipality, r.outing_id, r.organizer);
   const host = hostId === null ? null : findHost(hostId);
   return {
@@ -420,9 +517,12 @@ function card(r: Row, today: string, from?: string): Omit<EventCard, "images"> {
     // A run already under way has no meaningful start time today, only opening hours the
     // source did not publish, so the clock is dropped rather than invented.
     time_label: occurrence === dayOf(r.starts_at) ? timeLabel(r.starts_at, allDay) : null,
-    end_day: r.ends_at === null ? null : dayOf(r.ends_at),
+    end_day: r.ends_at === null ? null : (endDayOf(r.starts_at, r.ends_at) ?? dayOf(r.ends_at)),
     end_time_label: r.ends_at === null ? null : timeLabel(r.ends_at, allDay),
     full: r.is_full === 1,
+    cancelled: source_cancelled === 1 || status === "cancelled",
+    postponed: status === "postponed",
+    withdrawn: withdrawn_at !== null,
   };
 }
 
@@ -436,18 +536,6 @@ function card(r: Row, today: string, from?: string): Omit<EventCard, "images"> {
  * stamp `instantOf` cannot read at all, because a day that is probably right beats no card.
  */
 export const dayOf = (iso: string): string => dayOfStamp(iso) ?? iso.slice(0, 10);
-
-/**
- * The calendar day after `day`.
- *
- * Date arithmetic, not a zone conversion, and deliberately NOT `localDay` of the instant: the
- * question "which date follows 2026-09-12" has one answer everywhere, and running it through
- * a time zone would make it depend on `WASGEHT_TZ` — west of UTC, midnight UTC on the 13th is
- * still the 12th, and `morgen` would silently become `heute`. Anchoring at UTC midnight and
- * adding a day is exact, because UTC has no clock change to fall into.
- */
-const nextDay = (day: string): string =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
 /**
  * The day an event is next on.
@@ -495,9 +583,7 @@ export function timeLabel(starts_at: string, allDay: boolean): string | null {
  * Judged-suitable events that have not finished, soonest first.
  *
  * `ends_at` is nullable — only 47 of Eningen's 134 rows state an end — so an event with no
- * stated end is treated as running to the close of its start day. That is the one assumption
- * in this file and it is the conservative direction: it drops a row at midnight rather than
- * showing a Saturday morning market on Saturday afternoon.
+ * stated end is treated as running to the close of its start day. See `effectiveEnd`.
  */
 /**
  * Every picture reachable from a set of Termine, keyed by event id, in `IMAGE_PREFERENCE` order.
@@ -567,8 +653,8 @@ export function listEvents(db: Db, filter: EventFilter = {}, now: Date = new Dat
   const range = filter.from !== undefined && filter.to !== undefined;
   const first = range && filter.from! > today ? filter.from! : today;
   const order = range
-    ? `CASE WHEN substr(e.starts_at, 1, 10) > ? THEN substr(e.starts_at, 1, 10) ELSE ? END,
-              (e.ends_at IS NOT NULL AND substr(e.ends_at, 1, 10) > substr(e.starts_at, 1, 10)),
+    ? `max(event_day(e.starts_at), ?),
+              coalesce(event_end_day(e.starts_at, e.ends_at) > event_day(e.starts_at), 0),
               e.starts_at ASC`
     : "e.starts_at ASC";
 
@@ -581,7 +667,7 @@ export function listEvents(db: Db, filter: EventFilter = {}, now: Date = new Dat
         LIMIT ?`,
     )
     // A range is a question about a stretch of days, and six rows rarely answer one.
-    .all(...params, ...(range ? [first, first] : []), filter.limit ?? (range ? 20 : 6)) as Row[];
+    .all(...params, ...(range ? [first] : []), filter.limit ?? (range ? 20 : 6)) as Row[];
 
   const shots = imagesFor(
     db,
@@ -638,9 +724,17 @@ function liveWindow(
   const horizon = range
     ? filter.to!
     : localDay(new Date(now.getTime() + (filter.withinDays ?? 14) * DAY_MS));
-  // The later of now and the start of `from`: what is over stays over, whatever was asked.
+  // The later of now and the start of `from`: what is over stays over, whatever was asked. For
+  // what began before `from`, that day starts at `NIGHT_ENDS`: Saturday's late party is not one
+  // of Sunday's, while a walk from four to six on Sunday morning is.
   const current = localNow(now);
-  const floor = range && `${filter.from}T00:00:00` > current ? `${filter.from}T00:00:00` : current;
+  const from = range ? filter.from! : "";
+  const morning = `${from}T${NIGHT_ENDS}`;
+  const floor = range && morning > current ? morning : current;
+  eventFunctions(db);
+  const gone = filter.bookmarkedBy === undefined
+    ? `NOT ${GONE_SQL}`
+    : `(NOT ${GONE_SQL} OR e.id IN (SELECT event_id FROM event_bookmark WHERE household_id = ${HOUSEHOLD_OF}))`;
   // A hostId this build cannot resolve matches nothing. Falling through to no filter would
   // put every town's Termine under one organiser's name, which is the wrong-place failure in
   // its calendar form.
@@ -650,17 +744,19 @@ function liveWindow(
 
   return {
     sql: `e.family_ok IN (1, ${FAMILY_OPEN_SQL})
-          AND coalesce(e.ends_at, substr(e.starts_at, 1, 10) || 'T23:59:59') >= ?
-          AND substr(e.starts_at, 1, 10) <= ?
+          AND event_end(e.starts_at, e.ends_at) >= CASE WHEN event_day(e.starts_at) < ? THEN ? ELSE ? END
+          AND event_day(e.starts_at) <= ?
           AND (? IS NULL OR e.drive_minutes IS NULL OR e.drive_minutes <= ?)
-          AND (? = 1 OR NOT ${FULL_SQL})${hostSql === null ? "" : `\n          AND ${hostSql}`}${
+          AND ${filter.includeFull ? gone : `NOT ${FULL_SQL} AND NOT ${NOT_ON_SQL}`}${hostSql === null ? "" : `\n          AND ${hostSql}`}${
             town === null ? "" : `\n          AND ${town.sql}`}`,
     params: [
+      from,
       floor,
+      current,
       horizon,
       filter.maxDriveMinutes ?? null,
       filter.maxDriveMinutes ?? null,
-      filter.includeFull ? 1 : 0,
+      ...(filter.includeFull && filter.bookmarkedBy !== undefined ? [filter.bookmarkedBy] : []),
       ...(host?.params ?? []),
       ...(town?.params ?? []),
     ],
@@ -743,7 +839,8 @@ export function listHosts(db: Db, filter: EventFilter = {}, now: Date = new Date
  *
  * A full event is NOT filtered out here. The sheet is reached by opening something the family
  * already chose to look at, which makes hiding it at that point a broken link rather than a
- * kindness; the card carries `full` and the sheet says so in words.
+ * kindness; the card carries `full` and the sheet says so in words. The same goes for a
+ * cancelled, postponed or withdrawn one, which is exactly what a link from a bell has to say.
  */
 export function getEvent(
   db: Db,
@@ -752,13 +849,14 @@ export function getEvent(
   opts: { freeImagesOnly?: boolean } = {},
 ): EventCard | null {
   const today = localDay(now);
+  eventFunctions(db);
   const row = db
     .prepare(
       `SELECT ${selectList(opts.freeImagesOnly)}
          ${FROM}
         WHERE e.id = ?
           AND e.family_ok IN (1, ${FAMILY_OPEN_SQL})
-          AND coalesce(e.ends_at, substr(e.starts_at, 1, 10) || 'T23:59:59') >= ?`,
+          AND event_end(e.starts_at, e.ends_at) >= ?`,
     )
     .get(id, localNow(now)) as Row | undefined;
 

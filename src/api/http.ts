@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
+import { LimitError } from "../core/limits.ts";
 
 /**
  * How every route reads a request and answers one: JSON out, bodies and numbers in, and what a
@@ -45,7 +46,7 @@ export class BodyUnreadable extends HttpError {
  * fields as well (`input`, of an address that would not parse).
  */
 export function answerError(req: IncomingMessage, res: ServerResponse, err: unknown): void {
-  if (err instanceof HttpError) {
+  if (err instanceof HttpError || err instanceof LimitError) {
     if (!res.headersSent) json(res, err.status, { error: err.message });
     else res.end();
     return;

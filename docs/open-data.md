@@ -41,11 +41,15 @@ Each response carries the licence twice, so it survives being copied:
 district, parking, walking distance and ascent, whether it is look-only or seasonal, payoff
 tags, endorsement, drive time from Eningen, cost, the corpus-level facts that have evidence,
 `sources[]` (where each fact came from, with its own licence and attribution), the OSM
-elements it is built on, free photos, `updated_at` and a link into the app.
+elements it is built on, free photos, `updated_at` and a link into the app (`app_url`,
+`/ort/<slug>`).
 
 **Events** — dated things to do: title, summary, start and end, all-day flag, municipality,
 venue text, organiser, host, URL, coordinates with their precision, price, signup, a family
-judgement (`accepted` or `open`), the place it belongs to, and free photos.
+judgement (`accepted` or `open`), the place it belongs to, the drive time from Eningen, free
+photos and a link into the app (`app_url`, `/termine/<id>`). Events cover the towns and museums
+whose calendars we read, listed under `/hosts`, and no others: an empty answer does not mean that
+nothing is on.
 
 **Hosts and tags** — the event sources and the payoff taxonomy, so filters can be built.
 
@@ -59,6 +63,21 @@ not an outing) is not republished by accident.
 Missing values are `null`, and `null` is a correct answer: the corpus records only what it has
 evidence for (ADR 0002). Do not fill gaps with defaults.
 
+Fields that are easy to misread:
+
+| Field | Meaning |
+|-------|---------|
+| `cost.adult_cents`, `cost.child_cents` | `0` is free. `null` is **unknown, not free**: most places have no record, places with an entrance fee among them. `cost.note` is what is known without an amount. |
+| `facts.*` | `null` is unknown, never "no". Flags are `0` no and `1` yes; `shade` also has `2`, which is yes too. No place has an age (`age_min`, `age_max`) today. |
+| `facts.indoor` | `1` recorded as indoors, `0` recorded as outdoors, `null` not looked at, which is most places. |
+| `look_at_only` | `true`: nothing is recorded there for a child to do. |
+| `seasonal` | `false`: no season is recorded. It does not mean open all year. |
+| `endorsement` | 0 to 10: how strongly independent sources vouch for the place. Not a visitor rating. |
+| `drive_minutes_from_eningen` | By car from Eningen unter Achalm. For an event it leads to the municipality's centre unless `coord_precision` is `venue`. |
+| `starts_at`, `ends_at` | As the source wrote them: a date, a UTC or offset stamp, or a Berlin time without a zone. |
+| `starts_local`, `ends_local` | The same on the clock in Europe/Berlin, `2026-12-27T15:00`; a bare date where no time is known. Show these. |
+| `family` | `accepted`: the source names children or a fitting age. `open`: for everyone by its kind. |
+
 ## JSON API
 
 Base path `/api/public/v1`. GET only. No authentication; cookies and bearer tokens are ignored.
@@ -71,9 +90,9 @@ the dumps for bulk reads.
 | `/api/public/v1` | Index: links to everything below. |
 | `/api/public/v1/openapi.json` | OpenAPI description of this API. |
 | `/api/public/v1/licence` | Licence and attribution, machine-readable. |
-| `/api/public/v1/places` | Places. Query: `bbox`, `town`, `tag`, `q`, `limit` (≤ 500), `offset`, `format=geojson`. |
+| `/api/public/v1/places` | Places. Query: `bbox`, `town`, `tag`, `max_drive_minutes`, `indoor=true`, `q`, `limit` (≤ 500), `offset`, `format=geojson`. |
 | `/api/public/v1/places/{id or slug}` | One place. |
-| `/api/public/v1/events` | Events. Query: `from`, `to`, `town`, `host`, `q`, `limit` (≤ 500). |
+| `/api/public/v1/events` | Events. Query: `from`, `to`, `town`, `host`, `q`, `limit` (≤ 500), `offset`, `format=geojson`. |
 | `/api/public/v1/events/{id}` | One event. |
 | `/api/public/v1/hosts` | Event hosts. |
 | `/api/public/v1/tags` | Payoff tags. |
@@ -82,6 +101,20 @@ the dumps for bulk reads.
 | `/api/public/v1/dumps/events-latest.geojson.gz` | Latest events dump. |
 
 `openapi.json` is the authority on parameter formats; this table is an overview.
+
+All filters apply together. Several tags (`tag=spielen,wasser`) mean the place has all of them.
+There is no age filter, because no ages are recorded.
+
+An answer can carry three remarks:
+
+- `ignored`, beside `data`: query parameters this route does not have. The answer is **not**
+  filtered by them.
+- `hint`, beside `data`, only on an empty list: why nothing matched and what would, for example
+  that a town is not among our event sources.
+- `data.not_recorded`, with `indoor` or `max_drive_minutes`: how many places match everything else
+  but have no record of that fact. They are not in the list, and they are not a "no".
+
+With `format=geojson` all three are members of the collection.
 
 ## Dumps
 
@@ -98,18 +131,29 @@ carries `license`, `attribution` and `generated_at`.
 ## MCP server
 
 A public, read-only [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp`
-(Streamable HTTP, stateless, JSON responses). Same data, same licence, same exclusions as the
-API.
+(Streamable HTTP, stateless, JSON responses, no sign-in). Same data, same licence, same
+exclusions as the API. It introduces itself to users as "Wohin heute?".
 
 | Tool | Does |
 |------|------|
-| `search_places` | Search places by area, town, tag or text. |
-| `get_place` | One place by id or slug. |
+| `search_places` | Search places by text, town, tags (all of them), drive time, indoor or area. |
+| `get_place` | One place, the full record, by id, slug or name. |
 | `search_events` | Search events by date range, town, host or text. |
-| `get_event` | One event by id. |
+| `get_event` | One event, the full record, by id or title. |
 | `list_hosts` | The event hosts. |
-| `list_tags` | The payoff tags. |
-| `dataset_info` | Licence, attribution and dump status. |
+| `list_tags` | The tags in use. |
+| `dataset_info` | Counts, licence, attribution and download addresses. |
+
+It differs from the API where a language model needs it to:
+
+- A search returns 10 short records, 25 at most: known facts only, the summary cut at 200
+  characters. A field that is not listed is unknown.
+- An argument a tool does not have is refused, with the valid ones named. The API answers and
+  lists it under `ignored`.
+- A name that is not exact, or that several records share, returns the closest ones to choose
+  from instead of a guess.
+- An empty search carries the same `hint` as the API; `search_events` also gives today's date.
+- Tags that no place carries are left out.
 
 It has no write tools and cannot reach household data; a test enforces that it imports only
 the public query module.

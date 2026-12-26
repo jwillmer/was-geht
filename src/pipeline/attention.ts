@@ -1,3 +1,4 @@
+import { emailList } from "../core/email-list.ts";
 import type { Db } from "../db/index.ts";
 import type { VapidKeys } from "../push/crypto.ts";
 import { fanOut } from "../push/send.ts";
@@ -5,6 +6,8 @@ import { listSubscriptions } from "../push/subscriptions.ts";
 import type { BackupResult } from "./backup.ts";
 import type { RefreshSummary } from "./events-refresh.ts";
 import type { TownResult } from "./stages/harvest-events.ts";
+import { resultOf, USUAL_NIGHTS, usualCount } from "./town-history.ts";
+import { localNow } from "../core/time.ts";
 
 /**
  * After each nightly run: does anything need a person?
@@ -18,7 +21,12 @@ import type { TownResult } from "./stages/harvest-events.ts";
  *   - a calendar that delivered events now delivered none for the SECOND night in a row. Two,
  *     because one empty night is a town between seasons or a server down for an hour, and a
  *     notice that cries wolf gets ignored. Said once, on the night it becomes two; a town that
- *     never delivered anything is not news.
+ *     never delivered anything is not news;
+ *   - a calendar that still answers but lost most of its events, by the same two-night rule. A
+ *     broken pager or a page of last year's dates parses perfectly, so only the count shows it.
+ *
+ * All of that is said from inside the night, so a night that never came says nothing. The one
+ * place left to notice it is the next start of the server: `missedNightsText`.
  *
  * The notice goes by web push to the admins' phones — the sentinel owner row and the accounts
  * named in `WASGEHT_ADMIN_EMAILS` — and nowhere else: the family does not need to read about
@@ -34,39 +42,9 @@ export type NightResult = {
   backup: BackupResult | null;
   /** From `silentTowns`. */
   silent: string[];
+  /** From `collapsedTowns`. */
+  collapsed: string[];
 };
-
-/**
- * The per-town results of the last `n` refreshes that have them, newest first.
- *
- * A refresh whose harvest failed has no per-town results and is skipped rather than read as
- * "every town delivered nothing": the failed stage is already its own reason for a notice.
- * Only the server's nightly runs count: a manual `events:refresh` during the day is not a
- * night, and counting it would let it become the silent second night that never notifies.
- */
-export function recentTownHistory(db: Db, n = 3): TownResult[][] {
-  const rows = db
-    .prepare(
-      `SELECT stats FROM pipeline_run
-        WHERE stage = 'events-refresh' AND finished_at IS NOT NULL AND stats IS NOT NULL
-        ORDER BY id DESC LIMIT 30`,
-    )
-    .all() as Array<{ stats: string }>;
-  const out: TownResult[][] = [];
-  for (const row of rows) {
-    let towns: unknown;
-    try {
-      const stats = JSON.parse(row.stats) as { towns?: unknown; trigger?: unknown };
-      if (stats.trigger !== "nightly") continue;
-      towns = stats.towns;
-    } catch {
-      continue;
-    }
-    if (Array.isArray(towns)) out.push(towns as TownResult[]);
-    if (out.length === n) break;
-  }
-  return out;
-}
 
 /**
  * Towns that delivered events, then nothing two nights running — tonight being the second.
@@ -76,12 +54,65 @@ export function recentTownHistory(db: Db, n = 3): TownResult[][] {
 export function silentTowns(history: readonly TownResult[][]): string[] {
   const [tonight, lastNight, before] = history;
   if (!tonight || !lastNight || !before) return [];
-  const eventsOf = (night: readonly TownResult[], town: string): number | undefined =>
-    night.find((t) => t.town === town)?.events;
-  return tonight
-    .filter((t) => t.events === 0)
+  return tonight.map((t) => t.town).filter((town) => {
+    const nights = [tonight, lastNight, before].map((night) => resultOf(night, town));
+    // Termine still to come where all three nights counted them, so that a page of nothing but
+    // past dates is silence too. A night that failed has none of either.
+    const counted = nights.every((r) => r === undefined || r.upcoming !== undefined || r.events === 0);
+    const [now, last, then] = nights.map((r) => (counted ? (r?.upcoming ?? r?.events) : r?.events));
+    return now === 0 && last === 0 && (then ?? 0) > 0;
+  });
+}
+
+/** A calendar is only watched for a collapse when it usually has this many events. */
+const COLLAPSE_FROM = 10;
+/** Below this share of its usual count, a calendar has collapsed. */
+const COLLAPSE_SHARE = 0.4;
+
+/** How many nights `collapsedTowns` wants: three to judge, and a usual before the oldest. */
+export const COLLAPSE_NIGHTS = 3 + USUAL_NIGHTS;
+
+/**
+ * Towns that still deliver something, but for the second night running under 40% of the median of
+ * the nights before. Said once, like `silentTowns`, which owns the calendars at zero.
+ */
+export function collapsedTowns(history: readonly TownResult[][]): string[] {
+  const low = (i: number, town: string): boolean => {
+    const r = resultOf(history[i], town);
+    // A night the town was not read is not a low one; two of those are `silentTowns`' business.
+    if (!r || (r.outcome !== "ok" && r.outcome !== "cached")) return false;
+    const before = history.slice(i + 1);
+    // Like with like: runs from before `upcoming` existed are compared by `events`.
+    const usualUpcoming = r.upcoming === undefined ? null : usualCount(before, town, "upcoming");
+    const usual = usualUpcoming ?? usualCount(before, town);
+    const count = usualUpcoming === null ? r.events : r.upcoming!;
+    return usual !== null && usual >= COLLAPSE_FROM && count < usual * COLLAPSE_SHARE;
+  };
+  return (history[0] ?? [])
+    .filter((t) => (t.upcoming ?? t.events) > 0)
     .map((t) => t.town)
-    .filter((town) => eventsOf(lastNight, town) === 0 && (eventsOf(before, town) ?? 0) > 0);
+    .filter((town) => low(0, town) && low(1, town) && !low(2, town));
+}
+
+/** How old the last finished night may be when the server starts. One night late is an outage. */
+const NIGHT_MISSED_MS = 36 * 60 * 60 * 1000;
+
+/**
+ * The notice for a server that starts after its nightly refresh has not finished for 36 hours, or
+ * null. A database that never had a nightly run is a new install and says nothing.
+ */
+export function missedNightsText(db: Db, now: Date): string | null {
+  const last = (db
+    .prepare(
+      `SELECT max(finished_at) AS at FROM pipeline_run
+        WHERE stage = 'events-refresh' AND finished_at IS NOT NULL AND json_valid(stats)
+          AND json_extract(stats, '$.trigger') = 'nightly'`,
+    )
+    .get() as { at: string | null }).at;
+  if (last === null || now.getTime() - Date.parse(last) <= NIGHT_MISSED_MS) return null;
+  const at = localNow(new Date(last));
+  return `Wohin: Der nächtliche Abgleich ist zuletzt am ${at.slice(8, 10)}.${at.slice(5, 7)}. um ` +
+    `${at.slice(11, 16)} Uhr durchgelaufen. Die Termine können veraltet sein.`;
 }
 
 /** The notice, in German for the phone, or null when the night was fine. */
@@ -95,15 +126,16 @@ export function attentionText(night: NightResult): string | null {
   if (night.silent.length > 1) {
     parts.push(`${night.silent.length} Kalender liefern nichts mehr: ${night.silent.join(", ")}`);
   }
+  if (night.collapsed.length === 1) parts.push(`1 Kalender liefert viel weniger als sonst: ${night.collapsed[0]}`);
+  if (night.collapsed.length > 1) {
+    parts.push(`${night.collapsed.length} Kalender liefern viel weniger als sonst: ${night.collapsed.join(", ")}`);
+  }
   return parts.length > 0 ? `Wohin: ${parts.join("; ")}` : null;
 }
 
 /** `WASGEHT_ADMIN_EMAILS`, lowercased. */
 export function adminEmailsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
-  return (env["WASGEHT_ADMIN_EMAILS"] ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => e.length > 0);
+  return emailList("WASGEHT_ADMIN_EMAILS", env["WASGEHT_ADMIN_EMAILS"]);
 }
 
 /**

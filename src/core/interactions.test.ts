@@ -12,6 +12,7 @@ import {
   recordInteractions,
 } from "./interactions.ts";
 import { createHouseholdOfOne } from "./household.ts";
+import { MAX_INTERACTIONS } from "./limits.ts";
 
 /**
  * The interaction log behind "Zuletzt angesehen": what a person (or a tablet acting as them)
@@ -147,4 +148,24 @@ test("recently opened: newest first, each item once, with the device of its last
   assert.deepEqual(recentOpened(db, 2), [
     { kind: "outing", id: 13, ref: "o13", at: at(80).toISOString(), deviceName: null, recordedBy: null },
   ]);
+});
+
+test("the log of one account has an end: the oldest entries go, another account's stay", () => {
+  const db = freshDb();
+  const fill = db.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+     INSERT INTO interaction (user_id, household_id, kind, outing_id, at)
+     SELECT ?, (SELECT household_id FROM household_member WHERE user_id = ?), 'shown', 12,
+            strftime('%Y-%m-%dT%H:%M:%fZ', '2026-10-01T00:00:00Z', '+' || i || ' seconds') FROM n`,
+  );
+  fill.run(MAX_INTERACTIONS, 1, 1);
+  fill.run(3, 2, 2);
+  recordInteractions(
+    db, { userId: 1, deviceId: null, kind: "opened", items: [{ kind: "outing", id: 13, ref: "o13" }] }, T0,
+  );
+  const of = (userId: number) =>
+    (db.prepare("SELECT count(*) AS n FROM interaction WHERE user_id = ?").get(userId) as { n: number }).n;
+  assert.equal(of(1), MAX_INTERACTIONS);
+  assert.equal(of(2), 3);
+  assert.equal(recentOpened(db, 1)[0]?.id, 13, "the new one is there");
 });

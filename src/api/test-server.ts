@@ -50,10 +50,17 @@ function freePort(): Promise<number> {
 
 /**
  * What the outside world answers. Weather gets a plausible reading, now and for every hour from
- * yesterday to the day after tomorrow, which the cache accepts as fresh; anything else is
- * refused. Written without types it could not shed: its own source is what the child process runs.
+ * yesterday to the day after tomorrow, which the cache accepts as fresh. Google signs in one
+ * new account whatever the code. Anything else is refused. Written without types it could not shed: its own source is what the child process runs.
  */
 async function fakeUpstream(address: string): Promise<Response> {
+  if (address === "https://oauth2.googleapis.com/token") {
+    const claims = {
+      iss: "accounts.google.com", aud: "1234.apps.googleusercontent.com", exp: 4000000000,
+      sub: "77", email: "neu@example.com", email_verified: true, name: "Neu",
+    };
+    return new Response(JSON.stringify({ id_token: `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x` }));
+  }
   if (!address.includes("brightsky")) throw new Error("offline in tests");
   const h = 3600000;
   const base = Math.floor(Date.now() / h) * h;
@@ -85,7 +92,9 @@ globalThis.fetch = async (input, init) => {
 
 const OFFLINE = `--import=data:text/javascript,${encodeURIComponent(
   `const answer = ${fakeUpstream.toString()}; const real = globalThis.fetch;
-   globalThis.fetch = (input, init) => String(input).startsWith("http://127.0.0.1:") ? real(input, init) : answer(String(input));`,
+   globalThis.fetch = (input, init) => 
+     process.env.WG_PUSH_SERVICE && String(input).startsWith("https://fcm.googleapis.com/")
+       ? real(process.env.WG_PUSH_SERVICE, init) : answer(String(input));`,
 )}`;
 
 export type Env = Record<string, string | undefined>;
@@ -139,7 +148,10 @@ export async function startApp(env: Env): Promise<Instance> {
   return { origin: reachable(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), dbPath: config.dbPath, dir };
 }
 
-/** `server.ts` as a process of its own: for what it prints and how it starts and stops. */
+/**
+ * `server.ts` as a process of its own: for what it prints and how it starts and stops. With
+ * `WG_PUSH_SERVICE` set to an address of the test's, what is sent to Google's push service goes there.
+ */
 export async function startServer(env: Env): Promise<ProcessInstance> {
   const port = await freePort();
   const dir = scratchDir();

@@ -59,15 +59,19 @@ export type PublicPlace = {
   parking: { lat: number | null; lon: number | null; distance_m: number | null; note: string | null };
   walk_km: number | null;
   ascent_m: number | null;
+  /** True: nothing is recorded there for a child to DO; it is a place to look at. */
   look_at_only: boolean;
+  /** True: recorded as open for part of the year. False only means that nothing is recorded. */
   seasonal: boolean;
   /** Tag keys; `/tags` maps them to labels. */
   tags: string[];
+  /** 0 to 10: how strongly independent sources vouch for the place. Not a visitor rating. */
   endorsement: number;
   drive_minutes_from_eningen: number | null;
   /**
-   * Admission as the corpus records it. All null on a place is usually "free"; `note` is the
-   * case that is neither ("kostenpflichtig, Betrag unbekannt").
+   * Admission as the corpus records it. 0 is free. NULL is unknown, never free: most places have
+   * no record, a show cave with a ticket desk among them. `note` is what is known without an
+   * amount ("kostenpflichtig, Betrag unbekannt").
    */
   cost: { adult_cents: number | null; child_cents: number | null; note: string | null };
   /** The corpus's facts only, never a household's own answers. NULL is "nobody knows". */
@@ -77,7 +81,7 @@ export type PublicPlace = {
   osm: string[];
   photos: PublicPhoto[];
   updated_at: string;
-  /** The place in the app. */
+  /** The place in the app: `/ort/<slug>`, a path the server and a link preview can see. */
   app_url: string;
 };
 
@@ -107,8 +111,15 @@ export type PublicEvent = {
   id: number;
   title: string;
   summary: string | null;
+  /** As the source wrote it: a bare date, a UTC or offset stamp, or a Berlin time without zone. */
   starts_at: string;
   ends_at: string | null;
+  /**
+   * The same two on the clock in Europe/Berlin, as the app shows them: `2026-12-27T15:00`, or a
+   * bare `2026-12-27` where no time is known.
+   */
+  starts_local: string;
+  ends_local: string | null;
   all_day: boolean;
   municipality: string;
   /** The source's own words for the venue. Never geocoded. */
@@ -126,7 +137,11 @@ export type PublicEvent = {
   family: "accepted" | "open";
   /** The published place it happens at, or null. */
   outing_id: number | null;
+  /** To the municipality's centre unless `coord_precision` says `venue`. */
+  drive_minutes_from_eningen: number | null;
   photos: PublicPhoto[];
+  /** The Termin in the app. */
+  app_url: string;
 };
 
 export type PublicHost = { id: string; name: string; kind: string; events: number };
@@ -141,9 +156,9 @@ export const PUBLIC_KEYS_PLACE = [
 ] as const satisfies ReadonlyArray<keyof PublicPlace>;
 
 export const PUBLIC_KEYS_EVENT = [
-  "id", "title", "summary", "starts_at", "ends_at", "all_day", "municipality", "venue_text",
+  "id", "title", "summary", "starts_at", "ends_at", "starts_local", "ends_local", "all_day", "municipality", "venue_text",
   "organizer", "host", "url", "lat", "lon", "coord_precision", "price", "signup", "family",
-  "outing_id", "photos",
+  "outing_id", "drive_minutes_from_eningen", "photos", "app_url",
 ] as const satisfies ReadonlyArray<keyof PublicEvent>;
 
 // The arrays above must name EVERY field of their type, not merely valid ones: a field added to

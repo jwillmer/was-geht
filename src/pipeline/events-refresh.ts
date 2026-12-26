@@ -63,6 +63,8 @@ export type RefreshSummary = {
    * them: `attention.ts` compares tonight with the nights before. Absent when that stage failed.
    */
   towns?: TownResult[];
+  /** The same for the venue calendars. Its own list: either harvest can fail without the other. */
+  venues?: TownResult[];
   /**
    * Who started it: the server's nightly slot, or a person at the keyboard. Only nightly runs
    * are "nights" for the quiet-calendar rule; a manual run in between must not count as one.
@@ -115,12 +117,14 @@ export async function refreshEvents(
   const runId = startRun(db, "events-refresh");
   const outcomes: StageOutcome[] = [];
   let towns: TownResult[] | undefined;
+  let venues: TownResult[] | undefined;
 
   for (const stage of stages) {
     const t0 = Date.now();
     try {
       const stats = await stage.run(db);
       if ("byTown" in stats && Array.isArray(stats.byTown)) towns = stats.byTown as TownResult[];
+      if ("byVenue" in stats && Array.isArray(stats.byVenue)) venues = stats.byVenue as TownResult[];
       outcomes.push({ command: stage.command, status: "ok", ms: Date.now() - t0, counts: numbersOf(stats) });
     } catch (err) {
       outcomes.push({
@@ -141,6 +145,7 @@ export async function refreshEvents(
     ms: Date.now() - started,
     stages: outcomes,
     ...(towns ? { towns } : {}),
+    ...(venues ? { venues } : {}),
     trigger,
   };
   finishRun(

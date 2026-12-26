@@ -13,15 +13,15 @@ import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
   DISCARD_REASONS, HARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, openIntro, placeLine, ringLabel, stars,
-  summaryLine, warning,
+  summaryLine, todayKey, warning,
 } from "./format.js";
 import { listPickerSheet } from "./listen.js";
 import { photoButton } from "./upload.js";
 import {
-  cache, detail as loadDetail, deviceMayUi, favourites, forgetDetail, invalidateCorpus, isDevice, mirroredItems,
-  people, rememberDiscard, rememberMembership, setup, skipFact, skippedFacts,
+  detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
+  skippedFacts,
 } from "./state.js";
-import { clear, h, loadingBlock, openSheet, section, stateBlock, toast } from "./ui.js";
+import { clear, h, keepFocus, loadingBlock, openSheet, pageTitle, section, stateBlock, toast } from "./ui.js";
 
 const imageIndex = new Map();
 
@@ -33,8 +33,7 @@ export async function renderDetail(root, slug, ctx) {
     // The rating sheet pre-fills "Wer war dabei" from the roster, and this page is reachable
     // straight from a link, so the roster is settled before anything is drawn. Cached after
     // the first call, and it never rejects.
-    await people();
-    outing = await loadDetail(slug);
+    [outing] = await Promise.all([loadDetail(slug), people()]);
   } catch (err) {
     clear(root).append(stateBlock(
       err.status === 404 ? "Diesen Ort gibt es nicht." : err.offline ? "Kein Netz." : "Ging schief.",
@@ -48,13 +47,9 @@ export async function renderDetail(root, slug, ctx) {
     return;
   }
 
+  if (root.isConnected) pageTitle(outing.name);
   api.recordInteraction("opened", [`o${outing.id}`]);
   draw(root, outing, ctx);
-}
-
-function reload(root, outing, ctx) {
-  forgetDetail(outing);
-  renderDetail(root, outing.slug || outing.id, ctx);
 }
 
 /**
@@ -181,7 +176,7 @@ function hero(outing, ctx) {
           h("span", "tippen für nächstes Bild"))
         : null,
       h("div.meta", meta),
-      h("h2", outing.name),
+      h("h1", outing.name),
       // Inside the caption, so a long author wraps and pushes the title up instead of being
       // cut to an ellipsis: the sheet is where the whole credit is readable.
       credit));
@@ -280,36 +275,51 @@ function questionRow(root, outing, def, ctx) {
 async function answer(root, outing, def, value, ctx) {
   try {
     const res = await api.patchFacts(outing.id, { [def.field]: value });
-
-    if (res?.queued) {
-      toast(`„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`);
-      return;
-    }
     if (Array.isArray(res?.updated) && !res.updated.includes(def.field)) {
       toast(`Der Server hat „${def.label}“ nicht übernommen.`);
       return;
     }
 
-    forgetDetail(outing);
-    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    placeChanged(outing.id, { kind: "facts", queued: res?.queued === true });
+    const fresh = await afterWrite(outing, res, withFact(outing, def, value));
     draw(root, fresh, ctx, { keepScroll: true });
 
-    toast(`„${def.label}“ erfasst · im Haushalt.`, {
+    toast(res?.queued
+      ? `„${def.label}“ gemerkt — ohne Netz. Wird übertragen, sobald ihr Empfang habt.`
+      : `„${def.label}“ erfasst · im Haushalt.`, {
       label: "Zurück",
       run: () => undoAnswer(root, fresh, def, ctx),
     });
   } catch (err) {
-    toast(err.unsupported
-      ? "Dieser Server kann Antworten noch nicht speichern."
-      : failText(err));
+    toast(failText(err));
+  }
+}
+
+const withFact = (outing, def, value) => ({
+  ...outing,
+  facts: { ...outing.facts, [def.field]: value },
+  field_layers: { ...outing.field_layers, [def.field]: "human" },
+});
+
+/**
+ * The place as it is after a write. The write itself went well, here or into the outbox, so a
+ * page that cannot be fetched again right now must not turn into "Kein Netz.": then `known`
+ * stands in, the page as it was plus what was just entered.
+ */
+async function afterWrite(outing, res, known) {
+  if (res?.queued) return known;
+  try {
+    return await loadDetail(outing.slug || outing.id, { force: true });
+  } catch {
+    return known;
   }
 }
 
 async function undoAnswer(root, outing, def, ctx) {
   try {
-    await api.patchFacts(outing.id, { [def.field]: null });
-    forgetDetail(outing);
-    const fresh = await loadDetail(outing.slug || outing.id, { force: true });
+    const res = await api.patchFacts(outing.id, { [def.field]: null });
+    placeChanged(outing.id, { kind: "facts", queued: res?.queued === true });
+    const fresh = await afterWrite(outing, res, withFact(outing, def, null));
     const stillSet = fresh.facts?.[def.field] !== null && fresh.facts?.[def.field] !== undefined;
     draw(root, fresh, ctx, { keepScroll: true });
     toast(stillSet
@@ -346,6 +356,8 @@ function visitsSection(outing) {
       ? h("div.stack-v", { style: "gap:var(--sp-7)" }, ...log.map((v) => {
         let ages = null;
         try { ages = v.kids_ages ? JSON.parse(v.kids_ages) : null; } catch { ages = null; }
+        // Older entries hold a null for a child whose birth year was not known.
+        if (Array.isArray(ages)) ages = ages.filter((age) => typeof age === "number");
         const meta = [
           Array.isArray(ages) && ages.length ? `Kinder ${ages.join(" · ")}` : null,
           v.weather,
@@ -385,34 +397,33 @@ function sourcesSection(outing) {
 // ── footer actions ────────────────────────────────────────────────────────────────
 
 function footer(root, outing, ctx) {
-  const star = h("button.fav", { type: "button", "aria-label": "Favorit", title: "Favorit" }, "☆");
+  let on = false;
+  const star = h("button.fav", { type: "button", "aria-label": "Favorit", title: "Favorit" });
+  const drawStar = () => {
+    star.classList.toggle("on", on);
+    star.textContent = on ? "★" : "☆";
+    star.setAttribute("aria-pressed", on ? "true" : "false");
+  };
+  drawStar();
 
-  favourites().then((existing) => {
-    if (existing && mirroredItems(existing.id).includes(outing.id)) {
-      star.classList.add("on");
-      star.textContent = "★";
-    }
-    star.addEventListener("click", async () => {
-      const on = star.classList.contains("on");
-      star.disabled = true;
-      try {
-        const fav = await favourites({ create: true });
-        if (on) await api.removeFromCollection(fav.id, outing.id);
-        else await api.addToCollection(fav.id, outing.id);
-        rememberMembership(fav.id, outing.id, !on);
-        cache.collections = null;
-        star.classList.toggle("on", !on);
-        star.textContent = on ? "☆" : "★";
-        toast(on ? "Kein Favorit mehr." : "Als Favorit gespeichert · im Haushalt.");
-      } catch (err) {
-        toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
-      } finally {
-        star.disabled = false;
-      }
-    });
-  }).catch(() => {
+  // A tap can come before the answer: it waits for it, so it always turns the star over and
+  // never "adds" a place that is on the list already.
+  const known = isFavourite(outing).then((yes) => { on = yes; drawStar(); }, () => {
+    star.title = "Ob das ein Favorit ist, ließ sich gerade nicht laden";
+  });
+  star.addEventListener("click", async () => {
     star.disabled = true;
-    star.title = "Favoriten brauchen eine Verbindung";
+    await known;
+    try {
+      await setFavourite(outing, !on);
+      on = !on;
+      drawStar();
+      toast(on ? "Als Favorit gespeichert · im Haushalt." : "Kein Favorit mehr.");
+    } catch (err) {
+      toast(err.offline ? "Ohne Verbindung geht das nicht." : failText(err));
+    } finally {
+      star.disabled = false;
+    }
   });
 
   return h("div.foot",
@@ -447,7 +458,8 @@ function ratingSheet(root, outing, ctx) {
      */
     const allKids = household().filter((p) => !p.adult);
     const present = new Set(allKids.filter((k) => setup.present.includes(k.id)).map((k) => k.id));
-    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age);
+    // A child without a birth year was along all the same, but has no age to put on record.
+    const kidsAges = () => allKids.filter((k) => present.has(k.id)).map((k) => k.age).filter((age) => typeof age === "number");
 
     const whoRow = h("div.wrap");
     // Empty is a real answer — adults scouting a place is a visit worth recording — so it is
@@ -460,9 +472,9 @@ function ratingSheet(root, outing, ctx) {
         onclick: () => {
           if (present.has(k.id)) present.delete(k.id);
           else present.add(k.id);
-          drawWho();
+          keepFocus(whoRow, drawWho);
         },
-      }, `${k.name}, ${k.age}`)));
+      }, typeof k.age === "number" ? `${k.name}, ${k.age}` : k.name)));
       whoNote.textContent = present.size ? "" : "Ohne Kinder — wird so eingetragen.";
       whoNote.hidden = present.size > 0;
     };
@@ -471,11 +483,13 @@ function ratingSheet(root, outing, ctx) {
     const dots = h("div.rating", ...[1, 2, 3, 4, 5].map((n) => h("button", {
       type: "button",
       "aria-label": `${n} von 5`,
-      onclick: (e) => {
+      "aria-pressed": "false",
+      onclick: () => {
         rating = n;
-        for (const b of dots.children) b.classList.remove("on");
-        for (const b of dots.children) if (Number(b.textContent) <= n) b.classList.add("on");
-        e.currentTarget.blur();
+        for (const b of dots.children) {
+          b.classList.toggle("on", Number(b.textContent) <= n);
+          b.setAttribute("aria-pressed", Number(b.textContent) === n ? "true" : "false");
+        }
       },
     }, String(n))));
 
@@ -487,19 +501,20 @@ function ratingSheet(root, outing, ctx) {
       onclick: async () => {
         saveBtn.disabled = true;
         try {
-          const res = await api.addVisit({
-            outingId: outing.id,
+          const visit = {
             rating: rating || null,
-            kidsAges: kidsAges(),
             weather: weather.value.trim() || null,
             note: note.value.trim() || null,
-          });
+          };
+          const res = await api.addVisit({ outingId: outing.id, kidsAges: kidsAges(), ...visit });
           close();
           toast(res?.queued
             ? "Besuch eingetragen. Kein Empfang — wird übertragen, sobald ihr wieder Netz habt."
             : "Besuch eingetragen. Eure Bewertung ist ab jetzt der beste Beleg, den dieser Ort hat.");
-          invalidateCorpus();
-          reload(root, outing, ctx);
+          placeChanged(outing.id, { kind: "visited", queued: res?.queued === true });
+          const entry = { visited_on: todayKey(), kids_ages: JSON.stringify(kidsAges()), ...visit };
+          const fresh = await afterWrite(outing, res, { ...outing, visitLog: [entry, ...(outing.visitLog || [])] });
+          draw(root, fresh, ctx);
         } catch (err) {
           saveBtn.disabled = false;
           toast(failText(err));
@@ -556,9 +571,7 @@ function discardSheet(root, outing, ctx) {
       confirm.disabled = true;
       try {
         await api.discard(outing.id, reason);
-        rememberDiscard({ id: outing.id, slug: outing.slug, name: outing.name, reason, at: Date.now() });
-        invalidateCorpus();
-        forgetDetail(outing);
+        placeChanged(outing.id, { kind: "hidden" });
         close();
         toast(`„${outing.name}“ ausgeblendet. Steht in „Listen“ unter „Für immer ausgeblendet“.`);
         ctx.back();

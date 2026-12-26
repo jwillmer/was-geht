@@ -16,6 +16,7 @@ import {
   localDay,
   localTime,
   pruneLog,
+  pushScheduler,
   tick,
   todaysNotifications,
 } from "./schedule.ts";
@@ -77,7 +78,7 @@ function addEvent(
   );
 }
 
-function addPhone(db: Db, toggles: Record<string, boolean>, endpoint = "https://push.example.net/p/1") {
+function addPhone(db: Db, toggles: Record<string, boolean>, endpoint = "https://fcm.googleapis.com/fcm/send/1") {
   return subscribe(db, HOUSEHOLD_USER_ID, {
     endpoint,
     p256dh: UA_PUBLIC,
@@ -282,7 +283,7 @@ test("a tick delivers to subscribed phones and stays quiet on the next one", asy
   assert.equal(service.calls.length, 1);
 
   const request = service.calls[0]!;
-  assert.equal(request.url, "https://push.example.net/p/1");
+  assert.equal(request.url, "https://fcm.googleapis.com/fcm/send/1");
   assert.equal(request.headers.get("content-encoding"), "aes128gcm");
   assert.match(request.headers.get("authorization") ?? "", /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=/);
 
@@ -347,6 +348,35 @@ test("a notification that could not be delivered is retried, then given up on", 
   // And now that it has gone out, it is not sent a third time.
   const after = await tick(db, VAPID, new Date("2026-09-11T16:20:00Z"), service.fetch);
   assert.equal(after.sent, 0);
+});
+
+test("a tick that outlasts the minute does not make the next one send again", async () => {
+  const db = freshDb();
+  const id = addEvent(db, "2026-09-12T15:00:00+02:00");
+  addBookmark(db, HOUSEHOLD_USER_ID, id, new Date("2026-09-10T12:00:00Z"));
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/good");
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/slow");
+  dueNewEvents(db, new Date("2026-09-10T12:00:00Z"));
+
+  // The slow phone answers only when the test lets it.
+  let answer = (): void => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  const calls: string[] = [];
+  const service = (async (url: string | URL) => {
+    calls.push(String(url).split("/").at(-1)!);
+    if (String(url).endsWith("slow")) await slow;
+    return new Response(null, { status: 201 });
+  }) as typeof fetch;
+
+  const scheduler = pushScheduler(db, VAPID, service);
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:00:00Z")), "started");
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:01:00Z")), "skipped");
+  answer();
+  await scheduler.idle();
+  assert.equal(scheduler.tick(new Date("2026-09-11T16:02:00Z")), "started", "the next minute runs again");
+  await scheduler.idle();
+
+  assert.deepEqual(calls.sort(), ["good", "slow"], "one reminder per phone");
 });
 
 // ── the tray ──────────────────────────────────────────────────────────────────────
@@ -450,9 +480,9 @@ test("a reminder goes to the account that set the bell, and to nobody else", asy
   assert.equal(due[0]?.dedupeKey, `vorgemerkt:${other}:${id}:2026-09-12`);
 
   // Two phones, one per account. Only the test account's is asked to buzz.
-  addPhone(db, { vorgemerkt: true }, "https://push.example.net/p/haushalt");
+  addPhone(db, { vorgemerkt: true }, "https://fcm.googleapis.com/fcm/send/haushalt");
   subscribe(db, other, {
-    endpoint: "https://push.example.net/p/testkonto",
+    endpoint: "https://fcm.googleapis.com/fcm/send/testkonto",
     p256dh: UA_PUBLIC,
     auth: UA_AUTH,
     deviceLabel: "Testhandy",
@@ -464,7 +494,7 @@ test("a reminder goes to the account that set the bell, and to nobody else", asy
   assert.equal(result.sent, 1, "one reminder, one phone");
   assert.equal(
     server.calls[0]?.url,
-    "https://push.example.net/p/testkonto",
+    "https://fcm.googleapis.com/fcm/send/testkonto",
     "and it is the account's own",
   );
 

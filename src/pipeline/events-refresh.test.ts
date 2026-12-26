@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Db } from "../db/index.ts";
 import { EVENT_REFRESH_STAGES, REFRESH_HARVEST, refreshEvents, type RefreshStage } from "./events-refresh.ts";
-import { harvestEvents } from "./stages/harvest-events.ts";
+import { harvestEvents, type TownResult } from "./stages/harvest-events.ts";
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../db/migrations");
 
@@ -137,6 +137,8 @@ test("a paginated town's result counts every page, and only page 1 failing fails
     [`${base}/seite-1/suche-none`]: fixture("hw-lichtenstein-1.html"),
     [`${base}/seite-2/suche-none`]: fixture("hw-lichtenstein-2.html"),
   };
+  // How many of them are over depends on the day this runs; `upcoming` has its own test.
+  const counted = (rows: TownResult[]) => rows.map(({ town, events, outcome }) => ({ town, events, outcome }));
   let failPage2 = false;
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -149,20 +151,20 @@ test("a paginated town's result counts every page, and only page 1 failing fails
   try {
     const both = await harvestEvents(freshDb(), { only: "Lichtenstein" });
     assert.ok(both.pagesFetched >= 2, "the fixture is followed past page 1");
-    assert.deepEqual(both.byTown, [{ town: "Lichtenstein", events: both.parsed, outcome: "ok" }]);
+    assert.deepEqual(counted(both.byTown), [{ town: "Lichtenstein", events: both.parsed, outcome: "ok" }]);
 
     failPage2 = true;
     const firstOnly = await harvestEvents(freshDb(), { only: "Lichtenstein" });
     assert.equal(firstOnly.pagesFailed, 1);
     assert.ok(firstOnly.parsed > 0 && firstOnly.parsed < both.parsed);
-    assert.deepEqual(firstOnly.byTown, [{ town: "Lichtenstein", events: firstOnly.parsed, outcome: "ok" }]);
+    assert.deepEqual(counted(firstOnly.byTown), [{ town: "Lichtenstein", events: firstOnly.parsed, outcome: "ok" }]);
 
     // The same database twice: the second run is answered entirely from the cache.
     const db = freshDb();
     failPage2 = false;
     await harvestEvents(db, { only: "Lichtenstein" });
     const again = await harvestEvents(db, { only: "Lichtenstein" });
-    assert.deepEqual(again.byTown, [{ town: "Lichtenstein", events: both.parsed, outcome: "cached" }]);
+    assert.deepEqual(counted(again.byTown), [{ town: "Lichtenstein", events: both.parsed, outcome: "cached" }]);
   } finally {
     globalThis.fetch = realFetch;
   }

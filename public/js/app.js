@@ -18,25 +18,30 @@
 import { flushOutbox, guestSession, pendingWrites } from "./api.js";
 import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { renderAuswahl } from "./auswahl.js";
-import { HOME, learnTagLabels } from "./format.js";
+import { HOME, learnTagLabels, todayKey } from "./format.js";
+import { invalidateDeck, refreshDeck } from "./deck.js";
 import { renderDetail } from "./detail.js";
+import { isUnsaved } from "./guest.js";
 import { renderFlecken } from "./flecken.js";
-import { invalidateDeck, renderSetup, renderStack, renderStart } from "./heute.js";
-import { renderKarte } from "./karte.js";
+import { renderSetup, renderStack, renderStart } from "./heute.js";
+import { destroyMap, renderKarte } from "./karte.js";
 import { renderListen } from "./listen.js";
 import { renderEventDetail, renderTermine } from "./termine.js";
-import { bellButton, openNotifs } from "./notifs.js";
+import { bellButton, invalidateNotifs, openNotifs } from "./notifs.js";
 import { gearIcon, openSettings } from "./settings.js";
 import {
   ACCOUNT_NEEDED, accountToast, guardPush, isGuestRefusal, offerImport, SIGN_IN_URL, signInButton, takeImportedLine,
 } from "./guest-ui.js";
 import {
-  deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
-  isReloading, setup, takeDroppedLine, takeMembersChanged, takeSessionExpired,
+  cache, deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
+  isReloading, onCorpusArrived, setup, takeDroppedLine, takeMembersChanged, takeSessionExpired,
 } from "./state.js";
 import { daylightLine } from "./sun.js";
 import { installSwipeNav } from "./gestures.js";
-import { closeScreen, closeSheet, fill, h, stateBlock, toast } from "./ui.js";
+import { createNav } from "./nav.js";
+import {
+  closeScreen, closeSheet, closeTopLayer, fill, h, layerCount, pageTitle, stateBlock, toast, watchLayers,
+} from "./ui.js";
 import { renderMyPhotos, renderReview } from "./review.js";
 
 const hdr = document.getElementById("hdr");
@@ -99,17 +104,12 @@ function parseHash() {
   };
 }
 
-let depth = 0;
+/** Filled at the end of the file: `createNav` writes to the entry the boot code settles first. */
+let nav = null;
 
 const ctx = {
-  navigate(hash) {
-    if (location.hash === hash) render();
-    else location.hash = hash;
-  },
-  back() {
-    if (depth > 0) window.history.back();
-    else ctx.navigate(setup.started ? "#/stapel" : "#/heute");
-  },
+  navigate: (hash) => nav.navigate(hash),
+  back: () => nav.back(),
 };
 
 // ── header ────────────────────────────────────────────────────────────────────────
@@ -129,11 +129,14 @@ const TITLES = {
   auswahl: ["Auswahl", null],
 };
 
+/** What the page is called: in the header, on the browser tab and to a screen reader. */
+const titleOf = (route) => (route.name === "umkreis" && route.arg === "flecken"
+  ? "Weiße Flecken" : (TITLES[route.name] || TITLES.heute)[0]);
+
 function drawHeader(route) {
   const now = new Date();
-  const mode = route.name === "umkreis" ? (route.arg || "karte") : null;
-  const [baseTitle, kickerOverride] = TITLES[route.name] || TITLES.heute;
-  const title = mode === "flecken" ? "Weiße Flecken" : baseTitle;
+  const title = titleOf(route);
+  const [, kickerOverride] = TITLES[route.name] || TITLES.heute;
   const kicker = kickerOverride || `${WEEKDAY.format(now)} ${CLOCK.format(now)} · Eningen u. A.`;
 
   const pending = pendingWrites();
@@ -141,7 +144,8 @@ function drawHeader(route) {
     // The start page shows the daylight window in its own panel, so repeating it in the
     // header directly above would be the same sentence twice on one screen.
     route.name === "einstellen" ? daylightLine(HOME.lat, HOME.lon, now) : null,
-    pending ? `${pending} Eintrag${pending === 1 ? "" : "e"} wartet auf Übertragung` : null,
+    pending ? `${pending} ${pending === 1 ? "Eintrag wartet" : "Einträge warten"} auf Übertragung` : null,
+    guestSession() && isUnsaved() ? "Dieser Browser speichert nichts, eure Einträge gehen beim Schließen verloren" : null,
   ].filter(Boolean);
 
   // The gear is on Heute only: settings are not one of the four surfaces and do not get a
@@ -212,6 +216,11 @@ function drawTabs(route) {
 
 // ── router ────────────────────────────────────────────────────────────────────────
 
+let rendered = false;
+/** When the page on screen was drawn: see `redrawOld`. */
+let drawnOn = todayKey();
+let drawnAt = 0;
+
 async function render() {
   const route = parseHash();
 
@@ -221,7 +230,14 @@ async function render() {
   // Silent: a route change is not the family stepping back out of the household screen, and
   // running its "return to Einstellungen" would open a sheet over the page they just reached.
   closeScreen({ silent: true });
+  destroyMap();
   const root = freshView();
+  // A tap on a tab took the page away under the focus. Not on the first page: there the
+  // browser starts reading by itself.
+  if (rendered) root.focus({ preventScroll: true });
+  rendered = true;
+  drawnOn = todayKey();
+  drawnAt = Date.now();
 
   const isDetail = route.name === "ort" || route.name === "termin";
   hdr.hidden = isDetail;
@@ -230,6 +246,8 @@ async function render() {
     drawHeader(route);
     drawTabs(route);
   }
+  // A place or a Termin puts its own name there once it is loaded.
+  pageTitle(route.name === "ort" ? "Ort" : route.name === "termin" ? "Termin" : titleOf(route));
 
   try {
     switch (route.name) {
@@ -326,36 +344,60 @@ window.addEventListener("unhandledrejection", (e) => {
   accountToast();
 });
 
-window.addEventListener("hashchange", () => {
-  depth += 1;
-  render();
+// A link to one of our pages inside a sheet or a screen: it has to leave the layer behind in the
+// history as well, which the browser's own handling of the link would not.
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const link = e.target.closest?.('#sheet-root a[href^="#/"], #screen-root a[href^="#/"]');
+  if (!link) return;
+  e.preventDefault();
+  ctx.navigate(link.getAttribute("href"));
 });
 
 // ── connection ────────────────────────────────────────────────────────────────────
 
+/** Whether a sheet or a screen lies over the page. Redrawing the page would close it. */
+const overlayOpen = () => layerCount() > 0;
+const typing = () => Boolean(document.activeElement?.matches("input, textarea"));
+
+/** Set once `/auth/me` has said whose entries these are: a replay must not run ahead of it. */
+let mayDrain = false;
+
 async function drain() {
-  if (!navigator.onLine || !pendingWrites()) return;
+  if (!mayDrain || !navigator.onLine || !pendingWrites()) return;
   const { sent, left, dropped } = await flushOutbox();
   if (!sent && !dropped.length) return;
+  drawHeader(parseHash());
 
   const parts = [];
-  if (sent) parts.push(`${sent} Eintrag${sent === 1 ? "" : "e"} übertragen`);
+  if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} übertragen`);
   if (left) parts.push(`${left} noch offen`);
   if (dropped.length) parts.push(`${dropped.length} vom Server abgelehnt (${[...new Set(dropped)].join(", ")})`);
   toast(`${parts.join(" · ")}.`);
-  drawHeader(parseHash());
 }
 
-window.addEventListener("online", () => {
+window.addEventListener("online", async () => {
   drawHeader(parseHash());
-  drain();
-  invalidateDeck();
+  // First what was written here, then what the server says: the other way round its answer
+  // would not have the family's own entries in it yet.
+  await drain();
+  refreshDeck();
   // A phone that booted with no signal has no roster; the next screen that needs one asks
   // again rather than living out the session on an empty one.
   invalidatePeople();
   refreshMarks();
+  // The map or the list on screen is a stored copy: now there is a newer one.
+  if (parseHash().name === "umkreis" && cache.corpusStale && !overlayOpen()) render();
 });
 window.addEventListener("offline", () => drawHeader(parseHash()));
+// An entry is also parked when only the server was away, and then no `online` event follows.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") drain(); });
+setInterval(drain, 60_000);
+
+// The map or the list was drawn from the copy in hand because the server took its time.
+onCorpusArrived(() => {
+  if (parseHash().name === "umkreis" && !overlayOpen() && !typing()) render();
+});
 
 // ── the household, while the page stays open ─────────────────────────────────────
 
@@ -377,17 +419,38 @@ async function recheckHousehold() {
   }
   if (takeMembersChanged()) redrawOwed = true;
   if (!redrawOwed) return;
-  const overlay = document.getElementById("sheet-root")?.firstChild || document.getElementById("screen-root")?.firstChild;
-  if (overlay) return;
+  if (overlayOpen()) return;
   redrawOwed = false;
   invalidateCorpus();
   invalidatePeople();
-  invalidateDeck();
+  refreshDeck();
   await refreshMarks();
   render();
 }
 document.addEventListener("visibilitychange", recheckHousehold);
 window.addEventListener("focus", recheckHousehold);
+
+/**
+ * An installed app is not started in the morning, it is still open from last night, and the
+ * tablet on the wall never closes at all. So a page from another day is drawn again, and the
+ * start page after half an hour, because the light left and today's Termine move on. Never under
+ * an open sheet or while somebody is typing.
+ */
+function redrawOld() {
+  if (document.visibilityState !== "visible" || !rendered || overlayOpen()) return;
+  if (typing()) return;
+  const newDay = todayKey() !== drawnOn;
+  if (!newDay && !(parseHash().name === "heute" && Date.now() - drawnAt > 30 * 60_000)) return;
+  if (newDay) {
+    // Yesterday's stack has yesterday's Termine on top, and the bell keeps only today.
+    invalidateDeck();
+    invalidateNotifs();
+  }
+  render();
+}
+document.addEventListener("visibilitychange", redrawOld);
+window.addEventListener("focus", redrawOld);
+setInterval(redrawOld, 60_000);
 
 // ── start ─────────────────────────────────────────────────────────────────────────
 
@@ -409,9 +472,9 @@ const PATH_ROUTES = [
   [/^\/(heute|termine|listen|umkreis|einstellungen)\/?$/, (m) => `#/${m[1]}`],
 ];
 
-function hashFromPath() {
+function hashFromPath(path) {
   for (const [re, to] of PATH_ROUTES) {
-    const m = re.exec(location.pathname);
+    const m = re.exec(path);
     if (m) return to(m);
   }
   return null;
@@ -433,21 +496,37 @@ function hashFromPath() {
 // view element on every navigation, so a listener on it would not survive the first swipe.
 installSwipeNav(ctx);
 
-const opened = hashFromPath();
+const opened = hashFromPath(location.pathname);
 if (opened) history.replaceState(null, "", `/${opened}`);
 else if (!location.hash) history.replaceState(null, "", "#/heute");
-// Who is looking decides what the header offers, so the first paint waits for it. A local
-// request; `loadViewer` never rejects, and offline it answers from its mirror.
+nav = createNav({
+  window, layerCount, closeTopLayer, render: () => render(),
+  home: () => (setup.started ? "#/stapel" : "#/heute"),
+});
+watchLayers(nav.layersChanged);
+// The same paths, from a notification tapped while the app is already open (push-client.js).
+window.addEventListener("wg:navigate", (e) => {
+  ctx.navigate(hashFromPath(String(e.detail?.path ?? "").split(/[?#]/)[0]) ?? "#/heute");
+});
+// Who is looking decides what the header offers, so the first paint waits for it, up to a point
+// (`paintAnyway`). `loadViewer` never rejects, and offline it answers from its mirror.
 // The outbox is replayed only after it: a household change drops the parked writes of the old
 // household (`followHousehold`), and a replay racing that would land them in the new one.
 // The lock-screen half of the bell needs an account; a guest's switches stay in this browser.
 guardPush();
 
+const whoLooks = () => `${guestSession()} ${isDevice()}`;
+let paintedFor = null;
+const firstPaint = () => { paintedFor = whoLooks(); render(); };
+// On a connection that hangs, the last known answer is good enough to start with.
+const paintAnyway = setTimeout(firstPaint, 2000);
+
 loadViewer().then((viewer) => {
+  clearTimeout(paintAnyway);
   // The first paint already has the count it was drawn with.
   takeMembersChanged();
   lastHouseholdCheck = Date.now();
-  render();
+  if (paintedFor !== whoLooks()) firstPaint();
   // One line at a time: the toast slot holds one, and each of these is said only once. The
   // expired flag is taken on every boot, shown or not, so it cannot turn up under a later sign-in.
   // The import's line waits for a signed-in page.
@@ -458,6 +537,7 @@ loadViewer().then((viewer) => {
   // After a sign-in, what this browser gathered as a guest is offered to the account — on the
   // page that stays, not on one `loadViewer` is about to reload.
   if (!isReloading()) offerImport(viewer);
+  mayDrain = !isReloading();
   drain();
 });
 

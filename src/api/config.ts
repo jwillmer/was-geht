@@ -2,7 +2,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DB_PATH } from "../db/index.ts";
 import { type VapidKeys, vapidFromEnv } from "../push/crypto.ts";
-import { attentionWebhookFromEnv } from "../pipeline/attention.ts";
+import { adminEmailsFromEnv, attentionWebhookFromEnv } from "../pipeline/attention.ts";
 import { dumpSettingsFromEnv } from "../pipeline/dumps.ts";
 import type { SubmissionDirs } from "../core/submissions.ts";
 import { assistGateFrom, MIN_SYNC_TOKEN_LENGTH, readGateFrom, type SyncGate, syncGateFrom } from "../sync/token.ts";
@@ -116,8 +116,7 @@ export type Config = {
 
   /**
    * The Google accounts that run this deployment, from `WASGEHT_ADMIN_EMAILS` (the same list that
-   * gets the pipeline's attention pushes, `attention.ts`): comma-separated,
-   * compared trimmed and lowercased, read the way `allowedEmailsFrom` (`auth.ts`) reads its list.
+   * gets the pipeline's attention pushes, `attention.ts`).
    * Read once at boot. Empty when unset.
    *
    * Needed because `is_owner` sits only on the `local:household` row, which no Google account ever
@@ -153,23 +152,6 @@ export function configFromEnv(env: NodeJS.ProcessEnv): Config {
     return gate;
   })();
 
-  const ownerEmails = [
-    ...new Set(
-      (env["WASGEHT_ADMIN_EMAILS"] ?? "")
-        .split(/[,;\s]+/)
-        .map((e) => e.trim().toLowerCase())
-        .filter((e) => e.length > 0),
-    ),
-  ];
-  for (const entry of ownerEmails) {
-    if (entry.split("@").length !== 2) {
-      console.warn(
-        `[auth] WASGEHT_ADMIN_EMAILS entry ${JSON.stringify(entry)} is not an address. ` +
-          "It will match nobody. Separate addresses with commas.",
-      );
-    }
-  }
-
   return {
     port,
     host: env.HOST ?? "0.0.0.0",
@@ -188,7 +170,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv): Config {
     assistGate,
     photoUploads: (env["WASGEHT_PHOTO_UPLOADS"] ?? "").trim().toLowerCase() === "on",
     attentionWebhook: attentionWebhookFromEnv(env),
-    ownerEmails,
+    ownerEmails: adminEmailsFromEnv(env),
     fillLegalPage: legalPageFiller(env),
   };
 }

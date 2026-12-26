@@ -13,8 +13,10 @@ import {
   beginFlow,
   type Claims,
   claimsFromIdToken,
+  completeFlow,
   cookieFrom,
   deniedCookie,
+  FLOW_COOKIE,
   openSession,
   publicModeFrom,
   sessionCookie,
@@ -272,30 +274,81 @@ test("signing in again finds the same account rather than making another", () =>
   );
 });
 
-test("a flood of sign-in starts cannot grow the database without bound", () => {
-  // `/auth/google/start` is public — it has to be — so anyone who can reach the hostname can
-  // insert `auth_flow` rows unauthenticated. The 15-minute TTL is not a bound: a loop inserts far
-  // faster than expiry retires, and SQLite does not return deleted pages to the filesystem. On
-  // Unraid the database shares a volume with the family's pictures.
-  const db = freshDb();
-  const cfg = authFromEnv({
-    WASGEHT_AUTH: "google",
-    GOOGLE_CLIENT_ID: CLIENT,
-    GOOGLE_CLIENT_SECRET: "s",
-    APP_ORIGIN: "https://wasgeht.example.de",
-    WASGEHT_ALLOWED_EMAILS: "jan@example.com",
-  });
+/** A browser's cookie jar after `beginFlow`: the header it would send back, and the state Google returns. */
+const started = (cfg: AuthConfig, redirectTo: string | null = null) => {
+  const { url, cookie } = beginFlow(cfg, redirectTo);
+  return { state: new URL(url).searchParams.get("state")!, cookies: cookie.split(";")[0]!, setCookie: cookie };
+};
 
-  for (let i = 0; i < 300; i++) beginFlow(db, cfg, null);
-  const { n } = db.prepare("SELECT count(*) AS n FROM auth_flow").get() as { n: number };
-  assert.ok(n <= 64, `capped at 64, held ${n}`);
+/** Google's token endpoint: hands out an account for any code, and counts how often it was asked. */
+function fakeGoogle(sub = "11223344", email = "jan@example.com") {
+  const asked: URLSearchParams[] = [];
+  const impl = (async (_url: string, init: RequestInit) => {
+    asked.push(init.body as URLSearchParams);
+    const claims = { iss: "https://accounts.google.com", aud: "id", exp: 4_000_000_000, sub, email, email_verified: true };
+    const idToken = `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x`;
+    return new Response(JSON.stringify({ id_token: idToken }));
+  }) as unknown as typeof fetch;
+  return { fetch: impl, asked };
+}
 
-  // And the newest flow — the one a real person is in the middle of — is the one kept.
-  const mine = beginFlow(db, cfg, "/liste/wandern");
-  const row = db
-    .prepare("SELECT redirect_to FROM auth_flow WHERE state = ?")
-    .get(mine.state) as { redirect_to: string } | undefined;
-  assert.equal(row?.redirect_to, "/liste/wandern", "the cap evicts the oldest, not the newest");
+test("a sign-in finishes in the browser that started it, and returns to the page it came from", async () => {
+  const cfg = withList(undefined, "http://localhost:8735");
+  const google = fakeGoogle();
+  const mine = started(cfg, "/liste/wandern");
+
+  const { claims, redirectTo } = await completeFlow(cfg, "code", mine.state, `other=1; ${mine.cookies}`, google.fetch);
+  assert.equal(claims.email, "jan@example.com");
+  assert.equal(redirectTo, "/liste/wandern");
+  assert.ok((google.asked[0]!.get("code_verifier") ?? "").length >= 43, "the PKCE half went along");
+
+  assert.ok(started(cfg, `/${"a".repeat(5000)}`).setCookie.length < 4096, "a long path never outgrows the cookie");
+});
+
+test("a callback link from somebody else's sign-in signs nobody in", async () => {
+  const cfg = withList(undefined, "http://localhost:8735");
+  const google = fakeGoogle();
+  const theirs = started(cfg);
+  const mine = started(cfg);
+  const [payload, mac] = mine.cookies.slice(`${FLOW_COOKIE}=`.length).split(".") as [string, string];
+  const forged = Buffer.from(JSON.stringify({ state: theirs.state, verifier: "v", redirectTo: "//evil.example", expires: 4e12 }))
+    .toString("base64url");
+
+  for (const [what, cookies] of [
+    ["a browser that never started one", undefined],
+    ["a browser in the middle of its own", mine.cookies],
+    ["a cookie this server did not sign", `${FLOW_COOKIE}=${forged}.${mac}`],
+    ["a cookie without its signature", `${FLOW_COOKIE}=${payload}`],
+    ["a cookie that is not one", `${FLOW_COOKIE}=...`],
+    ["an empty one", `${FLOW_COOKIE}=`],
+  ] as const) {
+    await assert.rejects(
+      completeFlow(cfg, "code", theirs.state, cookies, google.fetch),
+      (err: unknown) => err instanceof SignInError && err.reason === "abgelaufen",
+      what,
+    );
+  }
+  assert.equal(google.asked.length, 0, "and Google is never asked");
+});
+
+test("a sign-in left lying for more than fifteen minutes has to be started again", async (t) => {
+  const cfg = withList(undefined, "http://localhost:8735");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-09-12T10:00:00Z") });
+  const mine = started(cfg);
+  t.mock.timers.setTime(Date.parse("2026-09-12T10:15:01Z"));
+  await assert.rejects(
+    completeFlow(cfg, "code", mine.state, mine.cookies, fakeGoogle().fetch),
+    (err: unknown) => err instanceof SignInError && err.reason === "abgelaufen",
+  );
+});
+
+test("the sign-in cookie survives the return from Google and is seen by nothing else", () => {
+  const secure = started(withList("jan@example.com")).setCookie;
+  for (const attr of ["HttpOnly", "SameSite=Lax", "Path=/auth/google/callback", "Max-Age=900", "Secure"]) {
+    assert.ok(secure.split("; ").includes(attr), attr);
+  }
+  // A Secure cookie would be dropped on a plain-http development machine.
+  assert.doesNotMatch(started(withList(undefined, "http://localhost:8735")).setCookie, /Secure/);
 });
 
 test("logging out sends an immediately-expiring cookie", () => {

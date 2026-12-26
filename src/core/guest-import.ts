@@ -17,6 +17,17 @@ import {
   type ImportResult,
 } from "./guest-types.ts";
 import { createHouseholdOfOne, mergeInto } from "./household.ts";
+import {
+  MAX_GUEST_IMPORTS,
+  MAX_LIST_ITEMS,
+  MAX_LIST_NAME,
+  MAX_LISTS,
+  MAX_NOTE_LENGTH,
+  MAX_VISITS,
+  isCalendarDay,
+  listItemRows,
+  recordedRows,
+} from "./limits.ts";
 import { PersonError, createPerson } from "./people.ts";
 
 /**
@@ -66,16 +77,6 @@ function isoOrNull(v: unknown): string | null {
   const t = Date.parse(v);
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
-
-/** A calendar day `YYYY-MM-DD` that exists. */
-function isDay(v: unknown): v is string {
-  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const t = Date.parse(`${v}T00:00:00Z`);
-  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v;
-}
-
-/** The longest visit note or weather text accepted; the store is the browser's, not to be trusted. */
-const MAX_VISIT_TEXT = 2000;
 
 /** The slug rule of `createCollection` in outings.ts (and `slugOf` in household.ts). */
 const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -204,7 +205,7 @@ export function importGuest(
 
     const slugTaken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
     for (const list of rows.lists) {
-      const name = isObject(list) && typeof list["name"] === "string" ? list["name"].trim() : "";
+      const name = isObject(list) && typeof list["name"] === "string" ? list["name"].trim().slice(0, MAX_LIST_NAME) : "";
       if (!isObject(list) || name === "" || !Array.isArray(list["items"])) {
         invalid.lists++;
         continue;
@@ -236,8 +237,8 @@ export function importGuest(
       const ratingOk = rating === undefined || rating === null || (Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5);
       const agesOk = kidsAges === undefined || kidsAges === null ||
         (Array.isArray(kidsAges) && kidsAges.length <= 20 && kidsAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 120));
-      const textOk = (t: unknown) => optText(t) && (typeof t !== "string" || t.length <= MAX_VISIT_TEXT);
-      if (typeof clientRef !== "string" || clientRef === "" || clientRef.length > 200 || !isDay(visitedOn) ||
+      const textOk = (t: unknown) => optText(t) && (typeof t !== "string" || t.length <= MAX_NOTE_LENGTH);
+      if (typeof clientRef !== "string" || clientRef === "" || clientRef.length > 200 || !isCalendarDay(visitedOn) ||
           !ratingOk || !agesOk || !textOk(note) || !textOk(weather)) {
         invalid.visits++;
         continue;
@@ -372,6 +373,12 @@ export function importGuest(
     mergeInto(db, scratch, target, userId);
     // Takes along only what folded into a duplicate; every visit has moved (RESTRICT says so).
     db.prepare("DELETE FROM household WHERE id = ?").run(scratch);
+
+    // The same totals as one entry at a time (limits.ts): an import must not be the way round them.
+    if (recordedRows(db, "visit", userId) > MAX_VISITS || recordedRows(db, "collection", userId) > MAX_LISTS + 1 ||
+        listItemRows(db, target) > MAX_LIST_ITEMS || recordedRows(db, "guest_import", userId) >= MAX_GUEST_IMPORTS) {
+      throw new GuestImportError("too_large", "the account would hold more than one account may");
+    }
 
     // ---------------------------------------------------------------- roster
     const rosterHas = db.prepare("SELECT 1 FROM person WHERE household_id = ? AND lower(name) = lower(?) AND role = ?");

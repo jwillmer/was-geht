@@ -829,6 +829,10 @@ export function createGuestStore({
       .sort((a, b) => a - b);
   };
 
+  /** The places laid aside right now, newest first. The server has no route of its own for them. */
+  const snoozedIds = () => activeSnoozes(read()).map((s) => s.outingId).reverse();
+  const hasVisits = () => read().visits.length > 0;
+
   // ── import, emptiness, reset ─────────────────────────────────────────────────
 
   /**
@@ -951,8 +955,11 @@ export function createGuestStore({
     return null;
   }
 
+  /** Whether the browser refused the last write: the guest's entries live until the page closes. */
+  const isUnsaved = () => memo !== null;
+
   return {
-    read,
+    read, isUnsaved,
     ensureFavourites, listCollections, createCollection, renameCollection, deleteCollection,
     addToCollection, removeFromCollection, collectionItems, favourite, unfavourite,
     addVisit, undoVisit,
@@ -962,7 +969,7 @@ export function createGuestStore({
     addBookmark, removeBookmark, listBookmarks,
     listPeople, createPerson, updatePerson, deletePerson, metaFamily,
     recordInteraction, recentlyViewed,
-    overlay, excludedIds, exportForImport, isEmpty, clear, route,
+    overlay, excludedIds, snoozedIds, hasVisits, exportForImport, isEmpty, clear, route,
   };
 }
 
@@ -976,7 +983,10 @@ export const guestStore = () => (browserStore ??= createGuestStore());
 export const guestRoute = (method, path, body) => guestStore().route(method, path, body);
 export const guestOverlay = (outings) => guestStore().overlay(outings);
 export const excludedIds = (options) => guestStore().excludedIds(options);
+export const snoozedIds = () => guestStore().snoozedIds();
+export const hasVisits = () => guestStore().hasVisits();
 export const metaFamily = () => guestStore().metaFamily();
 export const exportForImport = () => guestStore().exportForImport();
 export const isEmpty = () => guestStore().isEmpty();
 export const clear = () => guestStore().clear();
+export const isUnsaved = () => guestStore().isUnsaved();

@@ -1,12 +1,10 @@
 /**
  * The API client.
  *
- * Two things it does beyond `fetch`.
+ * Three things it does beyond `fetch`.
  *
- * 1. **Shape tolerance.** The server is being written alongside this front end, so reads
- *    accept either the documented envelope (`{total, items}`) or the older one
- *    (`{outings}`), and writes that do not exist yet (facts, undiscard) report themselves
- *    as unsupported instead of throwing. Nothing here guesses at data — only at wrapping.
+ * 1. **A time limit.** A read nobody answers ends after ten seconds with an error that says so,
+ *    instead of leaving a screen that loads forever.
  *
  * 2. **An outbox.** The app is most wanted where there is no signal. A write that cannot
  *    reach the server is parked in localStorage and replayed on the next successful read
@@ -19,18 +17,22 @@
  */
 import { DEVICE_GONE, DEVICE_REFUSED } from "./device.js";
 import { todayKey } from "./format.js";
-import { excludedIds, guestOverlay, guestRoute, metaFamily } from "./guest.js";
+import { excludedIds, guestOverlay, guestRoute, hasVisits, metaFamily, snoozedIds } from "./guest.js";
 
 const OUTBOX_KEY = "wg.outbox.v1";
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, offline = false, unsupported = false, gone = false, reason = null } = {}) {
+  constructor(message, { status = 0, offline = false, unsupported = false, gone = false, reason = null, timeout = false, unsaved = false } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     /** The server's named reason (`{error, reason}`), for callers that word it themselves. */
     this.reason = reason;
     this.offline = offline;
+    /** Nobody answered in time. Not the same as no connection: the phone may well have one. */
+    this.timeout = timeout;
+    /** Neither the server nor this browser took the entry: it is lost unless written again. */
+    this.unsaved = unsaved;
     this.unsupported = unsupported;
     /** This paired device was removed or ran out: the way on is /koppeln, not a sign-in. */
     this.gone = gone;
@@ -139,23 +141,57 @@ async function hydrate(path, answer) {
   return { ...body, items: guestOverlay(cards.filter((c) => c.kind === "outing").map((c) => c.card)) };
 }
 
-async function request(method, path, body) {
+/** How long the server may stay silent before a read has failed, and before an entry is parked. */
+const READ_TIMEOUT = 10_000;
+const WRITE_TIMEOUT = 20_000;
+
+/** The body, piece by piece: `alive` is called for each, so slow is told apart from stuck. */
+async function readText(res, alive) {
+  if (!res.body) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    alive();
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/**
+ * `timeout` is on for every read. Of the writes only the outbox's own pass one, because only
+ * they may safely be sent again: a list that was made but never answered would be made twice.
+ */
+async function request(method, path, body, { timeout = method === "GET" ? READ_TIMEOUT : 0 } = {}) {
   if (guestSession()) {
     const answer = guestRoute(method, path, body);
     if (answer) return hydrate(path, answer);
   }
   let res;
+  let text;
+  const controller = new AbortController();
+  let timer = null;
+  const wait = () => {
+    clearTimeout(timer);
+    if (timeout) timer = setTimeout(() => controller.abort(), timeout);
+  };
+  wait();
   try {
     res = await fetch(path, {
       method,
       headers: body === undefined ? {} : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
+    text = await readText(res, wait);
   } catch {
+    if (controller.signal.aborted) throw new ApiError("Der Server hat zu lange nicht geantwortet.", { timeout: true });
     throw new ApiError("Keine Verbindung zum Server.", { offline: true });
+  } finally {
+    clearTimeout(timer);
   }
 
-  const text = await res.text();
   let payload = null;
   try { payload = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
 
@@ -178,11 +214,28 @@ async function request(method, path, body) {
 // ── outbox ────────────────────────────────────────────────────────────────────────
 
 const readOutbox = () => {
-  try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"); } catch { return []; }
+  try {
+    const items = JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]");
+    return Array.isArray(items) ? items : [];
+  } catch { return []; }
 };
+
+/** Whether the browser took it. The corpus copy makes room for an entry: it can be fetched again. */
 const writeOutbox = (items) => {
-  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(items.slice(-100))); } catch { /* full or blocked */ }
+  const text = JSON.stringify(items);
+  try { localStorage.setItem(OUTBOX_KEY, text); return true; } catch { /* full or blocked */ }
+  try {
+    localStorage.removeItem("wg.corpus.v1");
+    localStorage.setItem(OUTBOX_KEY, text);
+    return true;
+  } catch { return false; }
 };
+
+/** Read, change, write back in one go, so an entry added in the meantime is never overwritten. */
+const removeParked = (id) => writeOutbox(readOutbox().filter((item) => item.id !== id));
+
+/** Whether a bell set or taken off here has not reached the server yet. */
+export const bellsWaiting = () => readOutbox().some((item) => subjectOf(item)?.startsWith("bell "));
 
 export const pendingWrites = () => readOutbox().length;
 
@@ -206,26 +259,60 @@ async function durableWrite(method, path, body, label) {
   // A guest's write lands in this browser and cannot be cut off by a lost signal; there is
   // nothing to park, and a guest's write must never be replayed to the server later.
   if (guestSession()) return request(method, path, body);
+  const item = { id: newClientRef(), method, path, body, label, at: Date.now() };
   try {
-    return await request(method, path, body);
+    const answer = await request(method, path, body, { timeout: WRITE_TIMEOUT });
+    const parked = readOutbox();
+    const still = withoutSuperseded(parked, item);
+    if (still.length !== parked.length) writeOutbox(still);
+    return answer;
   } catch (err) {
-    if (!(err instanceof ApiError) || !err.offline) throw err;
-    writeOutbox([...readOutbox(), { method, path, body, label, at: Date.now() }]);
+    if (!(err instanceof ApiError) || !unreached(err)) throw err;
+    if (!writeOutbox([...withoutSuperseded(readOutbox(), item), item])) {
+      throw new ApiError("Nicht gespeichert: Es gibt keine Verbindung, und der Speicher dieses Browsers ist voll oder gesperrt.", { offline: true, unsaved: true });
+    }
     return { queued: true };
   }
 }
 
+/** The app behind the address was not reached: no connection, no answer, or its gateway said so. */
+const unreached = (err) => err.offline || err.timeout || [502, 503, 504].includes(err.status);
+
+/** The server could not deal with it now. Says nothing about the entry, so the entry stays. */
+const keeps = (err) => unreached(err) || [401, 408, 429].includes(err.status) || err.status >= 500;
+
+/**
+ * What an entry is the last word on: "weggelegt oder nicht" for a place, the bell for an event,
+ * one answered question. A newer entry on the same thing replaces the older one, or a replay
+ * would bring back what was undone in the meantime. Null for a visit: each one stands alone.
+ */
+function subjectOf({ path, body }) {
+  const place = /^\/api\/outings\/(\d+)\/(?:un)?snooze$/.exec(path);
+  if (place) return `snooze ${place[1]}`;
+  const bell = /^\/api\/events\/(\d+)\/bookmark$/.exec(path);
+  if (bell) return `bell ${bell[1]}`;
+  if (/\/facts$/.test(path)) return `${path} ${Object.keys(body ?? {}).sort().join()}`;
+  return null;
+}
+
+const withoutSuperseded = (items, newer) => {
+  const subject = subjectOf(newer);
+  return subject === null ? items : items.filter((item) => subjectOf(item) !== subject);
+};
+
 let flushing = null;
 
 /**
- * Replays parked writes oldest-first, stopping at the first connection failure.
+ * Replays parked writes oldest-first.
  *
- * A write the server refuses outright (a 4xx) is dropped rather than retried forever — but
- * it is counted and reported, because silently losing something the family typed is exactly
- * the failure the outbox exists to prevent.
+ * An entry leaves the outbox when the server took it, or refused it for good (a 4xx about the
+ * entry itself); a refused one is counted and reported, because silently losing something the
+ * family typed is exactly the failure the outbox exists to prevent. Everything else keeps it:
+ * with the server out of reach the replay stops, and an entry the server chokes on (a 500) is
+ * passed over so it cannot hold up the rest.
  *
  * Only one replay runs at a time. Boot and the `online` event can fire together, and two
- * loops over the same snapshot would send every parked write twice.
+ * loops over the same entries would send every parked write twice.
  */
 export function flushOutbox() {
   if (!flushing) flushing = flushNow().finally(() => { flushing = null; });
@@ -233,25 +320,36 @@ export function flushOutbox() {
 }
 
 async function flushNow() {
-  const items = readOutbox();
-  if (!items.length) return { sent: 0, left: 0, dropped: [] };
   let sent = 0;
   const dropped = [];
-  while (items.length) {
+  // In a guest session `request` answers from the guest store: an account's entry would land there.
+  if (guestSession()) return { sent, left: pendingWrites(), dropped };
+  // Entries parked before they carried an id.
+  if (readOutbox().some((item) => !item.id)) {
+    writeOutbox(readOutbox().map((item) => (item.id ? item : { ...item, id: newClientRef() })));
+  }
+  const passed = new Set();
+  for (;;) {
+    const item = readOutbox().find((x) => !passed.has(x.id));
+    if (!item) break;
+    // Whatever becomes of it, once per replay: a browser that cannot write cannot remove either.
+    passed.add(item.id);
     try {
-      await request(items[0].method, items[0].path, items[0].body);
-      items.shift();
+      await request(item.method, item.path, item.body, { timeout: WRITE_TIMEOUT });
       sent += 1;
     } catch (err) {
-      if (err instanceof ApiError && !err.offline) {
-        dropped.push(items.shift().label || "Eintrag");
-        continue;
+      if (!(err instanceof ApiError)) throw err;
+      if (keeps(err)) {
+        if (err.status >= 500 && !unreached(err)) continue;
+        break;
       }
-      break;
+      // Removing what is not there is what was asked for.
+      if (item.method === "DELETE" && err.status === 404) sent += 1;
+      else dropped.push(item.label || "Eintrag");
     }
+    removeParked(item.id);
   }
-  writeOutbox(items);
-  return { sent, left: items.length, dropped };
+  return { sent, left: pendingWrites(), dropped };
 }
 
 // ── reads ─────────────────────────────────────────────────────────────────────────
@@ -275,65 +373,77 @@ const qs = (params) => {
 };
 
 /**
- * Both spellings of every filter go on the wire.
+ * Places matching a filter, nearest first; several `payoff` tags mean any of them.
  *
- * The documented contract and the server as it stands disagree on the parameter names
- * (`maxDriveMinutes` vs `maxDrive`, and so on). Sending both is free — each side ignores
- * the names it does not know — and it means this file does not have to be edited the
- * moment the other one is.
+ * `total` is the size of the whole matching set, not of this page: a guest is served at most
+ * fifty at a time whatever `limit` says.
  */
 export async function listOutings(filter = {}) {
-  // The server ANDs its payoff clauses: one `EXISTS` per tag, so asking for three tags asks
-  // for a place carrying all three, which nothing does. A wish like "Auspowern" means *any*
-  // of klettern/rutschen/buddeln, so each tag is fetched on its own and the results unioned.
-  if (Array.isArray(filter.payoff) && filter.payoff.length > 1) {
-    const pages = await Promise.all(
-      filter.payoff.map((tag) => listOutings({ ...filter, payoff: [tag], limit: 1000, offset: 0 })),
-    );
-    const seen = new Map();
-    for (const page of pages) for (const o of page.items) if (!seen.has(o.id)) seen.set(o.id, o);
-    // Re-apply the server's ordering across the union: nearest first, unknown drive last.
-    const items = [...seen.values()].sort((a, b) => {
-      const da = a.drive_minutes ?? Infinity;
-      const db = b.drive_minutes ?? Infinity;
-      return da - db;
-    });
-    const start = filter.offset || 0;
-    const end = filter.limit ? start + filter.limit : undefined;
-    return { items: items.slice(start, end), total: items.length, hasTotal: true };
-  }
-
   const guest = guestSession();
-  const f = {
-    maxDriveMinutes: filter.maxDriveMinutes,
+  if (guest && filter.visitedOnly) return guestVisited(filter);
+  const exclude = guest
+    // A guest's snoozes and discards live in this browser, so the server is told which ids to
+    // leave out: what it would leave out for a member (snoozes only without `includeSnoozed`).
+    ? excludedIds({ includeSnoozed: Boolean(filter.includeSnoozed), unvisitedOnly: Boolean(filter.unvisitedOnly) })
+    : [];
+  const body = await request("GET", `/api/outings?${qs({
     maxDrive: filter.maxDriveMinutes,
     ring: filter.ring,
     payoff: filter.payoff,
-    unvisitedOnly: filter.unvisitedOnly ? 1 : undefined,
     unvisited: filter.unvisitedOnly ? 1 : undefined,
-    includeLookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
+    visited: filter.visitedOnly ? 1 : undefined,
     lookAtOnly: filter.includeLookAtOnly ? 1 : undefined,
-    includeSnoozed: filter.includeSnoozed ? 1 : undefined,
     snoozed: filter.includeSnoozed ? 1 : undefined,
     cool: filter.cool ? 1 : undefined,
     q: filter.q,
     limit: filter.limit,
     offset: filter.offset,
-    // A guest's snoozes and discards live in this browser, so the server is told which ids to
-    // leave out: what it would leave out for a member (snoozes only without `includeSnoozed`).
-    exclude: guest
-      ? excludedIds({ includeSnoozed: Boolean(filter.includeSnoozed), unvisitedOnly: Boolean(filter.unvisitedOnly) })
-      : undefined,
-  };
-  if (Array.isArray(f.exclude) && !f.exclude.length) f.exclude = undefined;
-  const body = await request("GET", `/api/outings?${qs(f)}`);
-  const raw = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
-  const items = guest ? guestOverlay(raw) : raw;
-  const hasTotal = typeof body?.total === "number";
+    exclude: exclude.length ? exclude : undefined,
+  })}`);
   // `search` says which mechanism answered: "semantic" when the local model was reachable,
   // "name" when it was not. Passed through so the interface can say which, rather than
   // quietly getting worse when Ollama is off.
-  return { items, total: hasTotal ? body.total : items.length, hasTotal, mode: body?.search ?? null };
+  return { items: guest ? guestOverlay(body.items) : body.items, total: body.total, mode: body.search ?? null };
+}
+
+/**
+ * Every match, up to `max`: the first page says how many there are and how many the server
+ * hands out at a time, the rest is asked for side by side.
+ */
+export async function listAllOutings(filter = {}, max = 6000) {
+  const first = await listOutings({ ...filter, limit: 1000, offset: 0 });
+  const size = first.items.length;
+  const offsets = [];
+  for (let at = size; size > 0 && at < Math.min(first.total, max); at += size) offsets.push(at);
+  const rest = [];
+  // Six at a time, as many as a browser sends at once: a page waiting its turn behind the others
+  // would use up its time limit before it was even asked for.
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (offsets.length) {
+      const offset = offsets.shift();
+      // By its place in the list, not by when it arrived: the order is the server's.
+      rest[offset / size - 1] = await listOutings({ ...filter, limit: size, offset });
+    }
+  }));
+  const items = new Map([first, ...rest].flatMap((page) => page.items).map((o) => [o.id, o]));
+  return { items: [...items.values()], total: first.total };
+}
+
+/** "Nur Bekanntes" for a guest: the server cannot see their visits, so its answer is sifted here. */
+async function guestVisited({ visitedOnly, limit, offset = 0, ...filter }) {
+  if (!hasVisits()) return { items: [], total: 0, mode: null };
+  const known = (await listAllOutings(filter)).items.filter((o) => o.visits > 0);
+  return { items: known.slice(offset, limit ? offset + limit : undefined), total: known.length, mode: null };
+}
+
+/** Everything laid aside with "Nicht heute", past the first page too. */
+export async function listSnoozed() {
+  if (guestSession()) {
+    const cards = await lookUp(snoozedIds().map((id) => `o${id}`));
+    return guestOverlay(cards.map((c) => c.card));
+  }
+  const { items } = await listAllOutings({ includeSnoozed: true, includeLookAtOnly: true });
+  return items.filter((o) => o.snoozed_until);
 }
 
 export async function getOuting(idOrSlug) {
@@ -344,29 +454,22 @@ export async function getOuting(idOrSlug) {
 /**
  * What is on, soonest first.
  *
- * Fails SOFT by default and on purpose: a server that predates this endpoint 404s, and the
- * honest response to that is a deck with no events in front of it rather than no deck at
- * all. The calendar passes `soft: false`, because a tab that exists to list events must say
- * "the server did not answer" rather than draw an empty month.
+ * A failure is thrown, never answered with an empty list: "nichts eingetragen" is a statement
+ * about the region, and a dead connection does not support it.
  */
-export async function listEvents(filter = {}, { soft = true } = {}) {
-  try {
-    const body = await request("GET", `/api/events?${qs({
-      maxDrive: filter.maxDriveMinutes,
-      days: filter.withinDays,
-      limit: filter.limit,
-      // Absent by default, so a caller that has not thought about it cannot put a sold-out
-      // workshop on the deck. The calendar asks for them and badges the row.
-      includeFull: filter.includeFull ? 1 : undefined,
-      // One Veranstalter's Termine. The narrowing happens in SQL, so a `limit` still comes
-      // back full rather than being eaten by other organisers' rows.
-      host: filter.hostId || undefined,
-    })}`);
-    return Array.isArray(body) ? body : (body?.items ?? []);
-  } catch (err) {
-    if (!soft) throw err;
-    return [];
-  }
+export async function listEvents(filter = {}) {
+  const body = await request("GET", `/api/events?${qs({
+    maxDrive: filter.maxDriveMinutes,
+    days: filter.withinDays,
+    limit: filter.limit,
+    // Absent by default, so a caller that has not thought about it cannot put a sold-out
+    // workshop on the deck. The calendar asks for them and badges the row.
+    includeFull: filter.includeFull ? 1 : undefined,
+    // One Veranstalter's Termine. The narrowing happens in SQL, so a `limit` still comes
+    // back full rather than being eaten by other organisers' rows.
+    host: filter.hostId || undefined,
+  })}`);
+  return body?.items ?? [];
 }
 
 /**
@@ -376,27 +479,21 @@ export async function listEvents(filter = {}, { soft = true } = {}) {
  * the number of rows the family gets when they tap it — the server asks both questions
  * through one window so the two cannot drift.
  *
- * Soft by default like the deck's event call: a server that predates this endpoint should
- * cost the family the organiser list, not the calendar it sits above.
+ * Thrown like `listEvents`: the calendar can do without its organiser list and says so itself.
  */
-export async function listHosts(filter = {}, { soft = true } = {}) {
-  try {
-    const body = await request("GET", `/api/hosts?${qs({
-      maxDrive: filter.maxDriveMinutes,
-      days: filter.withinDays,
-      includeFull: filter.includeFull ? 1 : undefined,
-    })}`);
-    return {
-      kinds: body?.kinds ?? [],
-      items: body?.items ?? [],
-      total: body?.total ?? 0,
-      withEvents: body?.withEvents ?? 0,
-      events: body?.events ?? 0,
-    };
-  } catch (err) {
-    if (!soft) throw err;
-    return { kinds: [], items: [], total: 0, withEvents: 0, events: 0 };
-  }
+export async function listHosts(filter = {}) {
+  const body = await request("GET", `/api/hosts?${qs({
+    maxDrive: filter.maxDriveMinutes,
+    days: filter.withinDays,
+    includeFull: filter.includeFull ? 1 : undefined,
+  })}`);
+  return {
+    kinds: body?.kinds ?? [],
+    items: body?.items ?? [],
+    total: body?.total ?? 0,
+    withEvents: body?.withEvents ?? 0,
+    events: body?.events ?? 0,
+  };
 }
 
 /**
@@ -449,12 +546,15 @@ export function recordInteraction(kind, items) {
 }
 
 /**
- * What this household discarded, newest first (`src/core/outings.ts`); `{items}` with `slug`,
- * `name`, `reason`, `permanent`.
+ * What this household hid for good, newest first: `slug`, `name`, `reason`, `permanent`.
+ *
+ * The server's list also holds every place the pipeline sorted out for everybody, some three
+ * hundred bus stops and private driveways nobody here ever saw. Those carry a `note` with the
+ * evidence; what a person hides in the app never does, so the note is what tells them apart.
  */
 export async function listDiscarded() {
-  const body = await request("GET", "/api/discarded");
-  return body?.items ?? [];
+  const { items } = await request("GET", "/api/discarded?limit=5000");
+  return items.filter((d) => d.reason && !d.note);
 }
 
 /** The last opened places and events, as cards with `at` and `deviceName`. */
@@ -486,35 +586,20 @@ export const removeBookmark = (id) =>
   // No body on the DELETE, matching the other delete endpoints; the id is the whole request.
   durableWrite("DELETE", `/api/events/${encodeURIComponent(id)}/bookmark`, undefined, "Vormerkung entfernt");
 
-/**
- * The household roster.
- *
- * A 404 here means this server predates the endpoint rather than that the family has no
- * people, so the caller falls back to its mirror rather than learning an empty roster.
- */
+/** The household roster. */
 export async function listPeople() {
   const body = await request("GET", "/api/people");
-  return Array.isArray(body) ? body : (body?.people ?? []);
+  return body?.people ?? [];
 }
 
 export async function listCollections() {
   const body = await request("GET", "/api/collections");
-  return Array.isArray(body) ? body : (body?.collections ?? []);
+  return body.collections;
 }
 
-/**
- * A collection's members. Not in the documented contract yet — until it is, the caller
- * gets `null` and says so on screen rather than inventing a list.
- */
+/** A collection's members, as cards. */
 export async function collectionItems(id) {
-  try {
-    const body = await request("GET", `/api/collections/${id}/items`);
-    const items = Array.isArray(body) ? body : (body?.items ?? body?.outings ?? []);
-    return items;
-  } catch (err) {
-    if (err instanceof ApiError && err.unsupported) return null;
-    throw err;
-  }
+  return (await request("GET", `/api/collections/${id}/items`)).items;
 }
 
 // ── writes ────────────────────────────────────────────────────────────────────────
