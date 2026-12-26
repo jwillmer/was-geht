@@ -573,7 +573,7 @@ function deviceError(err, what) {
 /** Who is currently in the house, short enough to sit under a row label. */
 function householdLine() {
   const roster = household();
-  if (!roster.length) return "Noch niemand angelegt";
+  if (!roster.length) return cache.people ? "Noch niemand angelegt" : "Konnte gerade nicht geladen werden";
   const label = (p) => (p.adult || typeof p.age !== "number" ? p.name : `${p.name} ${p.age}`);
   const shown = roster.slice(0, 4).map(label);
   const rest = roster.length - shown.length;

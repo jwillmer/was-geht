@@ -46,6 +46,8 @@ function server(t, { places = 12, events = [], guest = false } = {}) {
       });
     }
     if (pathname === "/api/events") return world.eventsDown ? json({ error: "kaputt" }, 500) : json({ items: events });
+    if (pathname === "/api/bookmarks") return json({ items: world.marks ?? [] });
+    if (/^\/api\/events\/\d+\/bookmark$/.test(pathname)) return json({ ok: true });
     if (pathname === "/api/auswahl") {
       return json({ items: q.get("ids").split(",").map((ref) => {
         const card = world.all.find((o) => `o${o.id}` === ref);
@@ -219,4 +221,37 @@ test("two callers share one load of the map", async (t) => {
   const world = server(t);
   await Promise.all([state.corpus(), state.corpus()]);
   assert.equal(world.calls.filter((c) => c === "GET /api/outings").length, 3, "12 places, 5 at a time");
+});
+
+test("a bell set with no signal is not taken off again by an older answer of the server", async (t) => {
+  const world = server(t);
+  world.down = true;
+  state.toggleMark({ id: 7, title: "Markt" });
+  await new Promise((done) => setImmediate(done));
+  world.down = false;
+  world.marks = [];
+  await state.refreshMarks();
+  assert.equal(state.isMarked(7), true);
+  await api.flushOutbox();
+  await state.refreshMarks();
+  assert.equal(state.isMarked(7), false, "once it was sent, the server's list counts");
+});
+
+test("a roster that could not be read is not an empty household", async (t) => {
+  const world = server(t);
+  world.down = true;
+  assert.deepEqual(await state.people({ force: true }), []);
+  assert.equal(state.cache.people, null);
+});
+
+test("a calendar that cannot be read is a failure under the bell, and does not use up the news", async (t) => {
+  const { notifications } = await import("./notifs.js");
+  const events = [{ id: 1, title: "Markt" }];
+  const world = server(t, { events });
+  await notifications({ force: true }); // what is known from now on
+  events.push({ id: 2, title: "Fest" });
+  world.eventsDown = true;
+  await assert.rejects(notifications({ force: true }));
+  world.eventsDown = false;
+  assert.deepEqual((await notifications({ force: true })).map((n) => n.title), ["Neu im Kalender: Fest"]);
 });

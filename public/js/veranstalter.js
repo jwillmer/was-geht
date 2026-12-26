@@ -203,7 +203,7 @@ export function openHostScreen(ctx, { filter = {}, current = null } = {}) {
 
   list.replaceChildren(h("div.skel", { style: "height:56px;width:100%" }));
 
-  api.listHosts(filter).then((data) => {
+  const load = () => api.listHosts(filter).then((data) => {
     learnHostKinds(data.kinds);
     hosts = data.items;
     counts = { total: data.total, events: data.events };
@@ -211,8 +211,10 @@ export function openHostScreen(ctx, { filter = {}, current = null } = {}) {
   }).catch(() => {
     sub.textContent = "Der Server antwortet nicht";
     list.replaceChildren(h("div.hostempty",
-      "Die Liste der Veranstalter kommt frisch vom Server. Der Kalender darunter steht noch."));
+      "Die Liste der Veranstalter kommt frisch vom Server. Der Kalender darunter steht noch.",
+      h("button.btn", { type: "button", style: "display:block;margin:12px auto 0", onclick: load }, "Nochmal")));
   });
+  load();
 
   return close;
 }

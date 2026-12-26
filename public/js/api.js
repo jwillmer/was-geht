@@ -216,6 +216,9 @@ const writeOutbox = (items) => {
 /** Read, change, write back in one go, so an entry added in the meantime is never overwritten. */
 const removeParked = (id) => writeOutbox(readOutbox().filter((item) => item.id !== id));
 
+/** Whether a bell set or taken off here has not reached the server yet. */
+export const bellsWaiting = () => readOutbox().some((item) => subjectOf(item)?.startsWith("bell "));
+
 export const pendingWrites = () => readOutbox().length;
 
 /**

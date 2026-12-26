@@ -215,11 +215,11 @@ export async function renderTermine(view, ctx) {
   let hosts = { items: [], total: 0, events: 0 };
   try {
     // The bells are drawn from a local mirror; refreshing it first is what makes a Termin the
-    // other phone marked show up here already belled. The organiser list is soft: it decides
-    // one control at the top and must not be able to take the calendar down with it.
+    // other phone marked show up here already belled. The organiser list may fail alone: it
+    // decides one control at the top and must not be able to take the calendar down with it.
     const [list, hostList] = await Promise.all([
-      api.listEvents({ ...CALENDAR_FILTER, hostId }, { soft: false }),
-      api.listHosts(CALENDAR_FILTER),
+      api.listEvents({ ...CALENDAR_FILTER, hostId }),
+      api.listHosts(CALENDAR_FILTER).catch(() => hosts),
       refreshMarks(),
     ]);
     events = list;
@@ -227,12 +227,10 @@ export async function renderTermine(view, ctx) {
     learnHostKinds(hosts.kinds);
   } catch (err) {
     clear(view).append(stateBlock(
-      err.offline ? "Kein Netz." : err.unsupported ? "Der Server kennt noch keine Termine." : "Der Server antwortet nicht.",
+      err.offline ? "Kein Netz." : "Der Server antwortet nicht.",
       err.offline
         ? "Termine kommen frisch vom Server — sie laufen ab, deshalb liegt hier keine Kopie."
-        : err.unsupported
-          ? "Dieser Server hat den Termin-Endpunkt noch nicht. Orte und Karte laufen weiter."
-          : err.message,
+        : err.message,
       h("button.btn", { type: "button", onclick: () => renderTermine(view, ctx) }, "Nochmal")));
     return;
   }
@@ -355,6 +353,7 @@ export async function renderEventDetail(view, id, ctx) {
           ? "Termine kommen frisch vom Server; im Zwischenspeicher liegen nur die Orte."
           : err.message,
       h("button.btn", { type: "button", onclick: () => ctx.back() }, "Zurück"),
+      err.status === 404 ? null : h("button.btn", { type: "button", onclick: () => renderEventDetail(view, id, ctx) }, "Nochmal"),
       h("button.btn", { type: "button", onclick: () => ctx.navigate("#/termine") }, "Zum Kalender")));
     return;
   }

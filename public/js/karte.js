@@ -60,7 +60,7 @@ const ui = { query: "", sort: "nah", selected: null, shown: PAGE };
  * "Eyachbad", so the local pass returns nothing while the server, which ranks by meaning,
  * returns 87 places. Both run; the server's answer replaces the local one when it arrives.
  */
-let ranked = { query: null, ids: null, mode: null, seq: 0 };
+let ranked = { query: null, ids: null, mode: null, seq: 0, failed: false };
 
 let mapLibs = null;
 
@@ -229,6 +229,16 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
       list = items.filter((o) => matches(o, q)).sort(SORTERS[ui.sort] || SORTERS.nah);
     }
 
+    if (!list.length && q && ranked.failed && ranked.query === ui.query.trim()) {
+      clear(body).append(stateBlock(
+        "Die Suche ging nicht zu Ende.",
+        `Kein Ortsname passt zu „${ui.query}“, und der Server, der auch nach dem Inhalt sucht, antwortet nicht.`,
+        h("button.btn", {
+          type: "button",
+          onclick: () => { ranked = { ...ranked, query: null, failed: false }; paint(); askServer(ui.query); },
+        }, "Nochmal")));
+      return;
+    }
     if (!list.length) {
       clear(body).append(q
         ? stateBlock(
@@ -256,21 +266,24 @@ export async function renderKarte(root, { navigate, query, mode = "karte" }) {
    * Ask the server what the query means.
    *
    * Sequence-numbered because a fast typist outruns the network: an earlier request landing
-   * after a later one would show results for a query that is no longer on screen. Failures
-   * are silent on purpose — the local filter has already painted something usable, and an
-   * error banner over working results would be worse than the missing ranking.
+   * after a later one would show results for a query that is no longer on screen. A
+   * failure is said only when the local filter found nothing either: an error banner over
+   * working results would be worse than the missing ranking.
    */
   async function askServer(raw) {
     const query = raw.trim();
-    if (!query) { ranked = { query: null, ids: null, mode: null, seq: ranked.seq }; return; }
+    // The number goes up here too, or an answer still on its way would bring its search back.
+    if (!query) { ranked = { query: null, ids: null, mode: null, seq: ranked.seq + 1 }; return; }
     const seq = ++ranked.seq;
     try {
       const res = await listOutings({ q: query, maxDriveMinutes: 60, limit: 200 });
-      if (seq !== ranked.seq) return;
+      if (seq !== ranked.seq || !root.isConnected) return;
       ranked = { query, ids: res.items.map((o) => o.id), mode: res.mode ?? "semantic", seq };
       paint();
     } catch {
-      if (seq === ranked.seq) ranked = { query, ids: null, mode: null, seq };
+      if (seq !== ranked.seq) return;
+      ranked = { query, ids: null, mode: null, seq, failed: true };
+      if (root.isConnected && !body.querySelector(".rowlist, #map")) paint();
     }
   }
 

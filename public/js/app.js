@@ -33,7 +33,7 @@ import {
   ACCOUNT_NEEDED, accountToast, guardPush, isGuestRefusal, offerImport, SIGN_IN_URL, signInButton, takeImportedLine,
 } from "./guest-ui.js";
 import {
-  deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
+  cache, deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
   isReloading, setup, takeDroppedLine, takeMembersChanged, takeSessionExpired,
 } from "./state.js";
 import { daylightLine } from "./sun.js";
@@ -336,6 +336,10 @@ window.addEventListener("hashchange", () => {
 
 // ── connection ────────────────────────────────────────────────────────────────────
 
+/** Whether a sheet or a screen lies over the page. Redrawing the page would close it. */
+const overlayOpen = () => Boolean(
+  document.getElementById("sheet-root")?.firstChild || document.getElementById("screen-root")?.firstChild);
+
 async function drain() {
   if (!navigator.onLine || !pendingWrites()) return;
   const { sent, left, dropped } = await flushOutbox();
@@ -349,14 +353,18 @@ async function drain() {
   toast(`${parts.join(" · ")}.`);
 }
 
-window.addEventListener("online", () => {
+window.addEventListener("online", async () => {
   drawHeader(parseHash());
-  drain();
+  // First what was written here, then what the server says: the other way round its answer
+  // would not have the family's own entries in it yet.
+  await drain();
   refreshDeck();
   // A phone that booted with no signal has no roster; the next screen that needs one asks
   // again rather than living out the session on an empty one.
   invalidatePeople();
   refreshMarks();
+  // The map or the list on screen is a stored copy: now there is a newer one.
+  if (parseHash().name === "umkreis" && cache.corpusStale && !overlayOpen()) render();
 });
 window.addEventListener("offline", () => drawHeader(parseHash()));
 
@@ -380,8 +388,7 @@ async function recheckHousehold() {
   }
   if (takeMembersChanged()) redrawOwed = true;
   if (!redrawOwed) return;
-  const overlay = document.getElementById("sheet-root")?.firstChild || document.getElementById("screen-root")?.firstChild;
-  if (overlay) return;
+  if (overlayOpen()) return;
   redrawOwed = false;
   invalidateCorpus();
   invalidatePeople();
@@ -439,18 +446,25 @@ installSwipeNav(ctx);
 const opened = hashFromPath();
 if (opened) history.replaceState(null, "", `/${opened}`);
 else if (!location.hash) history.replaceState(null, "", "#/heute");
-// Who is looking decides what the header offers, so the first paint waits for it. A local
-// request; `loadViewer` never rejects, and offline it answers from its mirror.
+// Who is looking decides what the header offers, so the first paint waits for it, up to a point
+// (`paintAnyway`). `loadViewer` never rejects, and offline it answers from its mirror.
 // The outbox is replayed only after it: a household change drops the parked writes of the old
 // household (`followHousehold`), and a replay racing that would land them in the new one.
 // The lock-screen half of the bell needs an account; a guest's switches stay in this browser.
 guardPush();
 
+const whoLooks = () => `${guestSession()} ${isDevice()}`;
+let paintedFor = null;
+const firstPaint = () => { paintedFor = whoLooks(); render(); };
+// On a connection that hangs, the last known answer is good enough to start with.
+const paintAnyway = setTimeout(firstPaint, 2000);
+
 loadViewer().then((viewer) => {
+  clearTimeout(paintAnyway);
   // The first paint already has the count it was drawn with.
   takeMembersChanged();
   lastHouseholdCheck = Date.now();
-  render();
+  if (paintedFor !== whoLooks()) firstPaint();
   // One line at a time: the toast slot holds one, and each of these is said only once. The
   // expired flag is taken on every boot, shown or not, so it cannot turn up under a later sign-in.
   // The import's line waits for a signed-in page.

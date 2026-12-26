@@ -359,13 +359,12 @@ const PEOPLE_KEY = "wg.people.v1";
  * localStorage, and served from the mirror when the server cannot be reached — the setup
  * screen has to say who is coming even on the Alb with no bars.
  *
- * When there is no mirror either — a phone opening the app for the first time offline, or a
- * server that predates `/api/people` — nothing is learned and `household()` is empty, the
- * same as a new household's roster. "Wer ist dabei?" then says nobody is set up yet.
+ * When there is no mirror either — a phone opening the app for the first time offline —
+ * nothing is learned: `cache.people` stays null, which is how a screen tells "could not be
+ * read" from a household with nobody in it.
  *
  * Asked for once per session, like `meta()`: the setup screen, the detail page and boot all
- * want it, and without the shared promise below they would each fire their own request — and
- * against a server that has not built the endpoint yet, each would re-fire on every render.
+ * want it, and without the shared promise below they would each fire their own request.
  * `invalidatePeople()` is how a fresh answer is asked for, and coming back online does it.
  */
 let loadingPeople = null;
@@ -398,6 +397,10 @@ async function loadPeople(gen) {
   // abandons the one left hanging from the offline minute. Its answer is the older of the
   // two and must not overwrite the newer one.
   if (gen !== peopleGen) return cache.people || [];
+
+  // Not even a stored copy. Nothing was learned, so nobody's choice of who is coming is touched
+  // and the next screen asks again.
+  if (list === null) return [];
 
   cache.people = list;
   peopleLoaded = true;
@@ -757,6 +760,9 @@ export const markedEvents = () => pruneMarked();
 
 export const isMarked = (id) => pruneMarked().some((m) => String(m.id) === String(id));
 
+/** Counts the taps on a bell, so an answer asked for before one cannot undo it. */
+let marksTurn = 0;
+
 /**
  * Replaces the mirror with what the server actually holds.
  *
@@ -766,8 +772,11 @@ export const isMarked = (id) => pruneMarked().some((m) => String(m.id) === Strin
  * one request failed — would tell the family their Termine had been forgotten.
  */
 export async function refreshMarks() {
+  const turn = marksTurn;
   try {
     const { items } = await api.listBookmarks();
+    // A bell touched meanwhile, or one still waiting to be sent, is newer than this answer.
+    if (turn !== marksTurn || api.bellsWaiting()) return marked;
     marked = items.map((e) => ({
       id: e.id, date: e.next_occurrence || null, title: e.title, recordedBy: e.recordedBy ?? null,
       via: e.via ?? null, viaName: e.viaName ?? null,
@@ -792,6 +801,7 @@ export function toggleMark(event, onFail) {
   const id = String(event.id);
   const entry = { id: event.id, date: event.next_occurrence || null, title: event.title };
   const on = !isMarked(id);
+  marksTurn += 1;
 
   marked = on ? [...marked, entry] : marked.filter((m) => String(m.id) !== id);
   save(MARKED_KEY, marked);

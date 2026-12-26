@@ -30,7 +30,7 @@ import {
   dismissNotif, dismissedNotifs, markNotifsSeen, markedEvents, newEventsAmong, notifPrefs,
   notifsSeen, NOTIF_PREFS, setNotifPref,
 } from "./state.js";
-import { clear, fill, h, loadingBlock, openScreen, toast } from "./ui.js";
+import { clear, fill, h, loadingBlock, openScreen, stateBlock, toast } from "./ui.js";
 
 /**
  * Computed once per session.
@@ -41,13 +41,13 @@ import { clear, fill, h, loadingBlock, openScreen, toast } from "./ui.js";
 let pending = null;
 let cached = null;
 
+/** Rejects when the events cannot be read: "Nichts Neues" would be a claim nobody checked. */
 export function notifications({ force = false } = {}) {
   if (force) { cached = null; pending = null; }
   if (cached) return Promise.resolve(cached);
   if (!pending) {
     pending = build()
       .then((items) => { cached = items; return items; })
-      .catch(() => [])
       .finally(() => { pending = null; });
   }
   return pending;
@@ -153,14 +153,17 @@ export function openNotifs(ctx, { onClose } = {}) {
         "Nur von heute. Was den Tag überlebt hat, war keine Information — es wird nicht aufgehoben."));
   };
 
-  notifications().then(draw);
+  const show = (opts) => notifications(opts).then(draw, () => fill(list, stateBlock(
+    "Konnte gerade nicht geladen werden.", null,
+    h("button.btn", { type: "button", onclick: () => { fill(list, loadingBlock(2)); show(); } }, "Nochmal"))));
+  show();
 
   openScreen("Benachrichtigungen", () => [
     list,
     h("section.stack-v", { style: "gap:var(--sp-7);border-top:1px solid var(--line);padding-top:16px" },
       h("span.kicker", "Wovon wollt ihr wissen?"),
       ...NOTIF_PREFS.map(([key, name, note]) => prefRow(key, name, note, () => {
-        notifications({ force: true }).then(draw);
+        show({ force: true });
       })),
       h("p.note", { style: "margin:0;color:var(--ink3)" },
         "Keine Werbung, kein „ihr wart lange nicht draußen“. Nur Dinge mit Datum. Alles davon "

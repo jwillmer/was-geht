@@ -20,7 +20,7 @@ import {
 } from "./format.js";
 import { invalidateNotifs } from "./notifs.js";
 import {
-  isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
+  cache, isMarked, people, resetSetup, setFavourite, setSetup, setup, snoozePlace, toggleMark, unseeNotifs,
 } from "./state.js";
 import { solarEvents } from "./sun.js";
 import { eventRow, markNote } from "./termine.js";
@@ -58,8 +58,8 @@ export function group() {
 export async function renderStart(view, ctx) {
   clear(view).append(loadingBlock(2));
 
-  // Fails soft: no events is a normal Tuesday, and a start page that refuses to draw because
-  // the calendar endpoint is down would take the whole app with it.
+  // No events is a normal Tuesday, and a calendar that cannot be read is not the same thing:
+  // the page draws either way, and says which of the two it is.
   //
   // The start page is the UNFILTERED view and shows every Termin that is on today, however
   // much it costs and whatever the family last asked the deck for. Only the ring narrows it,
@@ -69,7 +69,13 @@ export async function renderStart(view, ctx) {
   // the same call — the rows come back sorted by start, so a small limit truncates the FUTURE
   // first, but only until a fortnight holds more than the limit. 32 Termine in the next
   // fourteen days at the widest ring, so 200 is slack, not a guess.
-  const events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+  let events = [];
+  let failed = false;
+  try {
+    events = await api.listEvents({ maxDriveMinutes: setup.ring, withinDays: 14, limit: 200 });
+  } catch {
+    failed = true;
+  }
   const today = events.filter((e) => dayDiff(e.next_occurrence) === 0);
   const next = events.find((e) => (dayDiff(e.next_occurrence) ?? -1) > 0);
 
@@ -93,10 +99,15 @@ export async function renderStart(view, ctx) {
           }))
           : [h("div.panel.dashed", { style: "border-radius:14px" },
             h("p.note", { style: "margin:0" },
-              next
-                ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
-                : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
-                  + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."))])),
+              failed
+                ? "Die Termine konnten gerade nicht geladen werden."
+                : next
+                  ? `Heute ist im Umkreis nichts angesetzt. Der nächste Termin: ${next.title} · ${dayHeading(next.next_occurrence)}${eventTimes(next).from ? `, ${eventTimes(next).from}` : ""}.`
+                  : "In den nächsten zwei Wochen ist im Umkreis nichts eingetragen. Das heißt nicht, dass "
+                    + "nichts stattfindet — nur, dass niemand es maschinenlesbar veröffentlicht hat."),
+            failed
+              ? h("button.btn", { type: "button", style: "margin-top:12px", onclick: () => renderStart(view, ctx) }, "Nochmal")
+              : null)])),
 
       h("section.stack-v.start-go",
         h("p.note", { style: "margin:0;font-size:var(--fs-base)" },
@@ -227,7 +238,9 @@ export async function renderSetup(view, ctx) {
         roster.length
           ? null
           : h("p.note", { style: "margin:0" },
-            "Noch niemand angelegt. Unter Einstellungen → „Wer gehört dazu“ tragt ihr ein, wer mitkommt."),
+            !cache.people
+              ? "Wer dazugehört, konnte gerade nicht geladen werden."
+              : "Noch niemand angelegt. Unter Einstellungen → „Wer gehört dazu“ tragt ihr ein, wer mitkommt."),
         youngest !== null && youngest <= 2
           ? h("p.note", { style: "margin:0" },
             "Mit einem Einjährigen entscheidet der Kinderwagen alles — und genau das hat bei kaum einem Ort jemand geprüft. "

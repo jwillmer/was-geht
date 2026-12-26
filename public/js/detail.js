@@ -33,8 +33,7 @@ export async function renderDetail(root, slug, ctx) {
     // The rating sheet pre-fills "Wer war dabei" from the roster, and this page is reachable
     // straight from a link, so the roster is settled before anything is drawn. Cached after
     // the first call, and it never rejects.
-    await people();
-    outing = await loadDetail(slug);
+    [outing] = await Promise.all([loadDetail(slug), people()]);
   } catch (err) {
     clear(root).append(stateBlock(
       err.status === 404 ? "Diesen Ort gibt es nicht." : err.offline ? "Kein Netz." : "Ging schief.",
