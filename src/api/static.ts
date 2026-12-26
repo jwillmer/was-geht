@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { gzip } from "node:zlib";
@@ -60,6 +60,33 @@ function cacheControl(filePath: string): string {
 }
 
 /**
+ * ONE RELEASE, ONE SET OF FILES.
+ *
+ * A browser keeps each module for as long as whoever is in front of this server says (a proxy
+ * was seen turning `no-cache` into 31 days), and an old module next to a new one is a blank page.
+ * So a page never names a bare file: it names `/js/app.js?v=<hash of its content>`, and what
+ * carries the right hash may be kept for good, because other content is another address. Only the
+ * page itself is asked for every time, and one fresh page is the whole new release.
+ *
+ * The modules keep importing each other as `./api.js`. A relative import resolves against the
+ * importing module's own address, which drops the `?v=`, and the browser then looks the bare
+ * `/js/api.js` up in the page's IMPORT MAP, which names the hashed address. Every importer ends at
+ * the same one, so no module is loaded twice, and a module whose own bytes did not change picks
+ * up its changed neighbours without being fetched again. That is what makes it work without a
+ * build step. A browser too old for import maps loads the bare addresses, asking each time.
+ *
+ * The hashes are read again for every page, not once at boot: `public/` may be mounted from a
+ * checkout, where editing a stylesheet is a page refresh.
+ */
+const KEEP_FOR_GOOD = "public, max-age=31536000, immutable";
+
+const HASH = /^[\w-]{16}$/;
+const contentHash = (body: Buffer): string => createHash("sha256").update(body).digest("base64url").slice(0, 16);
+
+/** A page's references to hashed files: `href="/app.css"`, `src="/js/app.js"`. */
+const REFERENCE = /\b(href|src)="(\/[^"?#]+)"/g;
+
+/**
  * Whether a path names a file rather than a screen of the app. The router owns `/heute` and
  * `/liste/…`; nothing with an extension, and nothing under `/.well-known/`, which other programs
  * ask for and must hear a plain "no" to. A page under the name of a missing module would be
@@ -82,11 +109,42 @@ export function createStaticFiles({ publicDir, origin }: {
   /** `APP_ORIGIN`: the share-preview tags need absolute addresses, see `public/index.html`. */
   origin: string;
 }): StaticFiles {
+  /** Each file's hash with the mark of the bytes it was taken from, so a page costs a `stat` per file. */
+  const hashes = new Map<string, { mark: string; hash: string }>();
+
+  async function hashOf(file: string): Promise<string> {
+    const info = await stat(file);
+    const mark = `${info.size}-${info.mtimeMs}-${info.ino}`;
+    const known = hashes.get(file);
+    if (known?.mark === mark) return known.hash;
+    const hash = contentHash(await readFile(file));
+    hashes.set(file, { mark, hash });
+    return hash;
+  }
+
+  /** The hashed address of every file a page or a module may name, by its bare one. */
+  async function hashedUrls(): Promise<Map<string, string>> {
+    const modules = (await readdir(join(publicDir, "js"))).filter((f) => f.endsWith(".js")).sort();
+    const all: Array<[url: string, file: string]> = [
+      ...["/app.css", "/push-client.js", ...modules.map((f) => `/js/${f}`)].map((url): [string, string] => [url, join(publicDir, url)]),
+      ...VENDOR_FILES,
+    ];
+    return new Map(await Promise.all(all.map(async ([url, file]) => [url, `${url}?v=${await hashOf(file)}`] as const)));
+  }
+
   /** Without a trailing slash, safe inside an HTML attribute. */
   const escapedOrigin = origin.replace(/\/+$/, "").replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
-  const page = async (name: string): Promise<string> =>
-    (await readFile(join(publicDir, name), "utf8")).replaceAll("%APP_ORIGIN%", escapedOrigin);
+  async function page(name: string): Promise<string> {
+    const [html, urls] = await Promise.all([readFile(join(publicDir, name), "utf8"), hashedUrls()]);
+    // The vendored script and stylesheet are in the map too, though nothing imports them: a module
+    // that adds one to the page can ask for its address with `import.meta.resolve`.
+    const map = JSON.stringify({ imports: Object.fromEntries(urls) }).replaceAll("<", "\\u003c");
+    return html
+      .replaceAll("%APP_ORIGIN%", escapedOrigin)
+      .replace("%IMPORT_MAP%", () => map)
+      .replace(REFERENCE, (whole, attr: string, url: string) => (urls.has(url) ? `${attr}="${urls.get(url)}"` : whole));
+  }
 
   async function serve(url: URL, req: IncomingMessage, res: ServerResponse, { shell }: { shell: boolean }): Promise<boolean> {
     const requested = normalize(decodePath(url.pathname)).replace(/^(\.\.[/\\])+/, "");
@@ -118,7 +176,12 @@ export function createStaticFiles({ publicDir, origin }: {
     } catch {
       return false;
     }
-    await send(req, res, body, MIME[extname(filePath)] ?? "application/octet-stream", cacheControl(filePath));
+    // A page open since before an update may still ask for a file by its old hash. It gets the file
+    // there is now, which is better than none, and nobody keeps it under the wrong address.
+    // Another `v` is none of ours: MapLibre asks for its worker as `?v=6.23.0`.
+    const asked = filePath.endsWith(".html") ? "" : (url.searchParams.get("v") ?? "");
+    const cache = !HASH.test(asked) ? cacheControl(filePath) : asked === contentHash(body) ? KEEP_FOR_GOOD : "no-store";
+    await send(req, res, body, MIME[extname(filePath)] ?? "application/octet-stream", cache);
     return true;
   }
 

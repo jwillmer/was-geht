@@ -897,3 +897,9 @@ Then, from a phone:
   deliberately not in the URL.
 - If sign-in loops with nothing in the log, the proxy is serving the page without TLS: the browser
   throws the `Secure` cookie away.
+- `curl -sI https://<your hostname>/ | grep -i cache-control` says `no-cache`. The page is the one
+  file a browser must ask for every time: it names every other file by the hash of its content
+  (`/js/app.js?v=…`), so a fresh page is the whole new version and an old one is never mixed with
+  it. A proxy that rewrites the header (Cloudflare's "Browser Cache TTL") should be set to respect
+  the origin's: the hashed files are safe either way, `/sw.js` and the fonts are asked for by their
+  bare names.

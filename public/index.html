@@ -22,6 +22,9 @@
 <meta property="og:image:alt" content="Wohin heute? Gezeichnete Hügel, Berge und Sonne.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23BE3A13'/><path d='M6 23 L13 11 L19 18 L23 13 L27 23 Z' fill='%23FFF8F4'/></svg>">
+<!-- The server gives every file named here and every module the content hash of this release,
+     and names them all in this map, so a page never mixes two releases. See `src/api/static.ts`. -->
+<script type="importmap">%IMPORT_MAP%</script>
 <link rel="stylesheet" href="/app.css">
 
 <!-- Installable, so notifications can arrive with the app closed. The manifest's URLs are all
@@ -44,6 +47,31 @@
 <div id="screen-root"></div>
 <div id="sheet-root"></div>
 <div id="toast-root" aria-live="polite"></div>
+
+<div id="no-start" role="alert" hidden style="position:fixed;inset:0;z-index:99;padding:30vh 24px 0;background:#FBF6EC;color:#1D2024;font:17px/1.5 system-ui;text-align:center">
+  <p style="margin:0 0 20px">Die App konnte nicht starten. Bitte neu laden.</p>
+  <button type="button" onclick="location.reload()" style="padding:12px 24px;border:0;border-radius:12px;background:#BE3A13;color:#FFF8F4;font:inherit;font-weight:600">Neu laden</button>
+</div>
+<!-- Not a module, and written for old browsers: it has to run when the app does not. Started means
+     something is on the screen. A script that failed gets three seconds, a slow network twenty,
+     and the note goes away by itself if the app does come up after all. -->
+<script>
+(function () {
+  var note = document.getElementById("no-start"), failed = false, seconds = 0;
+  function broke(e) { if (e.target === window || e.target.tagName === "SCRIPT") failed = true; }
+  window.addEventListener("error", broke, true);
+  var timer = setInterval(function () {
+    var view = document.getElementById("view");
+    var started = view && view.children.length > 0;
+    seconds++;
+    note.hidden = started || seconds < (failed ? 3 : 20);
+    if (started) {
+      clearInterval(timer);
+      window.removeEventListener("error", broke, true);
+    }
+  }, 1000);
+})();
+</script>
 
 <noscript>
   <p style="padding:24px;font:16px/1.5 system-ui">Diese App braucht JavaScript.</p>

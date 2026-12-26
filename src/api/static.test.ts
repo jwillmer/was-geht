@@ -1,6 +1,13 @@
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { type Instance, startServer } from "./test-server.ts";
+import { createServer, type Server } from "node:http";
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { requestUrl } from "./http.ts";
+import { createStaticFiles } from "./static.ts";
+import { type Instance, scratchDir, startServer } from "./test-server.ts";
 
 /** The files of the app as a browser asks for them. */
 
@@ -58,4 +65,92 @@ test("a copy the browser still has is a 304, however the proxy in between wrote 
     assert.equal(again.headers.get("etag"), etag);
   }
   assert.equal((await get("/js/app.js", { "if-none-match": '"something-else"' })).status, 200);
+});
+
+const PUBLIC_DIR = resolve(fileURLToPath(import.meta.url), "../../../public");
+const GOOD = "public, max-age=31536000, immutable";
+
+const importMap = (html: string): Record<string, string> =>
+  (JSON.parse(/<script type="importmap">(.*?)<\/script>/s.exec(html)![1]!) as { imports: Record<string, string> }).imports;
+
+test("the page names every file by its content, and such a file may be kept for good", async () => {
+  const res = await get("/");
+  assert.equal(res.headers.get("cache-control"), "no-cache", "the page itself is asked for every time");
+  const html = await res.text();
+  const map = importMap(html);
+
+  for (const [bare, hashed] of Object.entries(map)) {
+    assert.match(hashed, /\?v=[\w-]{16}$/, bare);
+    const file = await get(hashed);
+    await file.arrayBuffer();
+    assert.equal(file.status, 200, hashed);
+    assert.equal(file.headers.get("cache-control"), GOOD, hashed);
+  }
+  for (const [, url] of html.matchAll(/(?:href|src)="(\/(?:js|vendor)\/[^"]+|\/[^"/]+\.(?:css|js)[^"]*)"/g)) {
+    assert.ok(Object.values(map).includes(url!), `${url} is not a hashed address`);
+  }
+  assert.ok(html.includes(`<script type="module" src="${map["/js/app.js"]}">`), "the first module too");
+});
+
+test("everything a module imports is in the map, so nothing is loaded under a second address", async () => {
+  const map = importMap(await (await get("/")).text());
+  const files = readdirSync(join(PUBLIC_DIR, "js")).filter((f) => f.endsWith(".js"));
+  let seen = 0;
+  for (const file of files) {
+    const source = readFileSync(join(PUBLIC_DIR, "js", file), "utf8");
+    for (const [, spec] of source.matchAll(/^(?:import|export|\})[^"'\n]*?(?:from )?"([./][^"]+\.m?js)";/gm)) {
+      seen++;
+      assert.ok(map[new URL(spec!, `http://x/js/${file}`).pathname], `${file} imports ${spec}`);
+    }
+  }
+  assert.ok(seen > 50, `only ${seen} imports found`);
+});
+
+test("the other pages name hashed files as well", async () => {
+  for (const path of ["/login", "/login.html", "/koppeln", "/haushalt", "/impressum", "/datenschutz", "/daten"]) {
+    const html = await (await get(path)).text();
+    const own = [...html.matchAll(/(?:href|src)="(\/[^"]+\.(?:css|js)[^"]*)"/g)].map((m) => m[1]!);
+    assert.ok(own.some((url) => url.startsWith("/app.css?v=")), path);
+    for (const url of own) assert.equal((await get(url)).headers.get("cache-control"), GOOD, `${path}: ${url}`);
+  }
+});
+
+test("a bare address is asked for every time, and so is the notification worker", async () => {
+  for (const path of ["/js/app.js", "/app.css", "/sw.js", "/vendor/maplibre-gl.mjs", "/vendor/maplibre-gl-worker.mjs?v=6.23.0"]) {
+    assert.equal((await get(path)).headers.get("cache-control"), "no-cache", path);
+  }
+});
+
+const servers: Server[] = [];
+after(() => servers.forEach((s) => s.close()));
+
+test("after an update one fresh page is the whole new release, and an old address still gets a file", async () => {
+  const publicDir = join(scratchDir(), "public");
+  cpSync(PUBLIC_DIR, publicDir, { recursive: true });
+  const files = createStaticFiles({ publicDir, origin: "http://localhost" });
+  const server = createServer((req, res) => void files.serve(requestUrl(req), req, res, { shell: true }));
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const page = async () => {
+    const res = await fetch(`${origin}/`);
+    return { etag: res.headers.get("etag"), map: importMap(await res.text()) };
+  };
+
+  const before = await page();
+  const changed = `${readFileSync(join(publicDir, "js", "format.js"), "utf8")}\n// the next release\n`;
+  writeFileSync(join(publicDir, "js", "format.js"), changed);
+  const now = await page();
+
+  assert.notEqual(now.etag, before.etag, "a browser that asks for the page gets the new one");
+  const moved = Object.keys(now.map).filter((bare) => now.map[bare] !== before.map[bare]);
+  assert.deepEqual(moved, ["/js/format.js"], "and fetches only what changed");
+
+  const fresh = await fetch(`${origin}${now.map["/js/format.js"]}`);
+  assert.equal(fresh.headers.get("cache-control"), GOOD);
+  assert.equal(await fresh.text(), changed);
+  const old = await fetch(`${origin}${before.map["/js/format.js"]}`);
+  assert.equal(old.status, 200);
+  assert.equal(await old.text(), changed);
+  assert.equal(old.headers.get("cache-control"), "no-store", "nobody keeps new content under the old address");
 });
