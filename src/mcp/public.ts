@@ -6,15 +6,22 @@ import { z } from "zod";
 import type { Db } from "../db/index.ts";
 import {
   PublicInputError,
+  eventsHint,
+  eventsNamed,
+  placesHint,
+  placesNamed,
   publicEvent,
   publicEvents,
   publicHosts,
   publicPlace,
   publicPlaces,
   publicTags,
+  publicToday,
+  type Named,
+  type PlaceQuery,
   type PublicContext,
 } from "../core/public.ts";
-import { LICENCE } from "../core/public-types.ts";
+import { LICENCE, type PublicEvent, type PublicFacts, type PublicPlace } from "../core/public-types.ts";
 
 /**
  * The open data as an MCP server anyone may connect to: `POST /mcp`, no sign-in, read-only.
@@ -41,32 +48,50 @@ export type PublicMcpContext = {
 
 export const MCP_PATH = "/mcp";
 
-/** A tool's own page size: a model's context, not a download. The API allows 500. */
-const MAX_MCP_LIMIT = 100;
+/**
+ * A search answers with a short list for a model to choose from, not a download: a hundred full
+ * records were 190 000 characters, more than Claude accepts. The API pages up to 500.
+ */
+const DEFAULT_MCP_LIMIT = 10;
+const MAX_MCP_LIMIT = 25;
+
+/** How many names a lookup that found no exact one offers. */
+const MAX_MATCHES = 5;
+
+/** Where a summary is cut in a search answer; `get_place` and `get_event` have all of it. */
+const SHORT_SUMMARY = 200;
 
 /** A JSON-RPC request to these tools is a few hundred bytes; anything this big is not one. */
 const MAX_BODY_BYTES = 64 * 1024;
 
+// Some clients cut instructions and descriptions at 2 048 characters; `mcp-public.test.ts` holds
+// every one of these below it.
 const INSTRUCTIONS = [
-  "was-geht: outdoor places and family events (Termine) for children, within about an hour's",
-  "drive of Eningen unter Achalm (Reutlingen district, Baden-Württemberg, Germany). Places are",
-  "mostly German-named: playgrounds, castles, caves, waterfalls, hikes. Events are the next 60",
-  "days of family-suitable listings from municipal calendars.",
+  "Wohin heute? (was-geht): outdoor places and family events (Termine) for children, within about",
+  "an hour's drive of Eningen unter Achalm (Reutlingen district, Baden-Württemberg, Germany).",
+  "Drive times start in Eningen, not where the user is. Events are the next 60 days from",
+  "municipal and museum calendars, not everything that is on. This server is read-only.",
   "",
-  "This server is read-only: it can search and read, never change anything.",
+  "Typical questions: \"Welche Höhlen gibt es höchstens 30 Minuten entfernt?\" (search_places with",
+  "tags and max_drive_minutes), \"Was ist am Wochenende für Kinder los?\" (search_events with from",
+  "and to), \"Erzähl mir mehr über die Bärenhöhle\" (get_place).",
   "",
-  `Licence: the data is published under ${LICENCE.id} (${LICENCE.url}). Attribution: "${LICENCE.attribution}".`,
-  "Each place lists its sources, and each photo carries its own licence and credit, which must",
-  "be shown with it. Every tool result carries the licence alongside the data.",
+  "When you answer a parent:",
+  "- A field that is missing or null is unknown. Say so if it matters; never read it as no, free or open.",
+  "- State an age, a price or opening hours only if the record gives them.",
+  "- Give the app_url of every place and event you name.",
+  "- Caves and shafts: tell the parent to check access, season and safety before driving there.",
+  "  Some are unsecured, closed in winter or flooded after rain.",
+  "- For an event, tell the parent to check the organiser's page (url) before driving there.",
   "",
-  "Start with search_places or search_events; list_tags and list_hosts give the values their",
-  "tag and host filters take. dataset_info gives counts and the bulk download URLs.",
+  `Licence: ${LICENCE.id} (${LICENCE.url}). Attribution: "${LICENCE.attribution}".`,
+  "Each photo has its own licence and credit, which must be shown with it.",
 ].join("\n");
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-const result = (data: unknown): CallToolResult => ({
-  content: [{ type: "text", text: JSON.stringify({ licence: LICENCE, data }) }],
+const result = (data: unknown, note?: string): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify({ licence: LICENCE, ...(note ? { note } : {}), data }) }],
 });
 
 const failure = (message: string): CallToolResult => ({
@@ -97,52 +122,204 @@ function defined<T extends Record<string, unknown>>(args: T): { [K in keyof T]?:
   };
 }
 
-const limitArg = z.number().int().min(1).max(MAX_MCP_LIMIT).optional().describe(`page size, default and max ${MAX_MCP_LIMIT}`);
+const limitArg = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_MCP_LIMIT)
+  .optional()
+  .describe(`page size, default ${DEFAULT_MCP_LIMIT}, max ${MAX_MCP_LIMIT}`);
 const offsetArg = z.number().int().min(0).optional().describe("rows to skip, default 0");
+
+/**
+ * The arguments of a tool, and nothing else. An argument we do not have is refused by name: when
+ * `max_drive_minutes: 30` was dropped in silence, the model told the parent "within 30 minutes".
+ */
+function args<S extends z.ZodRawShape>(shape: S) {
+  const valid = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? `Unknown argument ${issue.keys.map((k) => `"${k.slice(0, 60)}"`).join(", ")}, so nothing was searched. ` +
+          (valid.length > 0 ? `Valid arguments: ${valid.join(", ")}.` : "This tool takes no arguments.")
+        : undefined,
+  });
+}
+
+const MISSING = "A field that is not listed is unknown, not no and not free.";
+
+/** Said in the answer itself and not only in the instructions, which some clients never show. */
+const CAVES = "Caves: tell the parent to check access, season and safety before driving there.";
+
+function placesNote(first: string, places: PublicPlace[]): string {
+  return places.some((p) => p.tags.includes("hoehle")) ? `${first} ${CAVES}` : first;
+}
+
+const NULLS = "null means unknown, never no, free or open.";
+
+/** Cut at a word, so the last one is not half a name. */
+function shorten(text: string): string {
+  if (text.length <= SHORT_SUMMARY) return text;
+  return `${text.slice(0, SHORT_SUMMARY).replace(/\s+\S*$/, "")}…`;
+}
+
+/** The known entries only. */
+function known(o: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
+}
+
+/** The facts stored as 0/1 (`shade` as 0/1/2), which a list reads better as yes and no. */
+const FLAGS: ReadonlySet<string> = new Set<keyof PublicFacts>([
+  "stroller_ok", "carrier_needed", "toilets", "changing_table", "food_onsite", "picnic_ok",
+  "bbq_ok", "shade", "indoor",
+]);
+
+function shortPlace(p: PublicPlace): Record<string, unknown> {
+  const facts = Object.fromEntries(
+    Object.entries(known(p.facts)).map(([k, v]) => [k, FLAGS.has(k) ? v !== 0 : v]),
+  );
+  const cost = known(p.cost);
+  return known({
+    id: p.id,
+    name: p.name,
+    municipality: p.municipality,
+    drive_minutes_from_eningen: p.drive_minutes_from_eningen,
+    summary: p.summary === null ? null : shorten(p.summary),
+    tags: p.tags,
+    look_at_only: p.look_at_only,
+    cost: Object.keys(cost).length > 0 ? cost : null,
+    facts: Object.keys(facts).length > 0 ? facts : null,
+    app_url: p.app_url,
+  });
+}
+
+function shortEvent(e: PublicEvent): Record<string, unknown> {
+  return known({
+    id: e.id,
+    title: e.title,
+    starts_local: e.starts_local,
+    ends_local: e.ends_local,
+    municipality: e.municipality,
+    venue_text: e.venue_text,
+    organizer: e.organizer ?? e.host?.name ?? null,
+    drive_minutes_from_eningen: e.drive_minutes_from_eningen,
+    summary: e.summary === null ? null : shorten(e.summary),
+    price: e.price,
+    signup: e.signup,
+    family: e.family,
+    outing_id: e.outing_id,
+    url: e.url,
+    app_url: e.app_url,
+  });
+}
+
+/** A name that is no single record: what it may have meant, to choose from. */
+function matches<T>(found: Named<T>, name: string, what: string, short: (item: T) => unknown): CallToolResult {
+  return result({
+    found: false,
+    message: found.exact
+      ? `${found.total} ${what} are called "${name}". Pick one by id, or ask which one is meant.`
+      : `No ${what} are called exactly "${name}". These come closest; check that one of them is meant before you answer.`,
+    note: MISSING,
+    total: found.total,
+    matches: found.items.map(short),
+  });
+}
 
 /** A new server per request; `ctx` is that request's. */
 export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
   const { db } = ctx;
   const pub: PublicContext = { origin: ctx.origin, ...(ctx.now ? { now: ctx.now } : {}) };
-  const server = new McpServer({ name: "was-geht", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer(
+    { name: "was-geht", title: "Wohin heute?", version: "1.1.0" },
+    { instructions: INSTRUCTIONS },
+  );
 
   server.registerTool(
     "search_places",
     {
       title: "Search places",
-      description:
-        "Search the public places. Ordered by drive time from Eningen. Returns {total, limit, offset, items}.",
-      inputSchema: {
-        q: z.string().optional().describe("words in the name, summary or tags"),
+      description: [
+        "Search outdoor places for children. Best name match first, then shortest drive from Eningen.",
+        "Returns {total, limit, offset, items} with short records; get_place has the full one.",
+        "All filters apply together.",
+        "",
+        "There is no filter for age, opening hours, price or weather, and the data holds no ages: do",
+        "not state a suitable age, and tell the parent it is not recorded. For a rainy day use",
+        "indoor: true. The word \"Regen\" in q finds texts that mention rain, not places for it.",
+        "",
+        MISSING + " Cost: 0 is free, amounts are in cents.",
+        "look_at_only true: nothing is recorded for a child to do there.",
+      ].join("\n"),
+      inputSchema: args({
+        q: z.string().optional().describe("one or two nouns, e.g. 'Höhle' or 'Burg Hohenneuffen'; every word must match the name, town, tags or summary"),
         town: z.string().optional().describe("municipality, e.g. 'Tübingen'"),
-        tag: z.string().optional().describe("a tag key from list_tags, e.g. 'burg'"),
+        tags: z.array(z.string().min(1)).max(10).optional().describe("tag keys from list_tags, e.g. ['spielen', 'wasser']; the place has all of them"),
+        max_drive_minutes: z.number().int().min(1).optional().describe("by car from Eningen unter Achalm"),
+        indoor: z
+          .boolean()
+          .optional()
+          .describe("true: only places recorded as indoors. Most places have no record; not_recorded.indoor counts them. Never false."),
         bbox: z
-          .tuple([z.number(), z.number(), z.number(), z.number()])
+          .array(z.number())
+          .length(4)
           .optional()
           .describe("[minLon, minLat, maxLon, maxLat] in degrees"),
         limit: limitArg,
         offset: offsetArg,
-      },
+      }),
       annotations: READ_ONLY,
     },
-    guarded("search_places", ({ q, town, tag, bbox, limit, offset }) =>
-      result(
-        publicPlaces(db, defined({ q, town, tag, bbox, limit: limit ?? MAX_MCP_LIMIT, offset }), pub),
-      ),
-    ),
+    guarded("search_places", ({ q, town, tags, max_drive_minutes, indoor, bbox, limit, offset }) => {
+      if (indoor === false) {
+        throw new PublicInputError("indoor can only be true (places recorded as indoors); leave it out for all places");
+      }
+      const query = defined({
+        q,
+        town,
+        tags,
+        maxDriveMinutes: max_drive_minutes,
+        indoor,
+        bbox: bbox as PlaceQuery["bbox"],
+        limit: limit ?? DEFAULT_MCP_LIMIT,
+        offset,
+      });
+      const { items, ...page } = publicPlaces(db, query, pub);
+      return result({
+        ...page,
+        ...(page.total === 0 ? { hint: placesHint(db, query) } : { note: placesNote(MISSING, items) }),
+        items: items.map(shortPlace),
+      });
+    }),
   );
 
   server.registerTool(
     "get_place",
     {
       title: "Get a place",
-      description: "One public place by numeric id or slug, with facts, sources and photos.",
-      inputSchema: { id_or_slug: z.union([z.string().min(1), z.number().int()]).describe("id or slug") },
+      description: [
+        "One place with everything we know: facts, cost, parking, sources and photos. Takes an id, a",
+        "slug or a name; a name that is not exact returns the closest matches to choose from.",
+        "",
+        "null means unknown, never no, free or open. cost: 0 is free, null is unknown, amounts in cents.",
+        "Flags in facts: 1 yes, 0 no (shade: 2 is yes too). opening_hours: OSM syntax; null means check",
+        "first. seasonal false: no season is recorded, not open all year. look_at_only true: nothing is",
+        "recorded for a child to do there. endorsement: 0 to 10, how strongly independent sources vouch",
+        "for the place, not a visitor rating.",
+      ].join("\n"),
+      inputSchema: args({
+        id_or_slug: z.union([z.string().min(1), z.number().int()]).describe("id, slug or name, e.g. 530, 'nebelhoehle' or 'Nebelhöhle'"),
+      }),
       annotations: READ_ONLY,
     },
     guarded("get_place", ({ id_or_slug }) => {
+      const full = (place: PublicPlace) => result(place, placesNote(NULLS, [place]));
       const p = publicPlace(db, id_or_slug, pub);
-      return p ? result(p) : failure(`no public place ${JSON.stringify(id_or_slug)}`);
+      if (p) return full(p);
+      const name = String(id_or_slug);
+      const found = /^\d+$/.test(name) ? null : placesNamed(db, name, MAX_MATCHES, pub);
+      if (!found || found.total === 0) return failure(`no public place ${JSON.stringify(id_or_slug)}; try search_places`);
+      return found.exact && found.total === 1 ? full(found.items[0]!) : matches(found, name, "places", shortPlace);
     }),
   );
 
@@ -150,38 +327,64 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
     "search_events",
     {
       title: "Search events",
-      description:
-        "Search family events (Termine), soonest first. Without from/to: the next 60 days. " +
-        "Returns {total, limit, offset, items}.",
-      inputSchema: {
-        q: z.string().optional().describe("words in the title, summary, venue or organiser"),
-        town: z.string().optional().describe("municipality"),
+      description: [
+        "Search family events (Termine), soonest first. Without from and to: the next 60 days.",
+        "Returns {today, total, limit, offset, items} with short records; get_event has the full one.",
+        "All filters apply together. There is no filter for age, price or distance.",
+        "",
+        "We read the calendars list_hosts names, not every town's: 0 results never means nothing is on.",
+        "",
+        "starts_local and ends_local are the time in Germany; a bare date means no time is known.",
+        "drive_minutes_from_eningen leads to the town, not always to the venue. family accepted: the",
+        "source names children or a fitting age; open: for everyone, not made for children.",
+        MISSING,
+      ].join("\n"),
+      inputSchema: args({
+        q: z.string().optional().describe("one word in the title, summary, venue or organiser, e.g. 'Theater'"),
+        town: z.string().optional().describe("municipality, e.g. 'Beuren'"),
         host: z.string().optional().describe("an organiser id from list_hosts"),
-        from: z.string().optional().describe("YYYY-MM-DD, together with to"),
-        to: z.string().optional().describe("YYYY-MM-DD, together with from"),
+        from: z.string().optional().describe("first day, YYYY-MM-DD, together with to"),
+        to: z.string().optional().describe("last day, YYYY-MM-DD, together with from"),
         limit: limitArg,
         offset: offsetArg,
-      },
+      }),
       annotations: READ_ONLY,
     },
-    guarded("search_events", ({ q, town, host, from, to, limit, offset }) =>
-      result(
-        publicEvents(db, defined({ q, town, host, from, to, limit: limit ?? MAX_MCP_LIMIT, offset }), pub),
-      ),
-    ),
+    guarded("search_events", ({ q, town, host, from, to, limit, offset }) => {
+      const query = defined({ q, town, host, from, to, limit: limit ?? DEFAULT_MCP_LIMIT, offset });
+      const { items, ...page } = publicEvents(db, query, pub);
+      return result({
+        today: publicToday(pub),
+        ...page,
+        ...(page.total === 0 ? { hint: eventsHint(db, query, pub) } : { note: MISSING }),
+        items: items.map(shortEvent),
+      });
+    }),
   );
 
   server.registerTool(
     "get_event",
     {
       title: "Get an event",
-      description: "One family event (Termin) by id.",
-      inputSchema: { id: z.number().int().describe("event id") },
+      description: [
+        "One family event (Termin) with everything we know. Takes an id or a title; a title that is",
+        "not exact, or is on several dates, returns the matches to choose from.",
+        "Show starts_local and ends_local (German time), not starts_at. null means unknown: a null",
+        "price is not free. lat and lon are the town's centre unless coord_precision is venue.",
+      ].join("\n"),
+      inputSchema: args({
+        id: z.union([z.number().int(), z.string().min(1)]).describe("event id or title"),
+      }),
       annotations: READ_ONLY,
     },
     guarded("get_event", ({ id }) => {
-      const e = publicEvent(db, id, pub);
-      return e ? result(e) : failure(`no public event ${id}`);
+      if (typeof id === "number" || /^\d{1,15}$/.test(id)) {
+        const e = publicEvent(db, Number(id), pub);
+        return e ? result(e, NULLS) : failure(`no public event ${id}; it may be over. Try search_events`);
+      }
+      const found = eventsNamed(db, id, MAX_MATCHES, pub);
+      if (found.total === 0) return failure(`no public event ${JSON.stringify(id)}; try search_events`);
+      return found.exact && found.total === 1 ? result(found.items[0], NULLS) : matches(found, id, "events", shortEvent);
     }),
   );
 
@@ -189,8 +392,10 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
     "list_hosts",
     {
       title: "List hosts",
-      description: "Every event organiser with its id (the host filter) and its events in the next 60 days.",
-      inputSchema: {},
+      description:
+        "Every event organiser we read, with its id (the host filter) and its events in the next 60 days. " +
+        "A town that is not here is one we know no events for.",
+      inputSchema: args({}),
       annotations: READ_ONLY,
     },
     guarded("list_hosts", () => result(publicHosts(db, pub))),
@@ -200,11 +405,11 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
     "list_tags",
     {
       title: "List tags",
-      description: "Every place tag with its key (the tag filter), label and number of public places.",
-      inputSchema: {},
+      description: "Every place tag in use, with its key (for tags in search_places), German label and number of places.",
+      inputSchema: args({}),
       annotations: READ_ONLY,
     },
-    guarded("list_tags", () => result(publicTags(db))),
+    guarded("list_tags", () => result(publicTags(db).filter((t) => t.places > 0))),
   );
 
   server.registerTool(
@@ -212,18 +417,19 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
     {
       title: "Dataset info",
       description: "Counts, licence, attribution, and the REST API and bulk download URLs.",
-      inputSchema: {},
+      inputSchema: args({}),
       annotations: READ_ONLY,
     },
     guarded("dataset_info", () => {
       const api = `${ctx.origin.replace(/\/+$/, "")}/api/public/v1`;
       return result({
         name: "was-geht",
+        title: "Wohin heute?",
         counts: {
           places: publicPlaces(db, { limit: 1 }, pub).total,
           events_next_60_days: publicEvents(db, { limit: 1 }, pub).total,
           hosts: publicHosts(db, pub).length,
-          tags: publicTags(db).length,
+          tags: publicTags(db).filter((t) => t.places > 0).length,
         },
         licence: LICENCE,
         attribution: LICENCE.attribution,
@@ -305,7 +511,8 @@ function readJson(req: IncomingMessage): Promise<Body> {
  */
 export async function handlePublicMcp(req: IncomingMessage, res: ServerResponse, ctx: PublicMcpContext): Promise<boolean> {
   const path = new URL(req.url ?? "/", "http://x").pathname;
-  if (path !== MCP_PATH) return false;
+  // With the slash too: an address pasted that way would get the app's page and a puzzling error.
+  if (path !== MCP_PATH && path !== `${MCP_PATH}/`) return false;
 
   cors(res);
   if (req.method === "OPTIONS") {

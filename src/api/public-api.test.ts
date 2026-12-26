@@ -157,7 +157,7 @@ test("lists are pages of the allow-listed shapes", async () => {
   assert.equal(places.data.total, 1);
   assert.equal(places.data.offset, 0);
   assert.deepEqual(Object.keys(places.data.items[0]!).sort(), [...PUBLIC_KEYS_PLACE].sort());
-  assert.equal(places.data.items[0]!.app_url, `${ORIGIN}/#/ort/${placeId}`);
+  assert.equal(places.data.items[0]!.app_url, `${ORIGIN}/ort/wasserfall`);
 
   const capped = (await (await get("/api/public/v1/places?limit=100000")).json()) as { data: { limit: number } };
   assert.equal(capped.data.limit, 500);
@@ -167,6 +167,7 @@ test("lists are pages of the allow-listed shapes", async () => {
   };
   assert.equal(events.data.total, 1);
   assert.deepEqual(Object.keys(events.data.items[0]!).sort(), [...PUBLIC_KEYS_EVENT].sort());
+  assert.equal(events.data.items[0]!.app_url, `${ORIGIN}/termine/${eventId}`);
 });
 
 test("format=geojson is a bare FeatureCollection with the licence as foreign members", async () => {
@@ -275,7 +276,7 @@ test("openapi.json is OpenAPI 3.1 and describes every published key", async () =
   const doc = (await res.json()) as {
     openapi: string;
     servers: Array<{ url: string }>;
-    paths: Record<string, unknown>;
+    paths: Record<string, { get: { operationId?: string } }>;
     components: { schemas: Record<string, { properties: Record<string, unknown> }> };
   };
   assert.equal(doc.openapi, "3.1.0");
@@ -286,6 +287,11 @@ test("openapi.json is OpenAPI 3.1 and describes every published key", async () =
     "/dumps/places-latest.geojson.gz", "/dumps/events-latest.geojson.gz", "/licence"]) {
     assert.ok(doc.paths[p], p);
   }
+  // A tool generator names its functions after these.
+  const operations = Object.values(doc.paths).map((p) => p.get.operationId);
+  assert.ok(operations.every((id) => id), "every path has an operationId");
+  assert.equal(new Set(operations).size, operations.length);
+  assert.doesNotMatch(JSON.stringify(doc), /usually free/);
 });
 
 test("dumps: the manifest in the envelope; the latest file as a download with its sha256 as ETag", async () => {
