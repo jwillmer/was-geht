@@ -291,7 +291,7 @@ function favouritesOf(db: Db, householdId: number): number | null {
 }
 
 /** The slug rule of `createCollection` in outings.ts. */
-const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+export const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function freeSlug(db: Db, householdId: number, base: string): string {
   const taken = db.prepare("SELECT 1 FROM collection WHERE household_id = ? AND slug = ?");
@@ -311,6 +311,7 @@ function freeSlug(db: Db, householdId: number, base: string): string {
  */
 export function mergeInto(db: Db, from: number, to: number, joinerId: number): void {
   db.prepare("UPDATE visit SET household_id = ? WHERE household_id = ?").run(to, from);
+  db.prepare("UPDATE deleted_visit SET household_id = ? WHERE household_id = ?").run(to, from);
   db.prepare("UPDATE interaction SET household_id = ? WHERE household_id = ?").run(to, from);
 
   const theirFav = favouritesOf(db, to);

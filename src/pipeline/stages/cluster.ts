@@ -1,3 +1,4 @@
+import { isMemorialOfViolence } from "../../core/memorial.ts";
 import type { Db } from "../../db/index.ts";
 import { nowIso, tx } from "../../db/index.ts";
 import { geohash, geohashNameKey, haversineM, normalizeName, slugify } from "../../lib/geo.ts";
@@ -447,34 +448,6 @@ function siteKind(p: AnchorRow): string {
     return "palace";
   }
   return p.kind;
-}
-
-/**
- * A place that remembers violence: a concentration camp, a killing centre, a war memorial.
- * Decided from the MAIN place only — a plaque 33 m from a castle does not make the castle one.
- *
- * Tight on purpose (review 2026-11-26): bare `historic=memorial` also covers the Bismarckturm,
- * a Schiller statue, a bench and a Stolperstein, and "Gedenkstätte Uhland" remembers a poet.
- * What counts:
- *  - OSM `memorial=concentration_camp` or `memorial=war_memorial` (the latter only because it
- *    is the main place: a war memorial next door says nothing about the playground);
- *  - a name with Tötungsanstalt, Konzentrationslager, KZ (as a word), Euthanasie or
- *    Kriegerdenkmal;
- *  - "Gedenkstätte" together with NS, Nazi, Nationalsozialismus, Opfer, Holocaust,
- *    Zwangsarbeit, Deportation, Synagoge or jüdisch.
- * Not: Mahnmal on its own ("Mahnmalweg"), memorial=tower|statue|bench|plaque|stolperstein|
- * bust|stone, or "Gedenkstätte <person>".
- */
-const VIOLENCE_NAME_RE = /toetungsanstalt|konzentrationslager|\bkz\b|euthanasie|kriegerdenkmal/;
-const GEDENKSTAETTE_OF_VIOLENCE_RE =
-  /\b(ns|nazi\w*|nationalsozialis\w*|opfern?|holocaust|zwangsarbeit\w*|deportation\w*|synagoge\w*|juedisch\w*|juden)\b/;
-const MEMORIALS_OF_VIOLENCE = new Set(["concentration_camp", "war_memorial"]);
-
-export function isMemorialOfViolence(tags: OsmTags, nameNorm: string | null): boolean {
-  if (MEMORIALS_OF_VIOLENCE.has(tags["memorial"] ?? "")) return true;
-  if (nameNorm === null) return false;
-  if (VIOLENCE_NAME_RE.test(nameNorm)) return true;
-  return /gedenkstaette/.test(nameNorm) && GEDENKSTAETTE_OF_VIOLENCE_RE.test(nameNorm);
 }
 
 /** Theme tags our kind taxonomy already distinguishes. Only kinds, never a guess from a name. */

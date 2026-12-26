@@ -10,9 +10,10 @@ import {
   timeLabel,
   type EventCard,
 } from "./events.ts";
-import { localDay } from "./time.ts";
+import { endOnClock, localDay } from "./time.ts";
 import { namesTown, townValues } from "./town.ts";
 import { countOutings, listOutings, matchingIds, textSearchMode, type OutingFilter } from "./outings.ts";
+import { asksFor, memorialsOfViolence } from "./memorial.ts";
 import { queryWords, readingsOf, type Reading, type SearchMode } from "./search.ts";
 import { normalizeName } from "../lib/geo.ts";
 import type {
@@ -97,6 +98,11 @@ export type PlaceQuery = {
   /** Only places RECORDED as indoors; those with no record are counted in `not_recorded`. */
   indoor?: true;
   q?: string;
+  /**
+   * Memorials of violence too (`core/memorial.ts`). Left out otherwise, unless `q` names them: these
+   * lists are read out to families. For a copy of the whole data, which says what each one is.
+   */
+  memorials?: true;
   limit?: number;
   offset?: number;
 };
@@ -325,6 +331,7 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
   );
 
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const memorials = memorialsOfViolence(db, ids);
   return ids.flatMap((id): PublicPlace[] => {
     const r = byId.get(id);
     if (!r) return [];
@@ -364,6 +371,7 @@ function hydratePlaces(db: Db, ids: number[], ctx: PublicContext): PublicPlace[]
         walk_km: r.walk_km,
         ascent_m: r.ascent_m,
         look_at_only: r.look_at_only === 1,
+        memorial: memorials.has(id),
         seasonal: r.seasonal === 1,
         tags: (tags.get(id) ?? []).map((t) => t.key),
         endorsement: r.endorsement,
@@ -420,9 +428,13 @@ function placeFilter(db: Db, query: PlaceQuery, missing?: "indoor" | "drive_minu
   else if (query.indoor) where.push(`${INDOOR} = 1`);
   if (missing === "drive_minutes") where.push("o.drive_minutes IS NULL");
 
+  const memorials = query.memorials ? null : memorialsOfViolence(db);
   const visible = (
     db.prepare(`SELECT o.id FROM outing o WHERE ${where.join(" AND ")}`).all(...params) as Array<{ id: number }>
-  ).map((r) => r.id);
+  ).map((r) => r.id).filter((id) => {
+    const memorial = memorials?.get(id);
+    return memorial === undefined || asksFor(query.q ?? "", memorial);
+  });
   return {
     includeLookAtOnly: true,
     includeSnoozed: true,
@@ -581,7 +593,10 @@ export function placesNamed(db: Db, name: string, limit: number, ctx: PublicCont
   const rows = db
     .prepare(`SELECT o.id, o.name FROM outing o WHERE ${VISIBLE} ORDER BY o.drive_minutes IS NULL, o.drive_minutes, o.id`)
     .all() as Array<{ id: number; name: string }>;
-  const found = byName(rows, (r) => r.name, name);
+  // A name merely spelled alike must not offer a memorial to somebody who asked for a playground.
+  const memorials = memorialsOfViolence(db);
+  const asked = rows.filter(({ id }) => !memorials.has(id) || asksFor(name, memorials.get(id)!));
+  const found = byName(asked, (r) => r.name, name);
   const ids = found.rows.slice(0, limit).map((r) => r.id);
   return { exact: found.exact, total: found.rows.length, items: hydratePlaces(db, ids, ctx) };
 }
@@ -594,6 +609,33 @@ export function publicPlace(db: Db, idOrSlug: string | number, ctx: PublicContex
     .get(isId ? Number(idOrSlug) : idOrSlug) as { id: number } | undefined;
   if (!row) return null;
   return hydratePlaces(db, [row.id], ctx)[0] ?? null;
+}
+
+/** A page of the app with an address of its own, for the site map and the home page's links. */
+export type Entry = { name: string; town: string | null; url: string };
+
+/** Every place with a page of its own but the memorials of violence, those that independent sources vouch for most first, then the nearest. */
+export function placeEntries(db: Db, ctx: PublicContext = {}): Entry[] {
+  const origin = trimOrigin(ctx);
+  const rows = db
+    .prepare(
+      `SELECT o.id, o.slug, o.name, o.municipality FROM outing o WHERE ${VISIBLE}
+        ORDER BY o.endorsement DESC, o.drive_minutes IS NULL, o.drive_minutes, o.id`,
+    )
+    .all() as Array<{ id: number; slug: string; name: string; municipality: string | null }>;
+  const memorials = memorialsOfViolence(db);
+  return rows.filter((r) => !memorials.has(r.id)).map((r) => ({ name: r.name, town: r.municipality, url: placeUrl(origin, r.id, r.slug) }));
+}
+
+/** Every coming Termin with a page of its own, soonest first, with the Berlin day it starts or goes on. */
+export function eventEntries(db: Db, ctx: PublicContext = {}): Array<Entry & { day: string }> {
+  const origin = trimOrigin(ctx);
+  return matchingEvents(db, {}, ctx).map((e) => ({
+    name: e.title,
+    town: e.municipality,
+    url: `${origin}/termine/${e.id}`,
+    day: e.next_occurrence,
+  }));
 }
 
 /** The ids among these that are public places, for an event's `outing_id`. */
@@ -625,6 +667,31 @@ function localStamps(e: EventCard): { starts_local: string; ends_local: string |
     return { starts_local, ends_local: new Date(Date.parse(`${end}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10) };
   }
   return { starts_local, ends_local: `${end}T${endClock}` };
+}
+
+/** Berlin days or minutes, `2026-12-27` or `2026-12-27T15:00`, as `starts_local` has them. */
+export type When = {
+  start: string;
+  /** Null where no end is recorded, or none that can be meant. In the start's own form. */
+  end: string | null;
+  /** The last day of a Termin whose first day has a time and whose last has none: `end` is null then. */
+  lastDay: string | null;
+};
+
+/**
+ * What a Termin's start and end say once the ends that cannot be meant are gone, by the rules of
+ * `effectiveEnd` in time.ts: for a calendar entry or a page that must name an end or none.
+ */
+export function whenOf(e: Pick<PublicEvent, "starts_local" | "ends_local">): When {
+  const { starts_local: start, ends_local: end } = e;
+  const day = start.slice(0, 10);
+  const none = { start, end: null, lastDay: null };
+  if (end === null || end.slice(0, 10) < day) return none;
+  const later = end.slice(0, 10) > day;
+  if (start.length === 10) return later ? { ...none, end: end.slice(0, 10) } : none;
+  if (end.length === 10) return later ? { ...none, lastDay: end } : none;
+  if (end > start) return { ...none, end };
+  return end === start ? none : { ...none, end: endOnClock(`${start}:00`, `${end.slice(11)}:00`)?.slice(0, 16) ?? null };
 }
 
 function toPublicEvent(e: EventCard, places: Set<number>, origin: string): PublicEvent {
@@ -796,16 +863,18 @@ export function publicHosts(db: Db, ctx: PublicContext = {}): PublicHost[] {
   }));
 }
 
-/** Every tag, with how many public places carry it. A tag on no public place is still listed. */
+/** Every tag, with how many places a search for it finds. A tag on no public place is still listed. */
 export function publicTags(db: Db): PublicTag[] {
+  const memorials = [...memorialsOfViolence(db).keys()];
   return db
     .prepare(
       `SELECT t.key, t.label, t.kind,
               (SELECT count(*) FROM outing_tag ot JOIN outing o ON o.id = ot.outing_id
-                WHERE ot.tag_id = t.id AND ${VISIBLE}) AS places
+                WHERE ot.tag_id = t.id AND ${VISIBLE}
+                  ${memorials.length > 0 ? `AND o.id NOT IN (${marks(memorials.length)})` : ""}) AS places
          FROM tag t ORDER BY t.kind, t.key`,
     )
-    .all()
+    .all(...memorials)
     .map((r) => {
       const t = r as PublicTag;
       return { key: t.key, label: t.label, kind: t.kind, places: t.places };

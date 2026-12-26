@@ -21,7 +21,7 @@ import {
   type PlaceQuery,
   type PublicContext,
 } from "../core/public.ts";
-import { LICENCE, type PublicEvent, type PublicFacts, type PublicPlace } from "../core/public-types.ts";
+import { LICENCE, MEMORIAL_NOTE, type PublicEvent, type PublicFacts, type PublicPlace } from "../core/public-types.ts";
 
 /**
  * The open data as an MCP server anyone may connect to: `POST /mcp`, no sign-in, read-only.
@@ -152,7 +152,11 @@ const MISSING = "A field that is not listed is unknown, not no and not free.";
 const CAVES = "Caves: tell the parent to check access, season and safety before driving there.";
 
 function placesNote(first: string, places: PublicPlace[]): string {
-  return places.some((p) => p.tags.includes("hoehle")) ? `${first} ${CAVES}` : first;
+  return [
+    first,
+    ...(places.some((p) => p.tags.includes("hoehle")) ? [CAVES] : []),
+    ...(places.some((p) => p.memorial) ? [`memorial true: ${MEMORIAL_NOTE} Say so, and do not suggest it for a day out.`] : []),
+  ].join(" ");
 }
 
 /** What the one field that is a rule of ours, and not a record, may be used for. */
@@ -192,6 +196,7 @@ function shortPlace(p: PublicPlace): Record<string, unknown> {
     summary: p.summary === null ? null : shorten(p.summary),
     tags: p.tags,
     look_at_only: p.look_at_only,
+    memorial: p.memorial || null,
     cost: Object.keys(cost).length > 0 ? cost : null,
     admission: p.admission === "unknown" ? null : p.admission,
     facts: Object.keys(facts).length > 0 ? facts : null,
@@ -220,13 +225,13 @@ function shortEvent(e: PublicEvent): Record<string, unknown> {
 }
 
 /** A name that is no single record: what it may have meant, to choose from. */
-function matches<T>(found: Named<T>, name: string, what: string, short: (item: T) => unknown): CallToolResult {
+function matches<T>(found: Named<T>, name: string, what: string, short: (item: T) => unknown, note = MISSING): CallToolResult {
   return result({
     found: false,
     message: found.exact
       ? `${found.total} ${what} are called "${name}". Pick one by id, or ask which one is meant.`
       : `No ${what} are called exactly "${name}". These come closest; check that one of them is meant before you answer.`,
-    note: MISSING,
+    note,
     total: found.total,
     matches: found.items.map(short),
   });
@@ -258,6 +263,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         MISSING + " Cost: 0 is free, amounts are in cents.",
         ADMISSION,
         "look_at_only true: nothing is recorded for a child to do there.",
+        "Memorials of violence are left out unless q names one; memorial true marks it.",
       ].join("\n"),
       inputSchema: args({
         q: z.string().optional().describe("one or two nouns, e.g. 'Höhle' or 'Burg Hohenneuffen'; every word must match the name, town, tags or summary, or be an everyday word we know (Schwimmbad, Rollator)"),
@@ -314,7 +320,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         "Flags in facts: 1 yes, 0 no (shade: 2 is yes too). opening_hours: OSM syntax; null means check",
         "first. seasonal false: no season is recorded, not open all year. look_at_only true: nothing is",
         "recorded for a child to do there. endorsement: 0 to 10, how strongly independent sources vouch",
-        "for the place, not a visitor rating.",
+        "for the place, not a visitor rating. memorial true: a memorial site, not an outing with small children.",
       ].join("\n"),
       inputSchema: args({
         id_or_slug: z.union([z.string().min(1), z.number().int()]).describe("id, slug or name, e.g. 530, 'nebelhoehle' or 'Nebelhöhle'"),
@@ -328,7 +334,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
       const name = String(id_or_slug);
       const found = /^\d+$/.test(name) ? null : placesNamed(db, name, MAX_MATCHES, pub);
       if (!found || found.total === 0) return failure(`no public place ${JSON.stringify(id_or_slug)}; try search_places`);
-      return found.exact && found.total === 1 ? full(found.items[0]!) : matches(found, name, "places", shortPlace);
+      return found.exact && found.total === 1 ? full(found.items[0]!) : matches(found, name, "places", shortPlace, placesNote(MISSING, found.items));
     }),
   );
 
@@ -435,7 +441,7 @@ export function buildPublicMcpServer(ctx: PublicMcpContext): McpServer {
         name: "was-geht",
         title: "Wohin heute?",
         counts: {
-          places: publicPlaces(db, { limit: 1 }, pub).total,
+          places: publicPlaces(db, { memorials: true, limit: 1 }, pub).total,
           events_next_60_days: publicEvents(db, { limit: 1 }, pub).total,
           hosts: publicHosts(db, pub).length,
           tags: publicTags(db).filter((t) => t.places > 0).length,

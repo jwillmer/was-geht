@@ -16,7 +16,7 @@ import {
   type GuestImportCounts,
   type ImportResult,
 } from "./guest-types.ts";
-import { createHouseholdOfOne, mergeInto } from "./household.ts";
+import { createHouseholdOfOne, mergeInto, slugOf } from "./household.ts";
 import {
   MAX_GUEST_IMPORTS,
   MAX_LIST_ITEMS,
@@ -28,6 +28,7 @@ import {
   listItemRows,
   recordedRows,
 } from "./limits.ts";
+import { NEXT_VISIT_ID } from "./outings.ts";
 import { PersonError, createPerson } from "./people.ts";
 
 /**
@@ -77,9 +78,6 @@ function isoOrNull(v: unknown): string | null {
   const t = Date.parse(v);
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 }
-
-/** The slug rule of `createCollection` in outings.ts (and `slugOf` in household.ts). */
-const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** Every top-level array, checked for shape and size. Missing arrays are empty. */
 function arraysOf(payload: Record<string, unknown>): Record<(typeof GUEST_IMPORT_KINDS)[number], unknown[]> {
@@ -221,12 +219,16 @@ export function importGuest(
     }
 
     // ---------------------------------------------------------------- visits
-    // Per household, whoever recorded it: a ref the household has is the same tap, replayed.
-    const refKnown = db.prepare("SELECT 1 FROM visit WHERE household_id = ? AND client_ref = ?");
+    // Per household, whoever recorded it: a ref the household has, or has deleted, is the same tap, replayed.
+    const refKnown = db.prepare(
+      `SELECT 1 FROM visit WHERE household_id = $household AND client_ref = $ref
+        UNION ALL SELECT 1 FROM deleted_visit WHERE household_id = $household AND client_ref = $ref`,
+    );
+    const known = (household: number, ref: string): boolean => refKnown.get({ household, ref }) !== undefined;
     const addVisit = db.prepare(
-      `INSERT INTO visit (user_id, household_id, outing_id, visited_on, rating, kids_ages, weather, note,
+      `INSERT INTO visit (id, user_id, household_id, outing_id, visited_on, rating, kids_ages, weather, note,
                           client_ref, created_at, via)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (${NEXT_VISIT_ID}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const v of rows.visits) {
       if (!isObject(v)) {
@@ -244,7 +246,7 @@ export function importGuest(
         continue;
       }
       if (usableOuting("visits", v["outingId"]) === null) continue;
-      if (refKnown.get(target, clientRef) !== undefined || refKnown.get(scratch, clientRef) !== undefined) {
+      if (known(target, clientRef) || known(scratch, clientRef)) {
         duplicateVisits++;
         continue;
       }

@@ -62,7 +62,7 @@ export function answerError(req: IncomingMessage, res: ServerResponse, err: unkn
 /**
  * Below this, compression costs more than it saves — the packet was going to be one packet.
  */
-const GZIP_FLOOR_BYTES = 1_400;
+export const GZIP_FLOOR_BYTES = 1_400;
 
 /**
  * Every JSON answer, gzipped when the phone said it could take it.

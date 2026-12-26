@@ -173,6 +173,9 @@ With public mode **off** nothing on this page changes. With it **on** (and `WASG
   snoozes, favourites or roster of any household, and `/api/meta` has an empty `family`.
   Everything else answers `401 {"error": "Bitte anmelden.", "reason": "guest"}`. `/media/` is open
   too, and serves freely licensed pictures only, to guests and to everybody else.
+- **A shared link says what it is.** `/ort/<slug>` and `/termine/<id>` carry their own title,
+  preview and facts, and `/sitemap.xml` lists them ([open-data.md](open-data.md)). The addresses in
+  them are built on `APP_ORIGIN`.
 - **Any verified Google account may sign up.** `WASGEHT_ALLOWED_EMAILS` is no longer required on
   https, and is ignored when set; the boot line says `sign-in: google, PUBLIC …`. A new account
   gets its own empty household of one, as before.
@@ -211,6 +214,10 @@ fills them into the pages from
 | `WASGEHT_OPERATOR_NAME` | `#op-name` |
 | `WASGEHT_OPERATOR_ADDRESS` | `#op-address`; a newline (or a literal `\n`, for `.env` files) becomes a line break |
 | `WASGEHT_OPERATOR_EMAIL` | `#op-email` |
+
+With guest mode on (`WASGEHT_PUBLIC=on`), `/api/meta` also gives the e-mail address as `contact`, in two parts (before and after the @), so
+that the app can offer to report a mistake. There it stands in plain text, unlike on the pages, which
+hide it from address harvesters.
 
 Read once at start, HTML-escaped. Unset leaves the page's placeholder ("[… nicht eingetragen]"),
 which shows plainly what is missing.

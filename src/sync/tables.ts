@@ -310,6 +310,8 @@ export const USER_TABLES = [
   "guest_import",
   // 0032: a user's photo upload and the owner's verdict on it. Written on the deployment only.
   "photo_submission",
+  // 0035: the marks of visits somebody took back.
+  "deleted_visit",
 ] as const;
 
 /**

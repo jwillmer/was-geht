@@ -294,6 +294,31 @@ test("openapi.json is OpenAPI 3.1 and describes every published key", async () =
   assert.doesNotMatch(JSON.stringify(doc), /usually free/);
 });
 
+test("an answer is packed for whoever takes gzip, and an unchanged one is not sent again", async () => {
+  const path = "/api/public/v1/openapi.json";
+  const plain = await get(path, { headers: { "accept-encoding": "identity" } });
+  const packed = await get(path, { headers: { "accept-encoding": "gzip" } });
+  assert.equal(plain.headers.get("content-encoding"), null);
+  assert.equal(packed.headers.get("content-encoding"), "gzip");
+  assert.equal(packed.headers.get("vary"), "Accept-Encoding");
+  assert.ok(Number(packed.headers.get("content-length")) < Number(plain.headers.get("content-length")) / 2);
+  assert.deepEqual(await packed.json(), await plain.json());
+
+  const etag = packed.headers.get("etag")!;
+  assert.equal(plain.headers.get("etag"), etag);
+  const again = await get(path, { headers: { "if-none-match": etag } });
+  assert.equal(again.status, 304);
+  assertLicenceHeaders(again);
+  assert.equal(again.headers.get("etag"), etag);
+  assert.equal((await again.arrayBuffer()).byteLength, 0);
+
+  // Another answer, another mark; a refusal has none.
+  assert.notEqual((await get("/api/public/v1/places", { headers: { "if-none-match": etag } })).headers.get("etag"), etag);
+  const missing = await get("/api/public/v1/places/0", { headers: { "if-none-match": "*" } });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("etag"), null);
+});
+
 test("dumps: the manifest in the envelope; the latest file as a download with its sha256 as ETag", async () => {
   const manifest = (await (await get("/api/public/v1/dumps")).json()) as {
     data: { latest: { places: string }; files: unknown[] };

@@ -39,6 +39,9 @@ export type PublicPhoto = {
   source_url: string | null;
 };
 
+/** Said wherever a place with `memorial` is given out, because its name alone may not say it. */
+export const MEMORIAL_NOTE = "This is a memorial site that remembers acts of violence, not an outing with small children.";
+
 /** Where something we say about a place came from. */
 export type PublicSource = {
   kind: string;
@@ -63,6 +66,11 @@ export type PublicPlace = {
   ascent_m: number | null;
   /** True: nothing is recorded there for a child to DO; it is a place to look at. */
   look_at_only: boolean;
+  /**
+   * True: a site that remembers violence, a killing centre or a war memorial. Not an outing with
+   * small children; a list names one only to somebody who searches for it by name.
+   */
+  memorial: boolean;
   /** True: recorded as open for part of the year. False only means that nothing is recorded. */
   seasonal: boolean;
   /** Tag keys; `/tags` maps them to labels. */
@@ -158,7 +166,7 @@ export type PublicTag = { key: string; label: string; kind: string; places: numb
 
 export const PUBLIC_KEYS_PLACE = [
   "id", "slug", "name", "summary", "lat", "lon", "municipality", "district", "parking",
-  "walk_km", "ascent_m", "look_at_only", "seasonal", "tags", "endorsement",
+  "walk_km", "ascent_m", "look_at_only", "memorial", "seasonal", "tags", "endorsement",
   "drive_minutes_from_eningen", "cost", "admission", "facts", "sources", "osm", "photos", "updated_at",
   "app_url",
 ] as const satisfies ReadonlyArray<keyof PublicPlace>;
