@@ -3,6 +3,7 @@ import { nowIso, tx } from "../db/index.ts";
 import { geohashNameKey, haversineM, normalizeName } from "../lib/geo.ts";
 import { decodeFactsJson, layersWith, userFacts } from "./facts.ts";
 import { kidAgesFrom } from "./people.ts";
+import { localDay } from "./time.ts";
 import { inList, townValues } from "./town.ts";
 import { HOUSEHOLD_OF } from "./household.ts";
 import { deviceNamer, recordedBy } from "./recorded-by.ts";
@@ -876,7 +877,7 @@ export function addVisit(
       userId,
       userId,
       input.outingId,
-      input.visitedOn ?? new Date().toISOString().slice(0, 10),
+      input.visitedOn ?? localDay(new Date()),
       input.rating ?? null,
       // Defaulting to the household's current ages means the phone never has to ask; ADR 0002
       // does not apply, because this is a fact about us, not about the place. Read from the
@@ -1157,7 +1158,11 @@ export function metadata(db: Db, userId: number): {
   tags: Array<{ key: string; label: string; kind: string; count: number }>;
   rings: Array<{ ring: number; count: number }>;
   totals: { outings: number; withPayoff: number; visited: number; gems: number };
-  /** When the corpus was last brought up to date, or null if it never has been. */
+  /** When the place sources were last read, or null if they never have been. */
+  placesDate: string | null;
+  /** When the event calendars were last read, or null if they never have been. */
+  eventsDate: string | null;
+  /** The same as `placesDate`: the app prints it beside the number of places. */
   dataDate: string | null;
 } {
   const tags = db
@@ -1190,22 +1195,27 @@ export function metadata(db: Db, userId: number): {
     .get(userId) as { outings: number; withPayoff: number; visited: number; gems: number };
 
   /**
-   * How stale the data is, for the family to see.
+   * How stale the data is, for the family to see: one date for the places, one for the Termine.
    *
-   * The obvious candidate is `MAX(outing.updated_at)`, and it is wrong: `facts` and `photos`
-   * write to `outing_facts` and `outing_image` without touching `outing` at all, so on this
-   * database it reports 18:32 when the corpus was actually enriched until 20:58. It would
-   * quietly claim the data is older than it is.
+   * It used to be the newest successful run of ANY stage. The nightly job judges and geocodes the
+   * Termine it already has whether or not the harvest worked, so that date said "today" after a
+   * failed night, and it stood beside the number of places, which the nightly job never reads.
    *
-   * The run log does not have that blind spot, and it answers the better question anyway —
-   * "when did we last look", not "when did a row last happen to change". A harvest that
-   * finds nothing new still means the corpus is current as of today. Every stage that logs a
-   * run is one that writes; `coverage` is a report and deliberately logs nothing, so nothing
-   * here can be inflated by a read-only pass.
+   * The places' date is when a source last listed one of them, not a row of the run log: places
+   * are harvested on the laptop and pushed, and `pipeline_run` stays behind while `poi` travels.
+   * Not `MAX(outing.updated_at)` either, which moves only when a row happens to change; a harvest
+   * that finds nothing new still means the places are current.
+   *
+   * The Termine are harvested where they are shown, so theirs is the run log's, and only a run
+   * that reached at least one town counts.
    */
-  const dataDate = (db
-    .prepare("SELECT MAX(finished_at) AS at FROM pipeline_run WHERE status = 'ok'")
+  const placesDate = (db.prepare("SELECT MAX(last_seen_at) AS at FROM poi").get() as { at: string | null }).at;
+  const eventsDate = (db
+    .prepare(
+      `SELECT MAX(finished_at) AS at FROM pipeline_run
+        WHERE stage = 'harvest-events' AND status = 'ok' AND json_extract(stats, '$.townsFetched') > 0`,
+    )
     .get() as { at: string | null }).at;
 
-  return { tags, rings, totals, dataDate };
+  return { tags, rings, totals, placesDate, eventsDate, dataDate: placesDate };
 }
