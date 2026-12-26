@@ -234,6 +234,36 @@ test("an everyday word finds places, and the answer says what it was read as", a
   assert.ok(!("search" in (await api("/places?limit=1")).data), "no q, no remark");
 });
 
+test("a cancelled, postponed or withdrawn event is in no answer of the API or the tools", async () => {
+  const day = "from=2027-01-24&to=2027-01-24";
+  event("Puppenspiel findet statt", "2027-01-24T15:00:00+01:00");
+  const off = {
+    "Puppenspiel im Schnee": "source_cancelled = 1",
+    "Puppenspiel am Fluss": "withdrawn_at = '2026-12-20T02:30:00Z'",
+    "Puppenspiel entfällt": "signup = NULL",
+    "Puppenspiel am See": "signup = 'Die Veranstaltung wird verschoben.'",
+  };
+  const ids = Object.entries(off).map(([title, set]) => {
+    const id = event(title, "2027-01-24T15:00:00+01:00");
+    db.prepare(`UPDATE event SET ${set} WHERE id = ?`).run(id);
+    return [title, id] as const;
+  });
+
+  const list = await api(`/events?${day}`);
+  assert.deepEqual([list.data.total, names(list.data)], [1, ["Puppenspiel findet statt"]]);
+  const geo = await api(`/events?${day}&format=geojson`);
+  assert.deepEqual(geo.features.map((f: any) => f.properties.title), ["Puppenspiel findet statt"]);
+  const found = (await mcp("search_events", { q: "Puppenspiel" })).data;
+  assert.deepEqual([found.total, names(found)], [1, ["Puppenspiel findet statt"]]);
+  for (const [title, id] of ids) {
+    assert.equal((await api(`/events/${id}`)).status, 404, title);
+    assert.equal((await mcp("get_event", { id })).error, true, title);
+    const closest = (await mcp("get_event", { id: title })).data;
+    assert.deepEqual([closest.found, names({ items: closest.matches })], [false, ["Puppenspiel findet statt"]], title);
+  }
+  db.exec("DELETE FROM event WHERE title LIKE 'Puppenspiel%'");
+});
+
 test("an empty answer says why and what would find something", async () => {
   for (const [args, query, expected] of [
     [{ q: "Höhle für einen Dreijährigen bei Regen" }, "q=H%C3%B6hle+f%C3%BCr+einen+Dreij%C3%A4hrigen+bei+Regen", /"höhle" 5, "dreijährigen" 0, "regen" 3/],
