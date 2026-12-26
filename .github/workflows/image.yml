@@ -50,6 +50,10 @@ jobs:
         run: npx tsc --noEmit -p tsconfig.json
 
       - name: Test
+        # Nearly every test makes a database of its own, and on a disk most of the run is waiting
+        # for it: in memory the same tests are up to a hundred times faster.
+        env:
+          TMPDIR: /dev/shm
         run: npm test
 
   image:
