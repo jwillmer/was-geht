@@ -318,6 +318,17 @@ test("a household takes back a place it hid for any reason; what others decided 
     assert.equal((await undo(9003)).status, who === "other" ? 403 : 409, who);
     assert.equal(status(app.dbPath, 9003), "rejected");
     assert.ok(!(await ownDiscards(app.origin, cookie)).some(([id]) => id === 9003), who);
+
+    // Hidden by the household too: that is taken back, the place stays away, and the answer says so.
+    assert.equal((await discardAs(app.origin, cookie, 9001, "dull_for_kids")).status, 200);
+    const both = openTestDb(app.dbPath);
+    const own = both.prepare("SELECT lat, lon, name FROM outing WHERE id = 9001").get() as { lat: number; lon: number; name: string };
+    writeDiscard(both, own, "no_public_access", { decidedBy: "pipeline" });
+    both.prepare("UPDATE outing SET status = 'rejected' WHERE id = 9001").run();
+    both.close();
+    const answer = await undo(9001);
+    assert.deepEqual([answer.status, ((await answer.json()) as { stillHidden?: boolean }).stillHidden], [200, true], who);
+    assert.equal(status(app.dbPath, 9001), "rejected", who);
   }
 });
 

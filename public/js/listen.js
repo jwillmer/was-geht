@@ -21,7 +21,7 @@
 
 import * as api from "./api.js";
 import { failText } from "./api.js";
-import { dayHeading, DISCARD_REASONS, eventOff, eventTimes } from "./format.js";
+import { backLine, dayHeading, DISCARD_REASONS, eventOff, eventTimes } from "./format.js";
 import {
   cache, collectionMembers, collections, deviceMayUi, markedEvents, placeChanged, refreshMarks, rememberMembership,
   toggleMark, unmarkAll,
@@ -275,9 +275,9 @@ async function fillSystemLists(slot, open, navigate) {
         label: "Zurückholen",
         run: async () => {
           try {
-            await api.undiscard(entry.id);
+            const res = await api.undiscard(entry.id);
             placeChanged(entry.id, { kind: "back" });
-            toast(`„${entry.name}“ ist wieder dabei.`);
+            toast(backLine(entry.name, res));
             renderAgain(slot, open, navigate);
           } catch (err) {
             toast(failText(err));

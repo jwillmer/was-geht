@@ -1269,3 +1269,8 @@ export const DISCARD_REASONS = [
   ["unverifiable", "Nicht zu finden"],
   ["junk_source", "Falscher Eintrag"],
 ];
+
+/** After "Zurückholen": a place sorted out for everybody stays away, whatever a household takes back. */
+export const backLine = (name, res) => (res?.stillHidden
+  ? `Zurückgeholt. „${name}“ bleibt aber weg: Der Ort wurde inzwischen für alle aussortiert.`
+  : `„${name}“ ist wieder dabei.`);

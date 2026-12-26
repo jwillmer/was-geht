@@ -11,7 +11,7 @@ import * as api from "./api.js";
 import { failText } from "./api.js";
 import { creditLine, markLine, picture, tagChips } from "./cards.js";
 import {
-  answeredAdmission, DISCARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
+  answeredAdmission, backLine, DISCARD_REASONS, areaName, driveMinutes, evidence, factRows, featureDistance,
   household, humanDate, mapillaryAt, mapsSearch, navTarget, nearbyFeatures, OPEN_INTRO, placeLine, ringLabel, stars,
   summaryLine, todayKey, warning,
 } from "./format.js";
@@ -635,9 +635,9 @@ function ratingSheet(root, outing, ctx) {
 /** The undo in the toast after hiding a place. */
 async function showAgain(outing) {
   try {
-    await api.undiscard(outing.id);
+    const res = await api.undiscard(outing.id);
     placeChanged(outing.id, { kind: "back" });
-    toast(`„${outing.name}“ ist wieder dabei.`);
+    toast(backLine(outing.name, res));
   } catch (err) {
     toast(failText(err, "Zurückholen ging nicht"));
   }

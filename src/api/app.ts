@@ -2106,13 +2106,15 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
         return;
       }
       // Only when the corpus's decision was lifted, or nothing private was: undoing a private
-      // discard never touches what everybody sees.
-      if (curates && (corpus.removed > 0 || own.removed === 0)) {
+      // discard never touches what everybody sees. And only when no hard one is left (ADR 0004).
+      if (curates && corpus.permanent === 0 && (corpus.removed > 0 || own.removed === 0)) {
         db.prepare(
           "UPDATE outing SET status = 'published', updated_at = ? WHERE id = ? AND status = 'rejected'",
         ).run(new Date().toISOString(), outingId);
       }
-      json(res, 200, { ok: true, removed });
+      // Their own entry is gone, and the place stays away all the same: the page has to say so.
+      const gone = db.prepare("SELECT 1 FROM outing WHERE id = ? AND status = 'rejected'").get(outingId) !== undefined;
+      json(res, 200, { ok: true, removed, ...(gone ? { stillHidden: true } : {}) });
       return;
     }
 
