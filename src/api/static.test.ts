@@ -1,13 +1,15 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { cpSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { robotsAllows } from "../pipeline/stages/harvest-events.ts";
 import { requestUrl } from "./http.ts";
+import { ROUTE_CLASSES } from "./routes.ts";
 import { createStaticFiles } from "./static.ts";
-import { type Instance, reachable, scratchDir, startApp } from "./test-server.ts";
+import { GOOGLE, type Instance, reachable, scratchDir, startApp } from "./test-server.ts";
 
 /** The files of the app as a browser asks for them. */
 
@@ -162,4 +164,23 @@ test("one file that cannot be read takes no page down with it", async () => {
   const map = importMap(await createStaticFiles({ publicDir, origin: "http://localhost" }).page("index.html"));
   assert.ok(map["/js/app.js"], "the rest is named as ever");
   assert.ok(!("/js/weg.js" in map));
+});
+
+test("a stranger reaches the page about AI assistants and robots.txt, also with sign-in on", async () => {
+  const closed = await startApp(GOOGLE);
+  const ki = await fetch(`${closed.origin}/ki`, { redirect: "manual" });
+  assert.equal(ki.status, existsSync(join(PUBLIC_DIR, "ki.html")) ? 200 : 404, "never the sign-in page");
+  const res = await fetch(`${closed.origin}/robots.txt`, { redirect: "manual" });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /^text\/plain/);
+
+  const robots = await res.text();
+  for (const path of ["/", "/heute", "/ki", "/api/public/v1/places"]) assert.ok(robotsAllows(robots, path), path);
+  const guestReads = ROUTE_CLASSES.filter((r) => r.method === "GET" && r.path.startsWith("/api/") && r.anon === "allow");
+  const named = (path: string) => path.replace(/:\w+/g, "7");
+  for (const r of guestReads) assert.ok(robotsAllows(robots, named(r.path)), r.path);
+  for (const r of ROUTE_CLASSES) {
+    if (r.method !== "GET" || !r.path.startsWith("/api/") || r.anon === "allow") continue;
+    assert.ok(!robotsAllows(robots, named(r.path)), `${r.path} is private`);
+  }
 });

@@ -1,5 +1,5 @@
 /**
- * The legal pages, by clean URL, and the operator details filled into them.
+ * The legal and information pages, by clean URL, and the operator details filled into them.
  *
  * The files hold placeholders only (`#op-name`, `#op-address`, `#op-email`); the real name,
  * address and e-mail come from `WASGEHT_OPERATOR_NAME`, `_ADDRESS` and `_EMAIL` so they are never
@@ -11,11 +11,13 @@ export const LEGAL_PAGES: Readonly<Record<string, string>> = {
   "/impressum": "impressum.html",
   "/datenschutz": "datenschutz.html",
   "/daten": "daten.html",
+  "/ki": "ki.html",
   // The file names too, so a link to the file itself does not show the bare placeholders.
   // They stay behind the gate (not in `PUBLIC_PATHS`); the clean URL is the public one.
   "/impressum.html": "impressum.html",
   "/datenschutz.html": "datenschutz.html",
   "/daten.html": "daten.html",
+  "/ki.html": "ki.html",
 };
 
 /** The clean URLs of `LEGAL_PAGES`; their trailing-slash forms are redirected here (`route`). */

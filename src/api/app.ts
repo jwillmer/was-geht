@@ -467,6 +467,9 @@ const PUBLIC_PATHS = new Set([
   "/impressum",
   "/datenschutz",
   "/daten",
+  "/ki",
+  // What a search engine may read; it has no session either.
+  "/robots.txt",
 ]);
 const PUBLIC_PREFIXES = ["/auth/", "/fonts/"];
 

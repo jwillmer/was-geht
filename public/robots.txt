@@ -1,0 +1,12 @@
+# Everything here may be read, apart from what belongs to one household. The guest's reads below are
+# open because a search engine that draws the page needs them.
+User-agent: *
+Allow: /
+Disallow: /api/
+Allow: /api/public
+Allow: /api/meta
+Allow: /api/weather
+Allow: /api/outings
+Allow: /api/events
+Allow: /api/hosts
+Allow: /api/auswahl
