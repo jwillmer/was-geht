@@ -1768,7 +1768,11 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
   // What has been ruled out, and whether it can be undone. Without this the interface can
   // only show what the phone in your hand happened to discard.
   if (req.method === "GET" && path === "/api/discarded") {
-    json(res, 200, { items: listDiscarded(db, userId, { limit: numberParams(q, ["limit"]).limit ?? 200 }) });
+    json(res, 200, { items: listDiscarded(db, userId, {
+      limit: numberParams(q, ["limit"]).limit ?? 200,
+      // With sign-in off every discard is written as the corpus's, and this household makes them all.
+      corpusIsOwn: auth.mode === "off",
+    }) });
     return;
   }
 

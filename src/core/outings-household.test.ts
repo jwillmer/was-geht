@@ -236,8 +236,13 @@ test("a member's private discard is gone for the household, not for a stranger",
 
   assert.equal(listOutings(db, b).length, 1);
   assert.equal(listOutings(db, c).length, 2);
-  assert.deepEqual(listDiscarded(db, b).map((d) => d.id), [zoo]);
+  assert.deepEqual(listDiscarded(db, b).map((d) => [d.id, d.own]), [[zoo, true]]);
   assert.deepEqual(listDiscarded(db, c), []);
+
+  // The operator takes it out for everybody: the stranger sees it gone, and not by their own hand.
+  db.prepare("UPDATE outing SET status = 'rejected' WHERE id = ?").run(zoo);
+  assert.deepEqual(listDiscarded(db, c).map((d) => [d.id, d.own]), [[zoo, false]]);
+  assert.deepEqual(listDiscarded(db, b).map((d) => [d.id, d.own]), [[zoo, true]]);
 });
 
 test("an answer one member gave about a place is the household's answer", () => {

@@ -1053,12 +1053,17 @@ export function collectionItems(
 export function listDiscarded(
   db: Db,
   userId: number,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; corpusIsOwn?: boolean } = {},
 ): Array<{
   id: number;
   slug: string;
   name: string;
   municipality: string | null;
+  /**
+   * Whether this household discarded it. False for what hides it from everybody: the pipeline's
+   * duds and what the operator ruled out. With `corpusIsOwn`, a person's corpus decision is theirs.
+   */
+  own: boolean;
   reason: string | null;
   permanent: number;
   note: string | null;
@@ -1066,12 +1071,13 @@ export function listDiscarded(
 }> {
   const rejected = db
     .prepare(
-      `SELECT o.id, o.slug, o.name, o.municipality, o.lat, o.lon, o.updated_at
-         FROM outing o
-        WHERE o.status = 'rejected'
-           OR EXISTS (SELECT 1 FROM exclusion e
-                       WHERE e.household_id = ${VIEWER_HOUSEHOLD} AND e.key_kind = 'outing_id'
-                         AND e.key = CAST(o.id AS TEXT))
+      `SELECT * FROM (
+         SELECT o.id, o.slug, o.name, o.municipality, o.lat, o.lon, o.updated_at, o.status,
+                EXISTS (SELECT 1 FROM exclusion e
+                         WHERE e.household_id = ${VIEWER_HOUSEHOLD} AND e.key_kind = 'outing_id'
+                           AND e.key = CAST(o.id AS TEXT)) AS own
+           FROM outing o) o
+        WHERE o.status = 'rejected' OR o.own
         ORDER BY o.updated_at DESC LIMIT ?`,
     )
     .all({ viewer: userId }, opts.limit ?? 200) as Array<{
@@ -1082,13 +1088,14 @@ export function listDiscarded(
     lat: number;
     lon: number;
     updated_at: string;
+    own: number;
   }>;
 
   // The household's own reason wins over the corpus's when both exist — `household_id IS NULL`
   // sorts as 1 and therefore last — because if they discarded it themselves, that is why it is
   // gone for them.
   const lookup = db.prepare(
-    `SELECT reason, permanent, note, decided_at FROM exclusion
+    `SELECT reason, permanent, note, decided_at, decided_by FROM exclusion
       WHERE key_kind = 'geohash_name' AND key = ?
         AND (household_id IS NULL OR household_id = ${HOUSEHOLD_OF})
       ORDER BY household_id IS NULL LIMIT 1`,
@@ -1096,13 +1103,14 @@ export function listDiscarded(
 
   return rejected.map((o) => {
     const row = lookup.get(geohashNameKey(o.lat, o.lon, o.name), userId) as
-      | { reason: string; permanent: number; note: string | null; decided_at: string }
+      | { reason: string; permanent: number; note: string | null; decided_at: string; decided_by: string }
       | undefined;
     return {
       id: o.id,
       slug: o.slug,
       name: o.name,
       municipality: o.municipality,
+      own: o.own === 1 || (opts.corpusIsOwn === true && row?.decided_by === "human"),
       // A rejected outing with no matching exclusion row is possible — a status set by hand,
       // say. Reporting nulls is honest; inventing a reason is not.
       reason: row?.reason ?? null,
