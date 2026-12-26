@@ -8,6 +8,9 @@ import { escapeHtml } from "../lib/html.ts";
  * written into the repository. Read once at boot. Escaped, because they are text and not markup;
  * a newline in the address becomes a line break. An unset variable leaves the placeholder, which
  * says plainly that the detail is missing.
+ *
+ * The paragraph `#sealed-note` says that personal values are stored encrypted, so it is only there
+ * when `WASGEHT_DATA_KEY` is set and that is true.
  */
 export const LEGAL_PAGES: Readonly<Record<string, string>> = {
   "/impressum": "impressum.html",
@@ -58,8 +61,11 @@ export function legalPageFiller(env: Record<string, string | undefined>): (html:
   const dropAddress = operator.some((o) => o.id === "op-name" && o.html !== null)
     && operator.some((o) => o.id === "op-address" && o.html === null);
 
+  const sealed = (env["WASGEHT_DATA_KEY"] ?? "").trim() !== "";
+
   return (html) => {
     let out = dropAddress ? html.replace(/\n?<span id="op-address">[^<]*<\/span>/g, "") : html;
+    if (!sealed) out = out.replace(/\n?[ \t]*<p id="sealed-note">[^]*?<\/p>/g, "");
     for (const { id, html: value } of operator) {
       if (value === null) continue;
       // A function, so a `$` in somebody's address is not read as a replacement pattern.
