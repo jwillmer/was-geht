@@ -36,7 +36,7 @@ function openDb(dbPath: string): DatabaseSync {
   const db = openTestDb(dbPath);
   // User 1 is the household until its owner signs in, which writes their address over it. A
   // session or a device only ever exists after that, and the allowed list is checked against it.
-  db.prepare("UPDATE app_user SET email = 'owner@example.com' WHERE id = 1 AND email = 'haushalt@localhost'").run();
+  db.prepare("UPDATE app_user SET email = 'owner@example.com' WHERE id = 1 AND unseal(email) = 'haushalt@localhost'").run();
   return db;
 }
 

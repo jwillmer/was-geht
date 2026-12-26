@@ -199,7 +199,7 @@ test("merging into an existing household follows the join rules", () => {
   assert.equal(fact("stroller_ok"), "1");
   assert.equal(fact("toilets"), "1");
   // The roster keeps one Paul the kid, and gains Paul the adult.
-  assert.equal(n(db, "person WHERE household_id = ? AND role = 'kid' AND lower(name) = 'paul'", hh), 1);
+  assert.equal(n(db, "person WHERE household_id = ? AND role = 'kid' AND lower(unseal(name)) = 'paul'", hh), 1);
   assert.equal(n(db, "person WHERE household_id = ? AND role = 'adult' AND unseal(name) = 'Paul'", hh), 1);
   assert.equal(r.skipped.duplicatePeople, 1);
   assert.equal(n(db, "household WHERE unseal(name) = 'guest-import'"), 0);

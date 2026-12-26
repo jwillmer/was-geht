@@ -40,7 +40,7 @@ const SIGNED_IN = {
 function openDb(dbPath: string): DatabaseSync {
   const db = openTestDb(dbPath);
   db.prepare(
-    "UPDATE app_user SET email = 'owner@example.com', display_name = 'Olga Owner' WHERE id = 1 AND email = 'haushalt@localhost'",
+    "UPDATE app_user SET email = 'owner@example.com', display_name = 'Olga Owner' WHERE id = 1 AND unseal(email) = 'haushalt@localhost'",
   ).run();
   return db;
 }

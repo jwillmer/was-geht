@@ -110,6 +110,7 @@ test("with a key every personal value is answered as it was given and sealed in 
     endpoint: "https://fcm.googleapis.com/fcm/send/klingelstreich",
     keys: { p256dh: createECDH("prime256v1").generateKeys().toString("base64url"), auth: randomBytes(16).toString("base64url") },
   };
+  await quirina("POST", "/api/push/subscribe", { ...phone, deviceLabel: "Altes Fonle" });
   await quirina("POST", "/api/push/subscribe", { ...phone, deviceLabel: "Hosentaschenfon" });
   // The page subscribes again at every load: the same row, and the label it had stays.
   await quirina("POST", "/api/push/subscribe", phone);
@@ -139,6 +140,10 @@ test("with a key every personal value is answered as it was given and sealed in 
     ((merged.people ?? merged) as Array<{ name: string }>).map((p) => p.name),
     ["Ottokarle", "Hagebuttina", "Schlehdorna"],
     "the child both have is there once",
+  );
+  assert.deepEqual(
+    ((merged.people ?? merged) as Array<{ recordedBy: string | null }>).map((p) => p.recordedBy),
+    ["Quirina", "Quirina", null],
   );
   const lists = await quirina("GET", "/api/collections");
   assert.deepEqual(
@@ -175,7 +180,7 @@ test("with a key every personal value is answered as it was given and sealed in 
     ...[QUIRINA, WENDELIN].flatMap((a) => [a.sub, a.email, a.picture, ...a.name.split(" ")]), BROWSER,
     "Ottokarle", "Hagebuttina", "schaukelpferdchen", "Zwetschgenmus", "Schlehdorna", "Tragetuch",
     "Hollerkuechle", "Maultaschenpicknick", "Schnupfennase", "Gummistiefelwetter", "Reisekrankheitle", "Kurvenstreckle",
-    "Pfuetzenspringen", "Drachensteigen", "Kuechentablettle", "Plappermaul", "Hosentaschenfon", "klingelstreich", phone.keys.p256dh, phone.keys.auth,
+    "Pfuetzenspringen", "Drachensteigen", "Kuechentablettle", "Plappermaul", "Altes Fonle", "Hosentaschenfon", "klingelstreich", phone.keys.p256dh, phone.keys.auth,
   ];
   assert.deepEqual(personal.filter((word) => bytes.includes(word.toLowerCase())), []);
 });

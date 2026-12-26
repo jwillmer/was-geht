@@ -237,11 +237,34 @@ export const ASSIST_TOKEN = "s".repeat(20) + "i".repeat(20) + "t".repeat(24);
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
 
-/** The server's database, for a test to seed or look into while the server runs. */
+/** Seals what a test wrote in plain, so that a read which forgot `unseal` answers `enc1:…`. */
+function sealSeeds(db: DatabaseSync): void {
+  for (const { table, columns, same = [] } of SEALED_COLUMNS) {
+    // One test drops a table, to see what the app says then.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) === undefined) continue;
+    const only = table === "exclusion" ? "decided_by <> 'pipeline' AND " : "";
+    for (const c of [...columns, ...same]) {
+      const seal = same.includes(c) ? "seal_same" : "seal";
+      db.exec(`UPDATE ${table} SET ${c} = ${seal}(${c}) WHERE ${only}substr(${c}, 1, ${SEALED.length}) <> '${SEALED}'`);
+    }
+  }
+}
+
+/**
+ * The server's database, for a test to seed or look into while the server runs. With a key set,
+ * what was seeded is sealed when the handle is closed.
+ */
 export function openTestDb(dbPath: string): DatabaseSync {
   const db = new DatabaseSync(dbPath);
   installSeal(db);
   db.exec("PRAGMA busy_timeout = 5000");
+  if (dataKey() !== null) {
+    const close = db.close.bind(db);
+    db.close = () => {
+      sealSeeds(db);
+      close();
+    };
+  }
   return db;
 }
 

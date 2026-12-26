@@ -197,7 +197,7 @@ test("a roster that has run out of adults is still editable", () => {
   const db = freshDb();
   // Reachable only from a database edited by hand, but if it happens the family has to be
   // able to fix it — refusing every delete until an adult reappears locks them out.
-  db.exec("UPDATE person SET guest = 1 WHERE name = 'Erwachsene'");
+  db.exec("UPDATE person SET guest = 1 WHERE unseal(name) = 'Erwachsene'");
 
   const emma = listPeople(db, HOUSEHOLD_USER_ID).find((p) => p.name === "Emma")!;
   deletePerson(db, HOUSEHOLD_USER_ID, emma.id);
