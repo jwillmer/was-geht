@@ -21,7 +21,7 @@
  */
 
 import * as api from "./api.js";
-import { dayDiff, dayHeading, eventPlace, eventTimes, relDay } from "./format.js";
+import { dayDiff, dayHeading, eventOff, eventPlace, eventTimes, relDay } from "./format.js";
 import { CALENDAR_DAYS, bellIcon, markNote } from "./termine.js";
 import {
   dismissNotif, dismissedNotifs, markNotifsSeen, markedEvents, newEventsAmong, notifPrefs,
@@ -54,8 +54,13 @@ export function notifications({ force = false } = {}) {
 export const invalidateNotifs = () => { cached = null; };
 
 async function build() {
-  const events = await api.listEvents({ withinDays: CALENDAR_DAYS, limit: 400, maxDriveMinutes: 60 });
-  const byId = new Map(events.map((e) => [String(e.id), e]));
+  const [events, bells] = await Promise.all([
+    api.listEvents({ withinDays: CALENDAR_DAYS, limit: 400, maxDriveMinutes: 60 }),
+    api.listBookmarks().then((r) => r.items ?? [], () => []),
+  ]);
+  // The bells' own cards last: that answer still has a Termin that was cancelled, is sold out
+  // or lies further away, which the calendar's leaves out.
+  const byId = new Map([...events, ...bells].map((e) => [String(e.id), e]));
   const fresh = newEventsAmong(events);
   const items = [];
 
@@ -67,13 +72,14 @@ async function build() {
       // The day before and the day itself. Anything further out is a diary entry, not a
       // reminder, and it already sits in the calendar.
       if (d === null || d < 0 || d > 1) continue;
+      const off = eventOff(ev);
       const { from, to } = eventTimes(ev);
       const clock = [from, to && `bis ${to}`].filter(Boolean).join(" ") || "ganztags";
       items.push({
         key: `mark-${ev.id}`,
         kicker: d === 0 ? "vorgemerkt · heute" : "vorgemerkt · morgen",
-        title: `${ev.title}: ${d === 0 ? "heute" : "morgen"}, ${clock}`,
-        body: [ev.signup, eventPlace(ev)].filter(Boolean).join(" · "),
+        title: off ? `${ev.title}: ${off.title}` : `${ev.title}: ${d === 0 ? "heute" : "morgen"}, ${clock}`,
+        body: off ? off.text : [ev.signup, eventPlace(ev)].filter(Boolean).join(" · "),
         open: `#/termin/${ev.id}`,
       });
     }

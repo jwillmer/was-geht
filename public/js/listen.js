@@ -21,7 +21,7 @@
 
 import * as api from "./api.js";
 import { failText } from "./api.js";
-import { dayHeading, DISCARD_REASONS, eventTimes } from "./format.js";
+import { dayHeading, DISCARD_REASONS, eventOff, eventTimes } from "./format.js";
 import {
   cache, collectionMembers, collections, deviceMayUi, markedEvents, placeChanged, refreshMarks, rememberMembership,
   toggleMark, unmarkAll,
@@ -306,6 +306,7 @@ function markedRows(events) {
       recordedBy: m.recordedBy ?? null,
       via: m.via ?? null,
       viaName: m.viaName ?? null,
+      off: eventOff(ev ?? m)?.title ?? null,
       sub: [day, from].filter(Boolean).join(", ") || "Datum unbekannt",
     };
   });
@@ -358,7 +359,8 @@ function systemCard(name, count, note, items, open, emptyText, actionFor, subFor
     return h("div.row", { style: "justify-content:space-between" },
       h("div", { style: "min-width:0;flex:1" },
         h("button.pill-item", { type: "button", onclick: () => open(o) }, o.name),
-        subFor?.(o) ? h("div.kicker", { style: "margin-top:3px" }, subFor(o)) : null,
+        o.off ? h("div.evoff", o.off) : null,
+        subFor?.(o) ? h("div.mono.dim", { style: "margin-top:3px" }, subFor(o)) : null,
         markLine(o)),
       action ? h("button.chip.sm", { type: "button", onclick: action.run }, action.label) : null);
   };

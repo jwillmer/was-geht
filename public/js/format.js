@@ -1166,6 +1166,21 @@ export const weeksSince = (iso) => {
 };
 
 /**
+ * What a Termin that will not happen as printed has to say first: `{ title, text }`, or null
+ * while it is on. "Fällt aus" outranks the rest, because it is the one that needs no phone call.
+ */
+export function eventOff(ev) {
+  if (ev?.cancelled) return { title: "Fällt aus", text: "So steht es beim Veranstalter." };
+  if (ev?.withdrawn) {
+    return { title: "Steht nicht mehr im Kalender des Veranstalters", text: "Warum, wissen wir nicht. Fragt vor der Fahrt dort nach." };
+  }
+  if (ev?.postponed) {
+    return { title: "Verschoben", text: "Ob der Tag hier schon der neue ist, wissen wir nicht. Schaut in die Ankündigung." };
+  }
+  return null;
+}
+
+/**
  * What a bell on a Termin promises, in one phrase; null when it only puts it on the list.
  *
  * "Erinnerung" is said only where this phone will ring: `rings` is a phone that allowed

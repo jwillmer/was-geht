@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { creditText, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, reminderPhrase, thumb } from "./format.js";
+import { creditText, eventOff, licenceDeed, mapillaryAt, mapsSearch, MEDIA_WIDTHS, photoCredit, pictures, reminderPhrase, thumb } from "./format.js";
 
 /**
  * The rendition-or-remote decision, which is the one that decides whether a phone shows a
@@ -245,4 +245,15 @@ test("a bell promises a reminder only where this phone will ring", () => {
   ]) {
     assert.equal(reminderPhrase({ next_occurrence: day }, who, now), want, `${day} ${JSON.stringify(who)}`);
   }
+});
+
+test("a Termin that is off says so, the certain word before the vague one", () => {
+  for (const [flags, title] of [
+    [{}, undefined],
+    [{ cancelled: false, postponed: false, withdrawn: false }, undefined],
+    [{ cancelled: true }, "Fällt aus"],
+    [{ cancelled: true, withdrawn: true, postponed: true }, "Fällt aus"],
+    [{ postponed: true }, "Verschoben"],
+    [{ postponed: true, withdrawn: true }, "Steht nicht mehr im Kalender des Veranstalters"],
+  ]) assert.equal(eventOff(flags)?.title, title, JSON.stringify(flags));
 });

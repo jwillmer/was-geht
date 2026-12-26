@@ -813,6 +813,7 @@ export async function refreshMarks() {
     marked = items.map((e) => ({
       id: e.id, date: e.next_occurrence || null, title: e.title, recordedBy: e.recordedBy ?? null,
       via: e.via ?? null, viaName: e.viaName ?? null,
+      cancelled: e.cancelled === true, postponed: e.postponed === true, withdrawn: e.withdrawn === true,
     }));
     save(MARKED_KEY, marked);
   } catch {

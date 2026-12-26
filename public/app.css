@@ -1057,6 +1057,11 @@ a { color: var(--accent); }
   font-size: var(--fs-xs); line-height: var(--lh-snug);
   color: var(--ink3); text-wrap: pretty;
 }
+/* A Termin that is off, moved or gone: said before anything else about it. */
+.evoff { font-size: var(--fs-sm); font-weight: 600; line-height: var(--lh-snug); color: var(--danger); }
+.evrow.off .when b, .evrow.off .what h3 { color: var(--ink3); }
+.warn.off { border-color: var(--danger); }
+.warn.off b { font-size: var(--fs-row); line-height: var(--lh-tight); color: var(--danger); }
 .marknote {
   font-family: var(--mono); font-size: var(--fs-info); letter-spacing: .02em;
   color: var(--accent);

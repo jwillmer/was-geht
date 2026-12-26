@@ -15,7 +15,7 @@ import * as api from "./api.js";
 import { guestSession } from "./api.js";
 import { creditLine, picture } from "./cards.js";
 import {
-  costOf, dayDiff, dayHeading, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
+  costOf, dayDiff, dayHeading, eventOff, eventPlace, eventRunsUntil, eventTimes, payoffLabel, relDay,
   reminderPhrase, summaryLine,
 } from "./format.js";
 import { isDevice, isMarked, notifPrefs, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
@@ -93,6 +93,7 @@ s("path", { d: "M10 19.4a2.1 2.1 0 0 0 4 0" }));
  * `reminderPhrase` (format.js) turns that into words.
  */
 const promise = (ev) => {
+  if (eventOff(ev)) return null;
   const bell = !guestSession() && !isDevice() && Boolean(notifPrefs.vorgemerkt);
   return reminderPhrase(ev, { bell, rings: bell && globalThis.Notification?.permission === "granted" });
 };
@@ -174,6 +175,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       : null;
   const meta = [eventPlace(ev), signupWord].filter(Boolean).join(" · ");
 
+  const off = eventOff(ev);
   const chips = [
     // A full event stays in the calendar and says so. It is still information — the thing
     // exists, and next time the household books earlier — but it never reaches the deck,
@@ -185,7 +187,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
     ...eventTags(ev),
   ].filter(Boolean);
 
-  return h(`div.evrow${accent ? ".today" : ""}`, null,
+  return h(`div.evrow${off ? ".off" : accent ? ".today" : ""}`, null,
     h("div.when",
       // A clock and a word are not the same width. `ganztags` gets the smaller mono so the
       // time column stays one column instead of shoving the title across.
@@ -194,6 +196,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       to ? h("span.end", to) : (runs && from ? h("span.end", "mehrtägig") : null)),
     h("div.what",
       h("h3", h("a", { href: `#/termin/${ev.id}` }, ev.title)),
+      off ? h("div.evoff", off.title) : null,
       // The start page has room for a sentence and is answering "what is on"; the calendar is
       // a timetable and answers "when", so it keeps the rows scannable and leaves the prose
       // to the sheet. Same component, two jobs.
@@ -203,7 +206,7 @@ export function eventRow(ev, { onMark, accent = false, variant = "calendar" } = 
       chips.length ? h("div.wrap", ...chips) : null,
       // Cost is a decision the calendar helps with and the start page does not: by the time
       // something is on today, the question is whether to go, not what it costs to compare.
-      variant === "calendar"
+      variant === "calendar" && !off
         ? h("div.wrap",
           h(`span.coin${c.tier === 0 ? ".free" : c.tier === null ? ".open" : ""}`, { title: c.title }, c.label))
         : null,
@@ -432,6 +435,7 @@ function drawEvent(view, ev, ctx) {
   const c = costOf(ev);
   const sum = summaryLine(ev);
   const clock = [from, to && `bis ${to}`].filter(Boolean).join(" ") || "ganztags";
+  const off = eventOff(ev);
 
   const facts = [
     ["Wann", [dayHeading(ev.next_occurrence), clock].filter(Boolean).join(" · ")],
@@ -447,14 +451,17 @@ function drawEvent(view, ev, ctx) {
   ].filter(([, v]) => v);
 
   const body = h("div.body",
-    h("div.panel.accent.evpanel",
-      h("span.kicker", { style: "color:var(--accent)" },
+    // First, before the day and the time: nobody should read those and get in the car.
+    off ? h("div.warn.off", { role: "note" }, h("b", off.title), h("p", off.text)) : null,
+
+    h(`div.panel.evpanel${off ? "" : ".accent"}`,
+      h("span.kicker", off ? null : { style: "color:var(--accent)" },
         [relDay(diff), dayHeading(ev.next_occurrence)].filter(Boolean).join(" · ")),
       h("b", { style: "font-size:var(--fs-action)" }, clock),
       // Price and signup are the two fields the harvest is still being written for. Absent
       // is rendered as absent — a tour with no published price is unknown, not free.
       h("p.note", { style: "margin:0" }, c.tier === null ? c.title : `Preis: ${c.title}`),
-      h("p.note", { style: "margin:0" },
+      off ? null : h("p.note", { style: "margin:0" },
         ev.signup || "Ob man sich anmelden muss, wissen wir nicht. Schaut vor der Fahrt in die Ankündigung."),
       // Who put it on, and the way to everything else they put on. Inside this panel rather
       // than beside the facts below, because "the Freilichtmuseum does this sort of thing
@@ -464,7 +471,7 @@ function drawEvent(view, ev, ctx) {
 
     // Reached by opening something the family already chose to look at, so the sheet exists
     // even when the deck would not show it — a dead link would be the ruder answer.
-    ev.full
+    ev.full && !off
       ? h("div.warn.voll",
         h("span.kicker", "Ausgebucht"),
         h("p", ev.signup
@@ -490,7 +497,7 @@ function drawEvent(view, ev, ctx) {
       h("span.mono.dim", "→"))
       : null,
 
-    h("div.warn.season",
+    off ? null : h("div.warn.season",
       h("span.kicker", "Nur an diesem Tag"),
       h("p", "Die Adresse stammt aus der Ankündigung. Schaut vor der Fahrt noch einmal nach.")),
 
@@ -533,7 +540,7 @@ function drawEvent(view, ev, ctx) {
   foot.append(mark);
 
   foot.append(ev.url
-    ? h("a.btn.primary", { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, "Ankündigung lesen")
+    ? h(`a.btn${off ? "" : ".primary"}`, { href: ev.url, target: "_blank", rel: "noopener noreferrer" }, "Ankündigung lesen")
     : h("button.btn", { type: "button", disabled: true }, "Kein Link vorhanden"));
 
   clear(view).append(h("div.detail", eventHero(ev, ctx), body, foot));
