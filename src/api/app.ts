@@ -44,6 +44,7 @@ import {
   PersonError,
   updatePerson,
 } from "../core/people.ts";
+import { publicEvent } from "../core/public.ts";
 import { eventRange, getEvent, listEvents, listHosts } from "../core/events.ts";
 import { MAX_TOWN_LENGTH } from "../core/town.ts";
 import { normalizeName } from "../lib/geo.ts";
@@ -140,6 +141,7 @@ import {
   readRawBody,
   requestUrl,
 } from "./http.ts";
+import { eventIcs } from "./ics.ts";
 import { LEGAL_CLEAN_URLS, LEGAL_PAGES } from "./legal.ts";
 import { createStaticFiles, serveMedia, type StaticFiles } from "./static.ts";
 import { serveTiles } from "./tiles.ts";
@@ -1064,6 +1066,23 @@ async function route(app: App, req: IncomingMessage, res: ServerResponse): Promi
     page.pathname = "/login.html";
     if (await app.files.serve(page, req, res, { shell: !signedOut })) return;
     json(res, 404, { error: "not found" });
+    return;
+  }
+
+  // A Termin for the phone's calendar. Behind the gate, so it is as public as the app is.
+  const ics = /^\/termine\/(\d+)\.ics$/.exec(path);
+  if (ics?.[1] && (req.method === "GET" || req.method === "HEAD")) {
+    const event = publicEvent(app.publicDb, rowId(ics[1]), { origin: config.appOrigin });
+    if (event === null) {
+      json(res, 404, { error: "Diesen Termin gibt es nicht oder nicht mehr." });
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/calendar; charset=utf-8",
+      "content-disposition": `inline; filename="termin-${event.id}.ics"`,
+      "cache-control": "no-cache",
+    });
+    res.end(eventIcs(event, new Date()));
     return;
   }
 

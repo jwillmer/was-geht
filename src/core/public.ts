@@ -10,7 +10,7 @@ import {
   timeLabel,
   type EventCard,
 } from "./events.ts";
-import { localDay } from "./time.ts";
+import { endOnClock, localDay } from "./time.ts";
 import { namesTown, townValues } from "./town.ts";
 import { countOutings, listOutings, matchingIds, textSearchMode, type OutingFilter } from "./outings.ts";
 import { queryWords, readingsOf, type Reading, type SearchMode } from "./search.ts";
@@ -625,6 +625,31 @@ function localStamps(e: EventCard): { starts_local: string; ends_local: string |
     return { starts_local, ends_local: new Date(Date.parse(`${end}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10) };
   }
   return { starts_local, ends_local: `${end}T${endClock}` };
+}
+
+/** Berlin days or minutes, `2026-12-27` or `2026-12-27T15:00`, as `starts_local` has them. */
+export type When = {
+  start: string;
+  /** Null where no end is recorded, or none that can be meant. In the start's own form. */
+  end: string | null;
+  /** The last day of a Termin whose first day has a time and whose last has none: `end` is null then. */
+  lastDay: string | null;
+};
+
+/**
+ * What a Termin's start and end say once the ends that cannot be meant are gone, by the rules of
+ * `effectiveEnd` in time.ts: for a calendar entry or a page that must name an end or none.
+ */
+export function whenOf(e: Pick<PublicEvent, "starts_local" | "ends_local">): When {
+  const { starts_local: start, ends_local: end } = e;
+  const day = start.slice(0, 10);
+  const none = { start, end: null, lastDay: null };
+  if (end === null || end.slice(0, 10) < day) return none;
+  const later = end.slice(0, 10) > day;
+  if (start.length === 10) return later ? { ...none, end: end.slice(0, 10) } : none;
+  if (end.length === 10) return later ? { ...none, lastDay: end } : none;
+  if (end > start) return { ...none, end };
+  return end === start ? none : { ...none, end: endOnClock(`${start}:00`, `${end.slice(11)}:00`)?.slice(0, 16) ?? null };
 }
 
 function toPublicEvent(e: EventCard, places: Set<number>, origin: string): PublicEvent {
