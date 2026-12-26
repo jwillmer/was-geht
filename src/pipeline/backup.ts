@@ -2,7 +2,7 @@ import { backup } from "node:sqlite";
 import { readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SCHEMA_COPY, type Db } from "../db/index.ts";
-import { createPrivate } from "../db/private-file.ts";
+import { createPrivate, keepPrivate } from "../db/private-file.ts";
 import { localDay, hhmm, TIME_ZONE } from "../core/time.ts";
 
 /**
@@ -102,6 +102,8 @@ export function rotate(dir: string, keep: number, writing?: string): string[] {
     : [];
   const old = [...own.slice(keep), ...stale, ...outlived];
   for (const f of old) rmSync(join(dir, f));
+  // The ones that stay may be from a release that left them readable for everybody.
+  for (const f of files) if (!old.includes(f) && (OWN_NAME.test(f) || SCHEMA_COPY.test(f))) keepPrivate(join(dir, f));
   return old;
 }
 

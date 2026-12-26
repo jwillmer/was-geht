@@ -376,7 +376,7 @@ WASGEHT_BACKUP_DIR=/backup   # default unset: no backup. Mount a host directory 
 WASGEHT_BACKUP_KEEP=14       # how many nightly copies to keep, default 14
 ```
 
-The privacy page promises that a deleted account is gone from all copies after 14 days at most. With
+The privacy page promises that a deleted account is gone from all copies after 14 more nightly backups at most. With
 more than 14 copies that is not true: change the page as well.
 
 - **Same slot as the refresh** (`WASGEHT_EVENTS_REFRESH_AT`, default 03:30), after it when both

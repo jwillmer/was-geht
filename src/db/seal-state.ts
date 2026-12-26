@@ -9,6 +9,7 @@ import { SEALED, SEALED_COLUMNS, sealer, type Sealer } from "./seal.ts";
  */
 
 const CHECK_TEXT = "was-geht";
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
 
 const now = (): string => new Date().toISOString();
 
@@ -93,9 +94,15 @@ export const listed = (counts: Counts, what: "sealed" | "plain"): string =>
 
 /**
  * Puts every value that is sealed, or belongs sealed, through `change`; null leaves it alone. An error names the table, the column
- * and the row, never the value. With `apply` off it only goes through them all.
+ * and the row, never the value. With `apply` off it only goes through them all. `onTwin` is told of
+ * a value that would become equal to another in a UNIQUE column, which then stays as it is; without
+ * it that is an error like any other.
  */
-function rewrite(db: Db, change: (value: string, same: boolean) => string | null, apply = true): number {
+function rewrite(
+  db: Db,
+  change: (value: string, same: boolean) => string | null,
+  { apply = true, onTwin }: { apply?: boolean; onTwin?: (where: string) => void } = {},
+): number {
   let n = 0;
   for (const { table, column, same, where } of sealedColumns(db)) {
     // As text: `born_year` is a number until it is sealed, and becomes one again by the column's type.
@@ -113,6 +120,10 @@ function rewrite(db: Db, change: (value: string, same: boolean) => string | null
         if (apply) update.run(next, rid);
         n++;
       } catch (err) {
+        if (onTwin && (err as { errcode?: number }).errcode === SQLITE_CONSTRAINT_UNIQUE) {
+          onTwin(`${table}.${column}, row ${rid}`);
+          continue;
+        }
         throw new Error(`${table}.${column}, row ${rid}: ${(err as Error).message}`, { cause: err });
       }
     }
@@ -121,6 +132,15 @@ function rewrite(db: Db, change: (value: string, same: boolean) => string | null
 }
 
 const close = (s: Sealer, value: string, same: boolean): string => (same ? s.sealSame(value) : s.seal(value));
+
+function opens(s: Sealer, value: string): boolean {
+  try {
+    s.unseal(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Runs `fn` as the only writer. Not `tx`: the lock has to be there before the first read. */
 function locked<T>(db: Db, how: "IMMEDIATE" | "EXCLUSIVE", fn: () => T): T {
@@ -145,17 +165,26 @@ export function settleDataKey(db: Db, key: Buffer | null, backupDir?: string): v
   if (key === null) return;
   const s = sealer(key);
   if (readState(db) === undefined || sum(countValues(db), "plain") > 0) {
-    const { first, before } = locked(db, "IMMEDIATE", () => {
+    const twins: string[] = [];
+    const { first, n, before } = locked(db, "IMMEDIATE", () => {
       // Again, now that nobody else can write: another process may have sealed it meanwhile.
       const first = !checkDataKey(db, key);
       const before = countValues(db);
-      rewrite(db, (value, same) => (value.startsWith(SEALED) ? null : close(s, value, same)));
+      const n = rewrite(db, (value, same) => {
+        // Before the first sealing this can be something a person typed; afterwards it is sealed.
+        if (value.startsWith(SEALED) && (!first || opens(s, value))) return null;
+        return close(s, value, same);
+      }, { onTwin: (where) => twins.push(where) });
       if (first) db.prepare("INSERT INTO data_key (id, key_check, sealed_at) VALUES (1, ?, ?)").run(s.seal(CHECK_TEXT), now());
-      else db.exec("UPDATE data_key SET cleaned_at = NULL");
-      return { first, before };
+      else if (n > 0) db.exec("UPDATE data_key SET cleaned_at = NULL");
+      return { first, n, before };
     });
-    console.log(
-      `[db] sealed ${sum(before, "plain")} personal values (${listed(before, "plain")})`
+    // An older release ran on the sealed database and wrote, say, an account a second time.
+    if (twins.length > 0) {
+      console.error(`[db] not sealed, because the same value is already there sealed: ${twins.join("; ")}. One of the two rows has to go.`);
+    }
+    if (n > 0) console.log(
+      `[db] sealed ${n} personal values (${listed(before, "plain")})`
         + (first ? `; backups made before this still hold them unsealed until they rotate out${backupDir ? `: ${backupDir}` : ""}` : ""),
     );
   }
@@ -185,7 +214,7 @@ export function unsealAll(db: Db, key: Buffer, apply: boolean): number {
   const s = sealer(key);
   const run = (): number => {
     checkDataKey(db, key);
-    const n = rewrite(db, (value) => (value.startsWith(SEALED) ? s.unseal(value) : null), apply);
+    const n = rewrite(db, (value) => (value.startsWith(SEALED) ? s.unseal(value) : null), { apply });
     if (apply) db.exec("DELETE FROM data_key");
     return n;
   };
@@ -198,7 +227,7 @@ export function rotateKey(db: Db, from: Buffer, to: Buffer, apply: boolean): num
   const next = sealer(to);
   const run = (): number => {
     checkDataKey(db, from);
-    const n = rewrite(db, (value, same) => close(next, old.unseal(value), same), apply);
+    const n = rewrite(db, (value, same) => close(next, old.unseal(value), same), { apply });
     if (apply) {
       db.prepare("UPDATE data_key SET key_check = ?, sealed_at = ?, cleaned_at = NULL").run(next.seal(CHECK_TEXT), now());
     }

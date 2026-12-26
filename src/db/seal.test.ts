@@ -188,6 +188,25 @@ test("a start that was cut short leaves nothing half done, and the next one comp
     installSeal(db, KEY);
     assert.ok(db.prepare("SELECT 1 FROM visit WHERE unseal(note) = ?").get(`neu ${MARK}`));
   });
+
+  // That release did not find the account and made it again. The start says so and goes on.
+  const error = t.mock.method(console, "error", () => {});
+  raw(`INSERT INTO app_user (id, google_sub, email, created_at, last_login_at) VALUES (3, 'sub-${MARK}', 'x', 'x', 'x')`);
+  openDb(path, KEY).close();
+  assert.match(String(error.mock.calls[0]?.arguments[0]), /already there sealed: app_user\.google_sub, row 3/);
+});
+
+test("a text that only looks sealed is sealed like any other", (t) => {
+  t.mock.method(console, "log", () => {});
+  const path = plainDb();
+  const db = new DatabaseSync(path);
+  db.exec("UPDATE household SET name = 'enc1:hallo' WHERE id = 2");
+  db.close();
+  const before = stored(path);
+  openDb(path, KEY).close();
+  assert.deepEqual(opened(path, KEY), asText(before));
+  assert.equal(command(path, ["unseal", "--apply"], using(KEY)).code, 0);
+  assert.deepEqual(stored(path), before);
 });
 
 test("unseal gives back exactly what was there, and the database opens without a key again", (t) => {
