@@ -34,7 +34,7 @@ import {
 } from "./guest-ui.js";
 import {
   cache, deviceMayUi, deviceName, invalidateCorpus, invalidatePeople, isDevice, loadViewer, meta, people, refreshMarks,
-  isReloading, setup, takeDroppedLine, takeMembersChanged, takeSessionExpired,
+  isReloading, onCorpusArrived, setup, takeDroppedLine, takeMembersChanged, takeSessionExpired,
 } from "./state.js";
 import { daylightLine } from "./sun.js";
 import { installSwipeNav } from "./gestures.js";
@@ -358,12 +358,16 @@ document.addEventListener("click", (e) => {
 
 /** Whether a sheet or a screen lies over the page. Redrawing the page would close it. */
 const overlayOpen = () => layerCount() > 0;
+const typing = () => Boolean(document.activeElement?.matches("input, textarea"));
+
+/** Set once `/auth/me` has said whose entries these are: a replay must not run ahead of it. */
+let mayDrain = false;
 
 async function drain() {
-  if (!navigator.onLine || !pendingWrites()) return;
+  if (!mayDrain || !navigator.onLine || !pendingWrites()) return;
   const { sent, left, dropped } = await flushOutbox();
-  drawHeader(parseHash());
   if (!sent && !dropped.length) return;
+  drawHeader(parseHash());
 
   const parts = [];
   if (sent) parts.push(`${sent} ${sent === 1 ? "Eintrag" : "Einträge"} übertragen`);
@@ -386,6 +390,14 @@ window.addEventListener("online", async () => {
   if (parseHash().name === "umkreis" && cache.corpusStale && !overlayOpen()) render();
 });
 window.addEventListener("offline", () => drawHeader(parseHash()));
+// An entry is also parked when only the server was away, and then no `online` event follows.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") drain(); });
+setInterval(drain, 60_000);
+
+// The map or the list was drawn from the copy in hand because the server took its time.
+onCorpusArrived(() => {
+  if (parseHash().name === "umkreis" && !overlayOpen() && !typing()) render();
+});
 
 // ── the household, while the page stays open ─────────────────────────────────────
 
@@ -426,7 +438,7 @@ window.addEventListener("focus", recheckHousehold);
  */
 function redrawOld() {
   if (document.visibilityState !== "visible" || !rendered || overlayOpen()) return;
-  if (document.activeElement?.matches("input, textarea")) return;
+  if (typing()) return;
   const newDay = todayKey() !== drawnOn;
   if (!newDay && !(parseHash().name === "heute" && Date.now() - drawnAt > 30 * 60_000)) return;
   if (newDay) {
@@ -525,6 +537,7 @@ loadViewer().then((viewer) => {
   // After a sign-in, what this browser gathered as a guest is offered to the account — on the
   // page that stays, not on one `loadViewer` is about to reload.
   if (!isReloading()) offerImport(viewer);
+  mayDrain = !isReloading();
   drain();
 });
 

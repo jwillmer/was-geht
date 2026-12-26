@@ -176,7 +176,7 @@ const HOME = { "wg.household.v1": { id: 4, members: 2 }, "wg.viewer.v1": { kind:
 
 test("a session that ran out keeps what was not sent, and the same household's next sign-in still has it", async (t) => {
   const { load, store, reloads } = browser(t, { ...MIRRORS, ...HOME }, () => (
-    { mode: "google", public: true, viewer: null, expired: true }
+    { mode: "google", public: true, viewer: null }
   ));
   const api = await import("./api.js");
   t.after(() => api.setGuestSession(false));

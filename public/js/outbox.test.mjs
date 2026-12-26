@@ -181,3 +181,19 @@ test("a visit that gets no answer is parked", async (t) => {
   t.mock.timers.tick(20_000);
   assert.deepEqual(await saved, { queued: true });
 });
+
+test("a slow answer is not a missing one: every piece that arrives gives it more time", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pipe;
+  phone(t, () => new Response(new ReadableStream({ start: (c) => { pipe = c; } })));
+  const read = getMeta();
+  const turn = () => new Promise((done) => setImmediate(done));
+  for (const piece of ['{"tags"', ":[", "]}"]) {
+    await turn();
+    t.mock.timers.tick(9_000);
+    pipe.enqueue(new TextEncoder().encode(piece));
+  }
+  await turn();
+  pipe.close();
+  assert.deepEqual((await read).tags, []);
+});

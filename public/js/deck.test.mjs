@@ -255,3 +255,32 @@ test("a calendar that cannot be read is a failure under the bell, and does not u
   world.eventsDown = false;
   assert.deepEqual((await notifications({ force: true })).map((n) => n.title), ["Neu im Kalender: Fest"]);
 });
+
+test("on a connection that hangs, the places in hand are shown, and the page hears of the newer ones", async (t) => {
+  const world = server(t);
+  await state.corpus();
+  state.placeChanged(3, { kind: "visited" });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const answer = globalThis.fetch;
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  globalThis.fetch = async (...args) => { await held; return answer(...args); };
+  t.after(() => { state.onCorpusArrived(() => {}); });
+  const arrived = new Promise((resolve) => { state.onCorpusArrived(resolve); });
+
+  const shown = state.corpus();
+  t.mock.timers.tick(800);
+  assert.equal((await shown).items.find((o) => o.id === 3).visits, 1);
+  world.all[0].name = "Neu";
+  go();
+  await arrived;
+  assert.equal((await state.corpus()).items[0].name, "Neu");
+  globalThis.fetch = answer;
+});
+
+test("a guest's star stays on when the page is drawn again", async (t) => {
+  server(t, { guest: true });
+  const outing = { id: 1, favourite: false };
+  await state.setFavourite(outing, true);
+  assert.equal(await state.isFavourite(outing), true);
+});

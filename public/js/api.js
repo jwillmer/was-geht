@@ -141,9 +141,23 @@ async function hydrate(path, answer) {
   return { ...body, items: guestOverlay(cards.filter((c) => c.kind === "outing").map((c) => c.card)) };
 }
 
-/** How long a read may take before it counts as failed, and an entry before it is parked. */
+/** How long the server may stay silent before a read has failed, and before an entry is parked. */
 const READ_TIMEOUT = 10_000;
 const WRITE_TIMEOUT = 20_000;
+
+/** The body, piece by piece: `alive` is called for each, so slow is told apart from stuck. */
+async function readText(res, alive) {
+  if (!res.body) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    alive();
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value, { stream: true });
+  }
+}
 
 /**
  * `timeout` is on for every read. Of the writes only the outbox's own pass one, because only
@@ -157,7 +171,12 @@ async function request(method, path, body, { timeout = method === "GET" ? READ_T
   let res;
   let text;
   const controller = new AbortController();
-  const timer = timeout ? setTimeout(() => controller.abort(), timeout) : null;
+  let timer = null;
+  const wait = () => {
+    clearTimeout(timer);
+    if (timeout) timer = setTimeout(() => controller.abort(), timeout);
+  };
+  wait();
   try {
     res = await fetch(path, {
       method,
@@ -165,8 +184,7 @@ async function request(method, path, body, { timeout = method === "GET" ? READ_T
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
-    // Inside the same limit: a body can stall after its headers arrived.
-    text = await res.text();
+    text = await readText(res, wait);
   } catch {
     if (controller.signal.aborted) throw new ApiError("Der Server hat zu lange nicht geantwortet.", { timeout: true });
     throw new ApiError("Keine Verbindung zum Server.", { offline: true });
@@ -397,7 +415,16 @@ export async function listAllOutings(filter = {}, max = 6000) {
   const size = first.items.length;
   const offsets = [];
   for (let at = size; size > 0 && at < Math.min(first.total, max); at += size) offsets.push(at);
-  const rest = await Promise.all(offsets.map((offset) => listOutings({ ...filter, limit: size, offset })));
+  const rest = [];
+  // Six at a time, as many as a browser sends at once: a page waiting its turn behind the others
+  // would use up its time limit before it was even asked for.
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (offsets.length) {
+      const offset = offsets.shift();
+      // By its place in the list, not by when it arrived: the order is the server's.
+      rest[offset / size - 1] = await listOutings({ ...filter, limit: size, offset });
+    }
+  }));
   const items = new Map([first, ...rest].flatMap((page) => page.items).map((o) => [o.id, o]));
   return { items: [...items.values()], total: first.total };
 }

@@ -124,6 +124,7 @@ export async function loadViewer() {
   try {
     const me = await api.getMe();
     const wasSignedIn = viewer !== null;
+    const wasPerson = viewer?.kind === "user";
     viewer = me?.viewer
       ? { kind: me.viewer.kind === "device" ? "device" : "user", deviceName: me.viewer.deviceName ?? null }
       : null;
@@ -133,10 +134,12 @@ export async function loadViewer() {
     // to guest that follows reloads the page, and the line belongs on the page after it.
     if (me?.expired === true) save(EXPIRED_KEY, true);
     const current = me?.householdId ?? me?.viewer?.householdId ?? null;
-    // Written but not sent yet, and still this household's: a session that merely ran out, or
-    // the sign-in after it. Everybody else's entries go with the rest of the account.
+    // Written but not sent yet, and still this household's: a person whose session ended without
+    // "Abmelden", or the sign-in after it. Not read off `expired`: the server says that once per
+    // browser, and another tab may have heard it. A tablet that was removed has no sign-in to
+    // come, so its entries go with the rest, and so do those nobody can assign to a household.
     const keepWrites = guest
-      ? me?.expired === true
+      ? wasPerson && householdMirror.id !== null
       : current !== null && String(householdMirror.id) === String(current);
     if (followIdentity(wasSignedIn, guest, keepWrites)) return viewer;
     if (followHousehold(current)) return viewer;
@@ -338,7 +341,10 @@ export const cache = {
   corpus: null,
   corpusAt: 0,
   /** True when the in-memory copy came from the localStorage mirror, not the server. */
+  /** The server could not be asked: a stored copy. */
   corpusStale: false,
+  /** Something changed here that only the server can work out in full. */
+  corpusDirty: false,
   /** True when even paging could not fetch every matching outing. */
   corpusTruncated: false,
   details: new Map(),
@@ -474,19 +480,40 @@ let corpusGen = 0;
  *
  * Having it in hand is what lets the map, the search and the discovery record work from one
  * dataset — including on the Alb with no bars, where the mirrored copy is served with its
- * age shown. A copy like that is only ever a stand-in: the next caller asks the server again.
+ * age shown. A copy like that is only ever a stand-in: the next caller asks the server again,
+ * and gets the copy if the answer takes long.
  *
  * It is fetched page by page because the server caps a page. A record that counts "0 von 1000"
  * when there are twelve hundred places would be inventing its own denominator, which is the one
  * thing this app does not do. `truncated` covers the case where even the paging gives up.
  */
 export function corpus({ force = false } = {}) {
-  if (!force && cache.corpus && !cache.corpusStale) return Promise.resolve(corpusInHand());
+  if (!force && cache.corpus && !cache.corpusStale && !cache.corpusDirty) return Promise.resolve(corpusInHand());
   if (!loadingCorpus) {
     const load = loadCorpus(corpusGen).finally(() => { if (loadingCorpus === load) loadingCorpus = null; });
     loadingCorpus = load;
   }
-  return loadingCorpus;
+  return force || !cache.corpus ? loadingCorpus : soonOrInHand(loadingCorpus);
+}
+
+/** How long a copy in hand waits for a newer one before it is shown. */
+const CORPUS_PATIENCE = 800;
+let corpusArrived = () => {};
+
+/** `fn()` when the server's answer came after a copy had already been shown in its place. */
+export const onCorpusArrived = (fn) => { corpusArrived = fn; };
+
+/** A connection that hangs must not hide places this phone has in memory. */
+function soonOrInHand(load) {
+  return new Promise((resolve, reject) => {
+    let shown = false;
+    const timer = setTimeout(() => { shown = true; resolve(corpusInHand()); }, CORPUS_PATIENCE);
+    load.then((loaded) => {
+      clearTimeout(timer);
+      if (!shown) resolve(loaded);
+      else if (!loaded.stale) corpusArrived();
+    }, reject);
+  });
 }
 
 const corpusInHand = () => (
@@ -507,6 +534,7 @@ async function loadCorpus(gen) {
 
     // What the server knew when it was asked needs no help from here. What it has not been sent
     // yet, or was told while the pages were on their way, still does.
+    cache.corpusDirty = changes.slice(changedBefore).some(needsServer);
     changes = changes.filter((c, i) => i >= changedBefore || (c.queued && api.pendingWrites() > 0));
     cache.corpus = withChanges(items);
     cache.corpusAt = Date.now();
@@ -554,11 +582,13 @@ export function placeChanged(id, change) {
     const entry = { ...change, id };
     changes.push(entry);
     if (cache.corpus) cache.corpus = applyChange(cache.corpus, entry);
-    // These three are known here only in part (the new average, the place itself): ask again.
-    if (change.kind !== "snoozed" && change.kind !== "hidden") cache.corpusStale = true;
+    if (needsServer(change)) cache.corpusDirty = true;
   }
   for (const fn of placeListeners) fn(id, change);
 }
+
+/** Known here only in part: the new average, the place that came back, what an answer changes. */
+const needsServer = ({ kind }) => kind !== "snoozed" && kind !== "hidden";
 
 const withChanges = (items) => changes.reduce(applyChange, items);
 
@@ -597,6 +627,7 @@ export function invalidateCorpus() {
   cache.corpus = null;
   cache.corpusAt = 0;
   cache.corpusStale = false;
+  cache.corpusDirty = false;
   cache.corpusTruncated = false;
   corpusGen += 1;
   loadingCorpus = null;
@@ -705,6 +736,8 @@ export async function setFavourite(outing, on) {
   else await api.removeFromCollection(list.id, outing.id);
   rememberMembership(list.id, outing.id, on);
   cache.collections = null;
+  // A guest's card carries the answer itself, and the page may be drawn from it again.
+  if (typeof outing.favourite === "boolean") outing.favourite = on;
   placeChanged(outing.id, { kind: "favourite" });
 }
 
