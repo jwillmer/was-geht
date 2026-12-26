@@ -17,6 +17,7 @@ import {
 } from "./format.js";
 import { savedText } from "./guest-ui.js";
 import { listPickerSheet } from "./listen.js";
+import { placeUrl, shareButton } from "./share.js";
 import { photoButton } from "./upload.js";
 import {
   detail as loadDetail, deviceMayUi, isDevice, isFavourite, people, placeChanged, setFavourite, setup, skipFact,
@@ -75,10 +76,10 @@ function draw(root, outing, ctx, { keepScroll = false } = {}) {
 
     h("div.wrap", ...tagChips(outing), h("span.mono", { style: `align-self:center;color:var(--${ev.tone === "warn" ? "warn" : "ink3"})` }, ev.text)),
 
-    h("a.btn", {
-      href: nav.url, target: "_blank", rel: "noopener noreferrer",
-      style: "display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);text-decoration:none;text-align:center",
-    }, nav.short, nav.note ? h("span.mono.dim", nav.note) : null),
+    h("div.pagelinks",
+      h("a.btn", { href: nav.url, target: "_blank", rel: "noopener noreferrer" },
+        nav.short, nav.note ? h("span.mono.dim", nav.note) : null),
+      shareButton(outing.name, placeUrl(outing))),
 
     // Look at the place elsewhere: Google's photographs and reviews, Mapillary's street view.
     // One group, so the two quiet links read as a pair rather than two separate sections.

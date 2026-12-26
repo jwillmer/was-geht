@@ -18,6 +18,7 @@ import {
   summaryLine,
 } from "./format.js";
 import { calendarLink, checkPhone, markNote, sayMarked } from "./reminders.js";
+import { eventUrl, shareButton } from "./share.js";
 import { isDevice, isMarked, refreshMarks, toggleMark, unseeNotifs } from "./state.js";
 import { clear, failBlock, h, keepFocus, loadingBlock, pageTitle, s, stateBlock, toast } from "./ui.js";
 import { hostLink, hostPicker, learnHostKinds, openHostScreen } from "./veranstalter.js";
@@ -455,7 +456,9 @@ function drawEvent(view, ev, ctx) {
       : null,
 
     // Not on a paired device: a file of its own would take the tablet off the app.
-    off || isDevice() ? null : h("div.pagelinks", calendarLink(ev)),
+    isDevice() ? null : h("div.pagelinks",
+      off ? null : calendarLink(ev),
+      shareButton(ev.title, eventUrl(ev))),
 
     h(sum.real ? "p.lede" : "p.lede.absent", { style: "margin:0" }, sum.text),
 
