@@ -6,7 +6,7 @@ import { createAssistKey } from "../core/household.ts";
 import { SESSION_COOKIE } from "./auth.ts";
 import { DEVICE_COOKIE } from "./devices.ts";
 import {
-  ASSIST_TOKEN, bearer, deviceCookieFor, GOOGLE, openTestDb, PUBLIC, READ_TOKEN, sessionCookieFor, startServer,
+  ASSIST_TOKEN, bearer, deviceCookieFor, GOOGLE, openTestDb, PUBLIC, READ_TOKEN, sessionCookieFor, startApp,
 } from "./test-server.ts";
 
 /**
@@ -163,7 +163,7 @@ const MODES: ReadonlyArray<{ mode: string; env: Record<string, string>; expected
 
 for (const { mode, env, expected } of MODES) {
   test(`who may do what: ${mode}`, async () => {
-    const app = await startServer({ ...env, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_PHOTO_UPLOADS: "on" });
+    const app = await startApp({ ...env, WASGEHT_READ_TOKEN: READ_TOKEN, WASGEHT_ASSIST_TOKEN: ASSIST_TOKEN, WASGEHT_PHOTO_UPLOADS: "on" });
     mkdirSync(join(app.dir, "tiles"), { recursive: true });
     writeFileSync(join(app.dir, "tiles", "region.pmtiles"), Buffer.concat([Buffer.from("PMTiles"), Buffer.alloc(57, 3)]));
     const db = openTestDb(app.dbPath);

@@ -7,13 +7,13 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { requestUrl } from "./http.ts";
 import { createStaticFiles } from "./static.ts";
-import { type Instance, scratchDir, startServer } from "./test-server.ts";
+import { type Instance, reachable, scratchDir, startApp } from "./test-server.ts";
 
 /** The files of the app as a browser asks for them. */
 
 let app: Instance;
 before(async () => {
-  app = await startServer({ WASGEHT_AUTH: "off" });
+  app = await startApp({ WASGEHT_AUTH: "off" });
 });
 
 const get = (path: string, headers: Record<string, string> = {}) =>
@@ -131,7 +131,7 @@ test("after an update one fresh page is the whole new release, and an old addres
   const server = createServer((req, res) => void files.serve(requestUrl(req), req, res, { shell: true }));
   servers.push(server);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const origin = reachable(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   const page = async () => {
     const res = await fetch(`${origin}/`);
     return { etag: res.headers.get("etag"), map: importMap(await res.text()) };

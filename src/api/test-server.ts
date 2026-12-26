@@ -1,25 +1,31 @@
 import { after } from "node:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
+import { createServer } from "node:http";
+import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEVICE_COOKIE } from "./devices.ts";
+import { openDb } from "../db/index.ts";
+import { createApp } from "./app.ts";
 import { SESSION_COOKIE } from "./auth.ts";
+import { configFromEnv } from "./config.ts";
+import { DEVICE_COOKIE } from "./devices.ts";
+import { openReadOnlyDb } from "./public.ts";
 
 /**
  * A server to test against, on an empty database of its own, and the people who call it.
  *
  * Everything the server would read from the developer's shell is blanked, so what a test asserts
  * depends on the settings it names and nothing else. No request leaves the machine: see
- * `FAKE_UPSTREAM`.
+ * `fakeUpstream`.
  */
 
 const serverPath = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
 const running: ChildProcess[] = [];
+const stops: Array<() => void> = [];
 const dirs: string[] = [];
 
 /** A directory that is gone after the test file. */
@@ -32,7 +38,7 @@ export function scratchDir(): string {
 /** A port the operating system has just confirmed is free. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
-    const probe = createServer();
+    const probe = createNetServer();
     probe.on("error", reject);
     probe.listen(0, "127.0.0.1", () => {
       const address = probe.address();
@@ -43,27 +49,43 @@ function freePort(): Promise<number> {
 }
 
 /**
- * Replaces `fetch` in the child before `server.ts` loads, so `/api/weather` never reaches Bright
- * Sky. Weather URLs get a plausible answer, a reading now and every hour from yesterday to the
- * day after tomorrow, which the cache accepts as fresh; every call is appended to the file named
- * by `WG_FETCH_LOG`, so a test can count what went upstream. Anything else is refused.
+ * What the outside world answers. Weather gets a plausible reading, now and for every hour from
+ * yesterday to the day after tomorrow, which the cache accepts as fresh; anything else is
+ * refused. Written without types it could not shed: its own source is what the child process runs.
  */
-const FAKE_UPSTREAM = `--import=data:text/javascript,${encodeURIComponent(`
-  import { appendFileSync } from "node:fs";
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (!u.includes("brightsky")) throw new Error("offline in tests");
-    if (process.env.WG_FETCH_LOG) appendFileSync(process.env.WG_FETCH_LOG, u + "\\n");
-    const h = 3600000;
-    const base = Math.floor(Date.now() / h) * h;
-    if (u.includes("current_weather")) {
-      return new Response(JSON.stringify({ weather: { timestamp: new Date(base).toISOString(), temperature: 10 } }));
-    }
-    const rows = [];
-    for (let i = -24; i <= 72; i++) rows.push({ timestamp: new Date(base + i * h).toISOString(), temperature: 10 });
-    return new Response(JSON.stringify({ weather: rows }));
-  };
-`)}`;
+async function fakeUpstream(address: string): Promise<Response> {
+  if (!address.includes("brightsky")) throw new Error("offline in tests");
+  const h = 3600000;
+  const base = Math.floor(Date.now() / h) * h;
+  if (address.includes("current_weather")) {
+    return new Response(JSON.stringify({ weather: { timestamp: new Date(base).toISOString(), temperature: 10 } }));
+  }
+  const rows = [];
+  for (let i = -24; i <= 72; i++) rows.push({ timestamp: new Date(base + i * h).toISOString(), temperature: 10 });
+  return new Response(JSON.stringify({ weather: rows }));
+}
+
+/** Everything the app under test asked the outside world for, in this process. */
+export const upstreamCalls: string[] = [];
+
+/** The test's own servers; `fetch` reaches these and nothing else. */
+const ours = new Set<string>();
+export const reachable = (origin: string): string => {
+  ours.add(origin);
+  return origin;
+};
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const address = input instanceof Request ? input.url : String(input);
+  if (ours.has(new URL(address).origin)) return realFetch(input, init);
+  upstreamCalls.push(address);
+  return fakeUpstream(address);
+};
+
+const OFFLINE = `--import=data:text/javascript,${encodeURIComponent(
+  `const answer = ${fakeUpstream.toString()}; globalThis.fetch = (input) => answer(String(input));`,
+)}`;
 
 export type Env = Record<string, string | undefined>;
 
@@ -96,12 +118,32 @@ export type Instance = {
 };
 export type ProcessInstance = Instance & { child: ChildProcess; output: () => string };
 
-/** `server.ts` as a process of its own: for what it prints, its signals and import-time settings. */
+/** The app on the settings in `env`, in this process: `createApp` behind a port. */
+export async function startApp(env: Env): Promise<Instance> {
+  const dir = scratchDir();
+  const config = configFromEnv({ ...cleanEnv(dir), ...env });
+  const db = openDb(config.dbPath);
+  const publicDb = openReadOnlyDb(config.dbPath);
+  const server = createServer(createApp(config, db, { publicDb }));
+  await new Promise<void>((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  stops.push(() => {
+    server.close();
+    server.closeAllConnections();
+    publicDb.close();
+    db.close();
+  });
+  return { origin: reachable(`http://127.0.0.1:${(server.address() as AddressInfo).port}`), dbPath: config.dbPath, dir };
+}
+
+/** `server.ts` as a process of its own: for what it prints and how it starts and stops. */
 export async function startServer(env: Env): Promise<ProcessInstance> {
   const port = await freePort();
   const dir = scratchDir();
   const settings: Env = { ...process.env, ...cleanEnv(dir), PORT: String(port), ...env };
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", FAKE_UPSTREAM, serverPath], {
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", OFFLINE, serverPath], {
     env: settings,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -124,10 +166,11 @@ export async function startServer(env: Env): Promise<ProcessInstance> {
       reject(new Error(`the server exited with ${code}: ${seen}`));
     });
   });
-  return { origin: `http://127.0.0.1:${port}`, dbPath: join(dir, "was-geht.db"), dir, child, output: () => seen };
+  return { origin: reachable(`http://127.0.0.1:${port}`), dbPath: join(dir, "was-geht.db"), dir, child, output: () => seen };
 }
 
 after(() => {
+  for (const stop of stops) stop();
   for (const child of running) child.kill("SIGKILL");
   // Windows holds the SQLite file for a moment after the process it belonged to is gone, and
   // a temp directory left behind is not worth failing a suite over.

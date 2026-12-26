@@ -897,6 +897,9 @@ Then, from a phone:
   deliberately not in the URL.
 - If sign-in loops with nothing in the log, the proxy is serving the page without TLS: the browser
   throws the `Secure` cookie away.
+- `docker compose stop was-geht` takes a second or two, and the log ends with `SIGTERM: stopping` and
+  `stopped`. The server finishes the requests under way, takes no new ones and closes the database;
+  after five seconds it ends anyway. A stage of the nightly refresh that was running is cut short.
 - `curl -sI https://<your hostname>/ | grep -i cache-control` says `no-cache`. The page is the one
   file a browser must ask for every time: it names every other file by the hash of its content
   (`/js/app.js?v=…`), so a fresh page is the whole new version and an old one is never mixed with

@@ -1,48 +1,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { ROUTE_CLASSES, anonMay, deviceMay } from "./routes.ts";
+import { createAssistKey } from "../core/household.ts";
+import { ABOVE_GATE } from "./app.ts";
 import { ASSIST_WRITES } from "./assist.ts";
+import { ROUTE_CLASSES, anonMay, deviceMay } from "./routes.ts";
+import { bearer, deviceCookieFor, GOOGLE, type Instance, openTestDb, sessionCookieFor, startApp } from "./test-server.ts";
 
 /**
- * The device allow-list is only as good as its coverage. These read `server.ts` itself and fail
- * on any `/api/` or `/auth/` route it answers that `ROUTE_CLASSES` does not classify, so a new
- * route arrives as a red test, not as a silent decision about what a wall tablet may do.
+ * `ROUTE_CLASSES` decides who may use what, so it has to be about the routes there are. The
+ * server itself refuses to answer an `/api/` or `/auth/` path that is not on it (`route` in
+ * `app.ts`), wherever its handler was written; these drive the running app through the list and
+ * check that the two agree in the other direction as well.
  */
 
-const serverSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "server.ts"), "utf8");
+const PERSON = { WASGEHT_PHOTO_UPLOADS: "on", ...GOOGLE };
+const REFUSED = "Auf diesem Gerät nicht möglich.";
 
-/** Every exact path and every route expression in `server.ts`, as a `routes.ts` template. */
-function routesInServer(): string[] {
-  const found = new Set<string>();
-  for (const m of serverSource.matchAll(/path === "([^"]+)"/g)) found.add(m[1]!);
-  for (const m of serverSource.matchAll(/\/\^(\\\/(?:\\\/|\[\^\/\]|[^/\n])*?)\$\//g)) {
-    found.add(
-      m[1]!
-        .replaceAll("(\\d+)", ":id")
-        .replaceAll("([^/]+)", ":slug")
-        .replaceAll("\\/", "/"),
-    );
-  }
-  return [...found].filter((p) => p.startsWith("/api/") || p.startsWith("/auth/")).sort();
+async function ask(app: Instance, method: string, path: string, headers: Record<string, string>): Promise<{ status: number; text: string }> {
+  const write = method !== "GET";
+  const res = await fetch(`${app.origin}${path}`, {
+    method,
+    redirect: "manual",
+    headers: { ...(write ? { "content-type": "application/json" } : {}), ...headers },
+    ...(write ? { body: "{}" } : {}),
+  });
+  return { status: res.status, text: await res.text() };
 }
 
-const classified = new Set(ROUTE_CLASSES.map((r) => r.path));
-
-test("the parser sees the routes it must see", () => {
-  const seen = routesInServer();
-  // Spot checks of each shape, so a parser that finds nothing cannot pass the test below.
-  for (const p of ["/api/meta", "/auth/me", "/api/outings/:slug", "/api/collections/:id/items/:id"]) {
-    assert.ok(seen.includes(p), `${p} was not found in server.ts`);
+test("every route on the list is answered", async () => {
+  const app = await startApp(PERSON);
+  const db = openTestDb(app.dbPath);
+  const { key } = createAssistKey(db, 1, "Küche", new Date().toISOString());
+  db.close();
+  for (const r of ROUTE_CLASSES) {
+    // A session each time: signing out is on the list too.
+    const headers = r.path.startsWith("/api/assist/") ? bearer(key) : { cookie: sessionCookieFor(app.dbPath) };
+    const { status, text } = await ask(app, r.method, sample(r.path), headers);
+    assert.ok(status < 500 || r.path === "/api/push/test", `${r.method} ${r.path}: ${status} ${text}`);
+    assert.notEqual(text, '{"error":"not found"}', `${r.method} ${r.path} has no handler`);
   }
-  assert.ok(seen.length >= 30, `only ${seen.length} routes found`);
 });
 
-test("every route server.ts answers is classified for devices", () => {
-  const missing = routesInServer().filter((p) => !classified.has(p));
-  assert.deepEqual(missing, [], "classify these in ROUTE_CLASSES (src/api/routes.ts)");
+test("a route that is not on the list does not exist, even where a handler would take it", async () => {
+  const off = await startApp({ WASGEHT_AUTH: "off" });
+  // The handler of `/api/devices` takes everything below it, and would answer 403 here.
+  assert.equal((await ask(off, "GET", "/api/devices/7", {})).status, 403);
+  for (const path of ["/api/devices/neu", "/api/household/neu", "/api/neu", "/auth/neu"]) {
+    assert.deepEqual(await ask(off, "GET", path, {}), { status: 404, text: '{"error":"not found"}' }, path);
+  }
+});
+
+test("a device gets past the gate on exactly the allow entries", async () => {
+  const app = await startApp(PERSON);
+  const cookie = deviceCookieFor(app.dbPath);
+  for (const r of ROUTE_CLASSES) {
+    const { status, text } = await ask(app, r.method, sample(r.path), { cookie });
+    const refused = status === 403 && text.includes(REFUSED);
+    assert.equal(refused, r.device === "deny", `${r.method} ${r.path}: ${status} ${text}`);
+  }
+});
+
+test("only the open data and the corpus push answer without asking who is calling", () => {
+  // Pinned on purpose: another entry is an API that no gate stands in front of.
+  assert.deepEqual([...ABOVE_GATE], ["/api/public", "/api/sync/"]);
+});
+
+test("what only the voice assistant may write is closed to devices", () => {
   for (const w of ASSIST_WRITES) {
     assert.ok(
       ROUTE_CLASSES.some((r) => r.method === w.method && r.path === w.path && r.device === "deny"),
@@ -101,25 +124,6 @@ test("anonMay opens exactly the corpus reads, and nothing else", () => {
   assert.equal(anonMay("GET", "/api/something-new"), false, "unknown is denied");
   assert.equal(anonMay(undefined, "/api/meta"), false);
   assert.equal(anonMay("GET", "/media/x-400.webp"), false, "pictures are not routed here");
-});
-
-test("no /api/ or /auth/ handler answers above the device gate, except the ones placed there on purpose", () => {
-  const start = serverSource.indexOf("async function route(");
-  const gate = serverSource.indexOf('viewer?.kind === "device"\n    && (path.startsWith("/api/") || path.startsWith("/auth/"))', start);
-  assert.ok(start > 0 && gate > start, "the route function and its device gate are where this test expects them");
-  const above = serverSource.slice(start, gate);
-
-  // Every path test above the gate that can match an API or sign-in path.
-  const found = [
-    ...above.matchAll(/path(?:\.startsWith\(|\s*===\s*)("\/(?:api|auth)\/[^"]*"|[A-Z][A-Z_]+)/g),
-  ].map((m) => m[1]!);
-
-  assert.deepEqual(found, [
-    // The corpus push: bearer token only, never a cookie, so no device can reach it.
-    "SYNC_PREFIX",
-    // The sign-in gate itself, answering 401 to nobody.
-    '"/api/"',
-  ]);
 });
 
 test("the photo routes are closed to devices and to guests", () => {
