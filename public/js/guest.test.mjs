@@ -43,6 +43,19 @@ test("the document lives under one key, with one importId kept across writes", (
   assert.equal(createGuestStore({ storage, now: () => NOW }).exportForImport().payload.importId, "uuid-1");
 });
 
+test("what is added after the store was offered to an account goes under the next id", () => {
+  const { g } = store();
+  const id = () => g.exportForImport().payload.importId;
+  g.favourite(5);
+  assert.equal(id(), "uuid-1");
+  assert.equal(id(), "uuid-1");
+  g.favourite(6);
+  g.favourite(7);
+  assert.equal(id(), "uuid-1.2");
+  g.favourite(8);
+  assert.equal(id(), "uuid-1.3");
+});
+
 test("favourites: ensure, add, list, remove (server.ts:1859, :1880, outings.ts:862)", () => {
   const { g } = store();
   assert.deepEqual(g.listCollections(), { status: 200, body: { collections: [] } });

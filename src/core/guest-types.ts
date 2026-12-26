@@ -85,7 +85,10 @@ export type GuestRecent = {
 
 export type GuestImportPayload = {
   version: typeof GUEST_IMPORT_VERSION;
-  /** Generated once per browser store; makes the import idempotent. */
+  /**
+   * Makes the import idempotent. Generated once per browser store; a store that was changed after
+   * it had been sent (the answer may have been lost) comes as `<id>.2`, then `<id>.3`.
+   */
   importId: string;
   /** Outing ids. */
   favourites: number[];

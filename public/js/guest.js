@@ -304,6 +304,13 @@ export function createGuestStore({
   /** Read, change, write back: the whole document, every time. */
   function change(fn) {
     const doc = read();
+    // The server answers an id it knows with its old answer and writes nothing. What is added
+    // once the store has been handed over therefore needs the next one: `<id>.2`, `<id>.3`.
+    if (doc.handedOver) {
+      const [, first, count] = /^(.*?)(?:\.(\d+))?$/.exec(doc.importId);
+      doc.importId = `${first}.${Number(count ?? 1) + 1}`;
+      delete doc.handedOver;
+    }
     const result = fn(doc);
     write(doc);
     return result;
@@ -883,6 +890,7 @@ export function createGuestStore({
         payload[key] = rows;
       }
     }
+    if (!isEmpty() && !doc.handedOver) write({ ...doc, handedOver: true });
     return { payload, overCap };
   };
 

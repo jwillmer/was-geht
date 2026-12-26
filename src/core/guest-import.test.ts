@@ -119,6 +119,37 @@ test("a replay returns the stored result and writes nothing", () => {
   assert.equal(n(db, "visit WHERE household_id = ?", householdOf(db, other)), 1);
 });
 
+test("a store that grew after an import whose answer was lost brings what is new, and nothing twice", () => {
+  const db = freshDb();
+  const me = user(db, "Jens Willmer");
+  const hh = householdOf(db, me);
+  // A list of the account's own, so the guest's is renamed on its way in.
+  db.prepare("INSERT INTO collection (user_id, household_id, name, slug, kind, created_at) VALUES (?, ?, 'Wald', 'wald', 'list', ?)").run(me, hh, later(-1));
+  importGuest(db, { userId: me, payload: store(), now: NOW });
+  const old = store();
+  const grown = store({
+    importId: `${old["importId"]}.2`,
+    favourites: [...(old["favourites"] as number[]), 4],
+    lists: [{ id: -2, name: "Wald", items: [3, 4, 5] }, { id: -3, name: "See", items: [5] }],
+    visits: [...(old["visits"] as object[]), { clientRef: "g-2", outingId: 2, visitedOn: "2026-10-10" }],
+  });
+  const r = importGuest(db, { userId: me, payload: grown, now: later(1) });
+
+  assert.equal(r.imported.visits, 1);
+  assert.equal(r.skipped.duplicateVisits, 1);
+  assert.equal(n(db, "visit WHERE household_id = ?", hh), 2);
+  assert.equal(n(db, "person WHERE household_id = ? AND name = 'Emma'", hh), 1);
+  const lists = db.prepare(
+    `SELECT c.name, count(ci.outing_id) AS places FROM collection c LEFT JOIN collection_item ci ON ci.collection_id = c.id
+      WHERE c.household_id = ? AND c.kind = 'list' GROUP BY c.id ORDER BY c.id`,
+  ).all(hh) as Array<{ name: string; places: number }>;
+  assert.deepEqual(lists.map((l) => ({ ...l })), [{ name: "Wald", places: 0 }, { name: "Wald (Jens)", places: 3 }, { name: "See", places: 1 }]);
+
+  // Another browser's store is no continuation: its "See" is a list of its own.
+  importGuest(db, { userId: me, payload: store({ importId: "another", lists: [{ id: -2, name: "See", items: [1] }] }), now: later(2) });
+  assert.equal(n(db, "collection WHERE household_id = ? AND name LIKE 'See%'", hh), 2);
+});
+
 test("merging into an existing household follows the join rules", () => {
   const db = freshDb();
   const me = user(db, "Jens Willmer");
