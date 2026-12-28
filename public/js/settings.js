@@ -547,7 +547,7 @@ function householdLine() {
 const pageRow = (href, name, note) =>
   h("a.linkrow", { href }, h("span.nm", h("b", name), h("span", note)), h("span.mono.dim", "→"));
 
-/** What the app does with data, who runs it, the offer to ask an assistant, and, last, that it is open source. */
+/** What the app does with data, who runs it, the offer to ask an assistant, that it is open source, and who made it first. */
 const aboutSection = () =>
   section("Über die App", null, h("div.stack-v", { style: "gap:var(--sp-6)" },
     pageRow("/datenschutz", "Datenschutz", "Was gespeichert wird und wo."),
@@ -558,7 +558,12 @@ const aboutSection = () =>
       href: "https://github.com/jwillmer/was-geht", target: "_blank", rel: "noopener noreferrer",
     },
     h("span.nm", h("b", "Quellcode auf GitHub"), h("span", "Open Source. Fehler melden oder für die eigene Region anpassen.")),
-    h("span.mono.dim", "↗"))));
+    h("span.mono.dim", "↗")),
+    // True of every copy of the app, whoever runs it: who made it first, not who answers for it.
+    h("a.linkrow", { href: "https://itc-willmer.de", target: "_blank", rel: "noopener" },
+      h("span.nm", h("b", "Ursprünglich entwickelt von IT Consulting Willmer"),
+        h("span", "Als Demonstrationsprojekt entstanden. Software und KI-Beratung aus Eningen unter Achalm.")),
+      h("span.mono.dim", "↗"))));
 
 /**
  * The footer: what this app is, how much of the region it holds, and how old that is.

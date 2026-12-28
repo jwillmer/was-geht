@@ -179,6 +179,16 @@ src/
     cli.ts
 ```
 
+## Who made this
+
+Initially created by [IT Consulting Willmer](https://itc-willmer.de), software and AI consulting in
+Eningen unter Achalm, Germany, as a demonstration project. The story behind it, in German:
+[645 Ausflugsziele und eine Regel für die KI](https://itc-willmer.de/blog/Wohin-heute-645-Ausflugsziele-und-eine-Regel).
+
+You are welcome to run your own version for your region. It is then yours: whoever runs a copy is
+responsible for its content, its operation and its legal pages. The code comes without warranty or
+support (see [LICENSE](LICENSE)).
+
 ## Licensing
 
 **Code:** see [LICENSE](LICENSE).

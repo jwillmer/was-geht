@@ -127,7 +127,9 @@ export async function renderStart(view, ctx) {
       h("nav.legalline", { "aria-label": "Rechtliches" },
         h("a", { href: "/datenschutz" }, "Datenschutz"),
         h("a", { href: "/impressum" }, "Impressum"),
-        h("a", { href: "/daten" }, "Offene Daten"))));
+        h("a", { href: "/daten" }, "Offene Daten"),
+        h("a", { href: "https://itc-willmer.de", target: "_blank", rel: "noopener" },
+          "Ursprünglich entwickelt von IT Consulting Willmer"))));
   };
 
   draw();

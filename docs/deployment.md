@@ -1006,7 +1006,8 @@ always expanded in the corner of the map:
 4. **Set the consent screen.** While it is in "Testing", Google admits only the test users listed
    there. For open sign-up it has to be published.
 5. **Fill in the operator details** (`WASGEHT_OPERATOR_*`) and check that `/impressum` and
-   `/datenschutz` are true for your deployment.
+   `/datenschutz` are true for your deployment. You are the one responsible for your copy; the pages
+   name IT Consulting Willmer only as the original developer.
 6. **Set `WASGEHT_DATA_KEY`**, so personal data is stored encrypted, and keep a copy of the key in a
    password manager ("Personal data in the database").
 7. **Switch on the backup** (`WASGEHT_BACKUP_DIR`), and the event refresh if you want Termine.
